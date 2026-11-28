@@ -52,8 +52,14 @@ export const useCreateProjectModal = ({ onCreated }: UseCreateProjectModalOption
     name,
     open,
     save,
-    setName,
-    setShootingDate,
+    setName: (value: string) => {
+      setName(value);
+      setError('');
+    },
+    setShootingDate: (value: string) => {
+      setShootingDate(value);
+      setError('');
+    },
     shootingDate,
   };
 };

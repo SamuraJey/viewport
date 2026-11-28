@@ -23,6 +23,10 @@ Use `canClose={false}` while a save is in flight. `AppDrawerSection` provides a 
 - Share-link creation and editing (`lg`, sticky tab list)
 - Public gallery share sheet (bottom, staged snap points, nested QR code handoff)
 
+Share-link creation and editing require a custom expiration to be in the
+future (UTC) when submitted. If it has passed, pick a later time or another
+expiration preset.
+
 The public share sheet keeps the photographer-selected public light/dark scheme by applying the gallery theme scope to the portalled drawer content. Its QR is generated locally as an SVG with `react-qr-code`; public URLs are rebuilt from the share and gallery IDs so selection resume tokens and arbitrary query parameters never enter copy, email, SMS, or QR handoffs.
 
 ## Testing

@@ -571,7 +571,7 @@ describe('DashboardPage', () => {
     }
   });
 
-  it('shows creation errors in the dialog and opens the project gallery list after retry', async () => {
+  it.each(['name', 'date'])('clears creation errors after editing the %s', async (field) => {
     const user = userEvent.setup();
     const { projectService } = await import('../../services/projectService');
 
@@ -599,12 +599,23 @@ describe('DashboardPage', () => {
     await user.click(createButton);
     expect(await dialog.findByRole('alert')).toHaveTextContent('Service unavailable');
     expect(nameInput).toHaveValue('Client Delivery');
+    if (field === 'name') {
+      fillInput(nameInput, 'Revised Delivery');
+    } else {
+      const calendar = dialog.getByRole('button', { name: /project date/i });
+      vi.spyOn(calendar, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 16, 160, 44));
+      await user.click(calendar);
+      await user.click(dialog.getByRole('button', { name: 'Clear' }));
+    }
+    expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
     await user.click(createButton);
 
     await waitFor(() => {
       expect(projectService.createProject).toHaveBeenNthCalledWith(
         2,
-        expect.objectContaining({ name: 'Client Delivery' }),
+        expect.objectContaining(
+          field === 'name' ? { name: 'Revised Delivery' } : { shooting_date: undefined },
+        ),
       );
       expect(mockNavigate).toHaveBeenCalledWith('/projects/project-3');
     });

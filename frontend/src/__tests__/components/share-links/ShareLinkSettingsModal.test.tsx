@@ -176,6 +176,44 @@ describe('ShareLinkSettingsModal', () => {
     expect(screen.queryByText('Share link created')).not.toBeInTheDocument();
   });
 
+  it('rejects past and current UTC expirations on submit and accepts a future time', async () => {
+    vi.setSystemTime(new Date('2026-04-15T11:59:00Z'));
+    try {
+      const user = userEvent.setup();
+      const onCreate = vi.fn().mockResolvedValue(createdLink);
+      const onClose = vi.fn();
+      render(<ShareLinkSettingsModal isOpen mode="create" onClose={onClose} onCreate={onCreate} />);
+
+      await user.click(screen.getByRole('button', { name: /custom date/i }));
+      const calendar = screen.getByRole('button', { name: /custom expiration/i });
+      vi.spyOn(calendar, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 16, 160, 44));
+      await user.click(calendar);
+      await user.click(screen.getByRole('button', { name: 'Today' }));
+
+      const time = screen.getByLabelText('Expiration time in UTC');
+      const submit = screen.getByRole('button', { name: /create link/i });
+      await user.click(submit);
+      expect(screen.getByRole('alert')).toHaveTextContent('Choose a future expiration');
+      expect(onCreate).not.toHaveBeenCalled();
+
+      fillInput(time, '12:00');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      vi.setSystemTime(new Date('2026-04-15T12:00:00Z'));
+      await user.click(submit);
+      expect(screen.getByRole('alert')).toHaveTextContent('Choose a future expiration');
+      expect(onCreate).not.toHaveBeenCalled();
+
+      fillInput(time, '12:01');
+      await user.click(submit);
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(onCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ expires_at: '2026-04-15T12:01:00.000Z' }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('creates a share link when Enter is pressed in the label field', async () => {
     const user = userEvent.setup();
     const onCreate = vi.fn().mockResolvedValue(createdLink);

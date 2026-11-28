@@ -4,6 +4,9 @@ The project dashboard separates the page title and primary **New project** actio
 from a responsive search/sort toolbar. Search and sort stack on phones, with
 44px control heights. Search uses a single focus indicator on its enclosing shell.
 
+If project creation fails, the dialog keeps the entered values. Changing the
+project name or date dismisses the error so the owner can retry.
+
 Search remains debounced by 300ms and synchronized with the URL. Its clear button
 and Escape clear both the input and URL immediately, reset pagination, preserve
 the selected sort, and retain focus in the input. The empty-results action also
