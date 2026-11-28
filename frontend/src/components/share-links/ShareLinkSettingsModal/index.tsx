@@ -49,6 +49,8 @@ export type {
   ShareLinkSettingsModalProps,
 } from './types';
 
+const nonFutureExpiryError = 'Choose a future expiration date and time (UTC).';
+
 export const ShareLinkSettingsModal = ({
   isOpen,
   mode,
@@ -79,6 +81,9 @@ export const ShareLinkSettingsModal = ({
   const labelInputRef = useRef<HTMLInputElement>(null);
   const copyButtonRef = useRef<HTMLButtonElement>(null);
   const copyResetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const formId = `${useId()}-share-link-settings-${mode}`;
+  const expirationErrorId = error === nonFutureExpiryError ? `${formId}-expiration-error` : undefined;
 
   useEffect(
     () => () => {
@@ -224,6 +229,14 @@ export const ShareLinkSettingsModal = ({
 
   const handleSubmit = async () => {
     if (!canSubmit) {
+      return;
+    }
+    if (
+      ttlPreset === 'custom' &&
+      resolvedExpiresAt !== null &&
+      Date.parse(resolvedExpiresAt) <= Date.now()
+    ) {
+      setError(nonFutureExpiryError);
       return;
     }
 
@@ -380,9 +393,16 @@ export const ShareLinkSettingsModal = ({
       isActive={isActive}
       setIsActive={setIsActive}
       ttlPreset={ttlPreset}
-      setTtlPreset={setTtlPreset}
+      setTtlPreset={(value) => {
+        setTtlPreset(value);
+        if (error === nonFutureExpiryError) setError('');
+      }}
       customExpiresAt={customExpiresAt}
-      setCustomExpiresAt={setCustomExpiresAt}
+      expirationErrorId={expirationErrorId}
+      setCustomExpiresAt={(value) => {
+        setCustomExpiresAt(value);
+        if (error === nonFutureExpiryError) setError('');
+      }}
       passwordMode={passwordMode}
       setPasswordMode={setPasswordMode}
       password={password}
@@ -453,7 +473,6 @@ export const ShareLinkSettingsModal = ({
     panel,
   }));
 
-  const formId = `${useId()}-share-link-settings-${mode}`;
   const drawerFooter = createdLink ? undefined : (
     <div className="flex flex-wrap items-center justify-end gap-2">
       <button
@@ -599,7 +618,11 @@ export const ShareLinkSettingsModal = ({
               </p>
             ) : null}
             {error ? (
-              <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
+              <p
+                id={expirationErrorId}
+                role="alert"
+                className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger"
+              >
                 {error}
               </p>
             ) : null}
