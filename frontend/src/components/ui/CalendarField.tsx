@@ -7,6 +7,7 @@ interface CalendarFieldProps {
   id: string;
   label: string;
   value: string;
+  errorId?: string;
   onChange: (value: string) => void;
   compact?: boolean;
   withTime?: boolean;
@@ -299,6 +300,7 @@ export function CalendarField({
   id,
   label,
   value,
+  errorId,
   onChange,
   compact,
   withTime,
@@ -314,6 +316,8 @@ export function CalendarField({
         disabled={disabled}
         topLayerAnchor={anchor}
         buttonAriaLabel={label + (date ? ', ' + fullDate.format(parseDay(date)) : '')}
+        buttonAriaInvalid={errorId ? true : undefined}
+        buttonAriaDescribedBy={errorId}
         buttonClassName={cn(
           'flex w-full items-center gap-2 rounded-xl border border-border/50 bg-surface-1 px-3 text-sm font-semibold text-text hover:border-accent/50 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50 dark:bg-surface-dark-1',
           compact ? 'min-h-9' : 'min-h-12',
@@ -344,6 +348,8 @@ export function CalendarField({
         <label className="flex min-h-12 items-center gap-2 rounded-xl border border-border/50 px-3 text-sm text-muted">
           <input
             aria-label="Expiration time in UTC"
+            aria-invalid={errorId ? true : undefined}
+            aria-describedby={errorId}
             type="time"
             disabled={disabled || !date}
             value={date ? time : ''}

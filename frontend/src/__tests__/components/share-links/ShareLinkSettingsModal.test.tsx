@@ -194,10 +194,20 @@ describe('ShareLinkSettingsModal', () => {
       const submit = screen.getByRole('button', { name: /create link/i });
       await user.click(submit);
       expect(screen.getByRole('alert')).toHaveTextContent('Choose a future expiration');
+      for (const control of [calendar, time]) {
+        expect(control).toHaveAttribute('aria-invalid', 'true');
+        expect(control).toHaveAccessibleDescription(
+          'Choose a future expiration date and time (UTC).',
+        );
+      }
       expect(onCreate).not.toHaveBeenCalled();
 
       fillInput(time, '12:00');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      for (const control of [calendar, time]) {
+        expect(control).not.toHaveAttribute('aria-invalid');
+        expect(control).not.toHaveAttribute('aria-describedby');
+      }
       vi.setSystemTime(new Date('2026-04-15T12:00:00Z'));
       await user.click(submit);
       expect(screen.getByRole('alert')).toHaveTextContent('Choose a future expiration');

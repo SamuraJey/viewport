@@ -15,6 +15,7 @@ interface AccessTabProps {
   ttlPreset: TtlPreset;
   setTtlPreset: (value: TtlPreset) => void;
   customExpiresAt: string;
+  expirationErrorId?: string;
   setCustomExpiresAt: (value: string) => void;
   passwordMode: PasswordMode;
   setPasswordMode: (value: PasswordMode) => void;
@@ -31,6 +32,7 @@ export const AccessTab = ({
   ttlPreset,
   setTtlPreset,
   customExpiresAt,
+  expirationErrorId,
   setCustomExpiresAt,
   passwordMode,
   setPasswordMode,
@@ -111,6 +113,7 @@ export const AccessTab = ({
               id="share-link-expiration"
               label="Custom expiration"
               value={customExpiresAt}
+              errorId={expirationErrorId}
               onChange={setCustomExpiresAt}
               withTime
               disabled={isSaving}

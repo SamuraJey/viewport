@@ -82,6 +82,9 @@ export const ShareLinkSettingsModal = ({
   const copyButtonRef = useRef<HTMLButtonElement>(null);
   const copyResetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const formId = `${useId()}-share-link-settings-${mode}`;
+  const expirationErrorId = error === nonFutureExpiryError ? `${formId}-expiration-error` : undefined;
+
   useEffect(
     () => () => {
       if (copyResetTimeoutRef.current) {
@@ -395,6 +398,7 @@ export const ShareLinkSettingsModal = ({
         if (error === nonFutureExpiryError) setError('');
       }}
       customExpiresAt={customExpiresAt}
+      expirationErrorId={expirationErrorId}
       setCustomExpiresAt={(value) => {
         setCustomExpiresAt(value);
         if (error === nonFutureExpiryError) setError('');
@@ -469,7 +473,6 @@ export const ShareLinkSettingsModal = ({
     panel,
   }));
 
-  const formId = `${useId()}-share-link-settings-${mode}`;
   const drawerFooter = createdLink ? undefined : (
     <div className="flex flex-wrap items-center justify-end gap-2">
       <button
@@ -616,6 +619,7 @@ export const ShareLinkSettingsModal = ({
             ) : null}
             {error ? (
               <p
+                id={expirationErrorId}
                 role="alert"
                 className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger"
               >

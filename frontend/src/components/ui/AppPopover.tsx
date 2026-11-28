@@ -36,6 +36,8 @@ interface AppPopoverProps {
   className?: string;
   buttonClassName?: string | ((open: boolean) => string);
   buttonAriaLabel?: string;
+  buttonAriaInvalid?: boolean;
+  buttonAriaDescribedBy?: string;
   buttonId?: string;
   disabled?: boolean;
   topLayerAnchor?: string;
@@ -105,6 +107,8 @@ export const AppPopover = ({
   className,
   buttonClassName,
   buttonAriaLabel,
+  buttonAriaInvalid,
+  buttonAriaDescribedBy,
   buttonId,
   disabled,
   topLayerAnchor,
@@ -124,6 +128,8 @@ export const AppPopover = ({
           style={topLayerAnchor ? ({ anchorName: topLayerAnchor } as CSSProperties) : undefined}
           ref={buttonRef}
           aria-label={buttonAriaLabel}
+          aria-invalid={buttonAriaInvalid}
+          aria-describedby={buttonAriaDescribedBy}
           onMouseDown={(event) => {
             if (event.button === 0) {
               event.preventDefault();
