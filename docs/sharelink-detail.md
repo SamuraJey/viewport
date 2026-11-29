@@ -8,6 +8,13 @@ analytics-first workspace with three tabs:
 - **Photo selection** manages selection settings, client sessions, comments,
   gallery grouping, and exports.
 
+On the owner dashboard (`/share-links`), totals do not imply a trend. A
+sparkline uses dated measurements only; if history is absent the card shows
+the total without a line. Changing row order or filters cannot invent a history.
+The bulk toolbar shows how many sessions on the selected links can be closed
+or reopened. Each action applies immediately and targets only the links
+contributing to its count.
+
 ## Next best action
 
 The hero shows one contextual action. Priority is:

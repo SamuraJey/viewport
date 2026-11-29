@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePhotoUpload } from '../../hooks/usePhotoUpload';
 import { photoService } from '../../services/photoService';
-import { setUploadSourcePath, getUploadFileKey } from '../../components/upload/uploadUtils';
+import { setUploadSourcePath, getUploadFileKey } from '../../features/upload/intake';
 import type { PhotoUploadProgress, PhotoUploadResponse } from '../../types';
 
 vi.mock('../../services/photoService', () => ({

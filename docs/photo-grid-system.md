@@ -17,8 +17,8 @@ Public viewers can select `large` or `compact` density. On touch-sized viewports
 
 ## Implementation
 
-- `frontend/src/lib/publicPhotoGridLayout.ts` contains pure O(n) masonry and justified geometry helpers.
-- `frontend/src/hooks/usePublicGalleryGrid.ts` owns public layout/density state, aspect-ratio fallback caching, measurement, and pinch handlers.
+- `frontend/src/features/public-gallery/publicPhotoGridLayout.ts` contains pure O(n) masonry and justified geometry helpers.
+- `frontend/src/features/public-gallery/usePublicGalleryGrid.ts` owns public layout/density state, aspect-ratio fallback caching, measurement, and pinch handlers.
 - `PublicGalleryPhotoSection` renders the geometry and keeps favorites, comments, video badges, keyboard access, lazy loading, and lightbox behavior intact.
 - `PublicGalleryGridControls` exposes Masonry, Uniform, and Justified plus Large and Compact.
 - `AppearanceEditor` uses the same hook and components as the real public page.

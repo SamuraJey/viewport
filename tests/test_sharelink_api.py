@@ -268,8 +268,16 @@ class TestSharelinkAPI:
         assert {"is_enabled", "status", "selected_count", "total_sessions"} <= set(data["share_links"][0]["selection_summary"].keys())
         assert "summary" in data
         assert {"views", "zip_downloads", "single_downloads", "active_links"} <= set(data["summary"].keys())
+        assert data["has_daily_history"] is False
         assert len(data["points"]) == 30
         assert {"day", "views_total", "views_unique", "zip_downloads", "single_downloads"} <= set(data["points"][0].keys())
+        assert all(point["views_total"] == 0 for point in data["points"])
+
+        assert authenticated_client.get(f"/s/{create_resp.json()['id']}").status_code == 200
+        recorded = authenticated_client.get("/share-links?search=Dashboard+Link")
+        assert recorded.status_code == 200
+        assert recorded.json()["has_daily_history"] is True
+        assert recorded.json()["points"][-1]["views_total"] == 1
 
     def test_owner_sharelinks_dashboard_search_applies_before_pagination(self, authenticated_client: TestClient, gallery_id_fixture: str):
         first_resp = authenticated_client.post(

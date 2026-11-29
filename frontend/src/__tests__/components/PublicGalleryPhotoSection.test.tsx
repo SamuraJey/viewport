@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PublicGalleryPhotoSection } from '../../components/public-gallery/PublicGalleryPhotoSection';
-import type { PublicGridLayout } from '../../hooks/usePublicGalleryGrid';
+import type { PublicGridLayout } from '../../features/public-gallery/publicPhotoGridLayout';
 import type { PublicPhoto } from '../../types';
 
 vi.mock('../../components/LazyImage', () => ({

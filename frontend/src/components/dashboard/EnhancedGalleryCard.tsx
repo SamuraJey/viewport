@@ -9,9 +9,9 @@ import {
   CollectionCardMetrics,
   CollectionCardTitle,
   CollectionShareBadge,
-} from './CollectionCard';
+} from '../../shared/CollectionCard';
 import { getCollectionTitleTextSizeClass } from './collectionCardUtils';
-import { GalleryNameEditor } from './GalleryNameEditor';
+import { GalleryNameEditor } from '../../features/gallery-management/GalleryNameEditor';
 import { formatDateOnly, formatFileSize } from '../../lib/utils';
 import type { Gallery } from '../../types/gallery';
 

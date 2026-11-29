@@ -2,7 +2,7 @@ import { Copy, FolderKanban, ImageIcon } from 'lucide-react';
 import { Link } from 'react-router';
 import type { Project } from '../../types';
 import { formatDateOnly, formatFileSize } from '../../lib/utils';
-import type { ProjectActions } from './SortableProjectGrid';
+import type { ProjectActions } from '../../features/project-dashboard/SortableProjectGrid';
 import { ProjectCardContextMenu } from './ProjectCardContextMenu';
 import { Skeleton } from '../ui/Skeleton';
 

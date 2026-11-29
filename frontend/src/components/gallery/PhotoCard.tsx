@@ -11,7 +11,7 @@ import {
   VideoOff,
 } from 'lucide-react';
 import type { GalleryPhoto } from '../../types';
-import { PhotoRotationButtons } from './PhotoRotationButtons';
+import { PhotoRotationButtons } from '../../shared/PhotoRotationButtons';
 import { canRotatePhoto, isRotationPending, normalizeRotation } from '../../lib/photoRotation';
 import { AppBadge } from '../ui/AppBadge';
 import { getAccessiblePhotoName } from '../../lib/accessibility';

@@ -55,7 +55,7 @@ vi.mock('../../services/shareLinkService', () => ({
   },
 }));
 
-vi.mock('../../components/dashboard/SortableProjectGrid', () => ({
+vi.mock('../../features/project-dashboard/SortableProjectGrid', () => ({
   SortableProjectGrid: ({
     projects,
     onReorder,

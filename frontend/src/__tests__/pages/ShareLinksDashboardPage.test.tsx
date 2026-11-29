@@ -37,7 +37,7 @@ vi.mock('../../hooks/usePagination', () => ({
   }),
 }));
 
-vi.mock('../../hooks/useConfirmation', () => ({
+vi.mock('../../features/confirmation/useConfirmation', () => ({
   useConfirmation: () => ({
     openConfirm: ({ onConfirm }: { onConfirm: () => Promise<void> }) => {
       void onConfirm();
@@ -187,6 +187,7 @@ describe('ShareLinksDashboardPage', () => {
         single_downloads: 0,
         active_links: 0,
       },
+      has_daily_history: true,
       points: [
         {
           day: '2026-01-01',
@@ -518,6 +519,57 @@ describe('ShareLinksDashboardPage', () => {
     await user.click(screen.getByRole('button', { name: /paused/i }));
 
     expect(await screen.findAllByText(/across filtered results/i)).toHaveLength(2);
+  });
+
+  it.each([false, true])('uses the history flag (%s) for a zero-filled series', async (hasHistory) => {
+    vi.mocked(shareLinkService.getOwnerShareLinks).mockResolvedValueOnce({
+      share_links: [],
+      total: 0,
+      page: 1,
+      size: 20,
+      summary: { views: 8, zip_downloads: 0, single_downloads: 0, active_links: 0 },
+      has_daily_history: hasHistory,
+      points: Array.from({ length: 30 }, (_, index) => ({
+        day: `2026-04-${String(index + 1).padStart(2, '0')}`,
+        views_total: 0,
+        views_unique: 0,
+        zip_downloads: 0,
+        single_downloads: 0,
+      })),
+    });
+
+    renderPage();
+
+    await screen.findByText('8');
+    const trends = screen.queryAllByRole('img', { name: /views trend sparkline/i });
+    expect(trends).toHaveLength(hasHistory ? 1 : 0);
+  });
+
+  it('keeps measured history independent of row order', async () => {
+    const first = {"id":"one","scope_type":"gallery","gallery_id":"gallery-one","gallery_name":"Gallery one","label":"Link one","is_active":true,"expires_at":null,"views":3,"zip_downloads":0,"single_downloads":0,"created_at":"2026-04-10T10:00:00Z","updated_at":"2026-04-10T10:00:00Z","selection_summary":{"is_enabled":false,"status":"not_started","total_sessions":0,"submitted_sessions":0,"in_progress_sessions":0,"closed_sessions":0,"selected_count":0,"latest_activity_at":null}};
+    const second = {"id":"two","scope_type":"gallery","gallery_id":"gallery-two","gallery_name":"Gallery two","label":"Link two","is_active":true,"expires_at":null,"views":9,"zip_downloads":0,"single_downloads":0,"created_at":"2026-04-10T10:00:00Z","updated_at":"2026-04-11T10:00:00Z","selection_summary":{"is_enabled":false,"status":"not_started","total_sessions":0,"submitted_sessions":0,"in_progress_sessions":0,"closed_sessions":0,"selected_count":0,"latest_activity_at":null}};
+    const datasets = [
+      { share_links: [first, second], points: [{"day":"2026-01-01","views_total":4,"views_unique":2,"zip_downloads":0,"single_downloads":0},{"day":"2026-01-02","views_total":6,"views_unique":3,"zip_downloads":0,"single_downloads":0}] },
+      { share_links: [second, first], points: [{"day":"2026-01-01","views_total":4,"views_unique":2,"zip_downloads":0,"single_downloads":0},{"day":"2026-01-02","views_total":6,"views_unique":3,"zip_downloads":0,"single_downloads":0}] },
+    ];
+    const sparklinePaths = [];
+    for (const dataset of datasets) {
+      vi.mocked(shareLinkService.getOwnerShareLinks).mockResolvedValueOnce({
+        ...dataset,
+        total: 2,
+        page: 1,
+        size: 20,
+        has_daily_history: true,
+        summary: { views: 12, zip_downloads: 0, single_downloads: 0, active_links: 2 },
+      } as any);
+      const view = renderPage();
+      const sparkline = await screen.findByRole('img', { name: /views trend sparkline/i });
+      sparklinePaths.push(sparkline.querySelector('path')?.getAttribute('d'));
+      view.unmount();
+    }
+
+    expect(sparklinePaths[0]).toBeTruthy();
+    expect(sparklinePaths[1]).toBe(sparklinePaths[0]);
   });
 
   it('keeps the latest dashboard response when older requests resolve later', async () => {

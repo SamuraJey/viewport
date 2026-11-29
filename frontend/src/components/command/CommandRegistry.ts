@@ -1,4 +1,4 @@
-import type { LucideIcon } from 'lucide-react';
+import type { Command } from '../../features/commands/command';
 import {
   Home,
   Share2,
@@ -9,20 +9,7 @@ import {
   Accessibility,
   LogOut,
 } from 'lucide-react';
-import { requestCreateProject } from './commandActions';
-
-export type CommandGroup = 'navigation' | 'actions' | 'settings' | 'theme';
-
-export interface Command {
-  id: string;
-  label: string;
-  group: CommandGroup;
-  icon: LucideIcon;
-  shortcut?: string[];
-  keywords?: string[];
-  perform: () => void | Promise<void>;
-  when?: () => boolean;
-}
+import { requestCreateProject } from '../../features/commands/commandActions';
 
 export interface CommandPerformers {
   navigate: (path: string) => void;

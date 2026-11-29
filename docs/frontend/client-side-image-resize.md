@@ -106,7 +106,7 @@ transfer contract.
 
 ## Utility functions
 
-In `frontend/src/components/upload/uploadUtils.ts`:
+In `frontend/src/features/upload/intake.ts`:
 
 | Function | Purpose |
 |---|---|
@@ -125,8 +125,8 @@ frontend/src/
 │   ├── PhotoUploader.tsx           # Entry: file selection → modal
 │   └── upload/
 │       ├── UploadConfirmModal.tsx  # Queue and resize orchestration
-│       ├── UploadQueueItem.tsx     # Per-file resize action
-│       └── uploadUtils.ts          # Shared validation and resize predicate
+│       └── UploadQueueItem.tsx     # Per-file resize action
+├── features/upload/intake.ts       # Shared validation and resize predicate
 ├── hooks/
 │   └── usePhotoUpload.ts           # Queue jobs, replace, upload, retry, cancel
 └── constants/

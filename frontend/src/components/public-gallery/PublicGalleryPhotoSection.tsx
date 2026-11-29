@@ -17,7 +17,7 @@ import {
   Play,
   X,
 } from 'lucide-react';
-import type { PublicGridDensity, PublicGridLayout } from '../../hooks/usePublicGalleryGrid';
+import type { PublicGridDensity, PublicGridLayout } from '../../features/public-gallery/publicPhotoGridLayout';
 import { getAccessiblePhotoName } from '../../lib/accessibility';
 import { formatDuration } from '../../lib/utils';
 import type { PublicPhoto, SelectionSession } from '../../types';

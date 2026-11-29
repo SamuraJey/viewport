@@ -7,10 +7,10 @@ import { ShareLinksSection } from '../components/gallery/ShareLinksSection';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../components/ui/AppDialog';
 import { AppTabs } from '../components/ui/AppTabs';
 import { GALLERY_NAME_MAX_LENGTH } from '../constants/gallery';
-import { filterTopLevelFiles, isSupportedUploadFile } from '../components/upload/uploadUtils';
+import { filterTopLevelFiles, isSupportedUploadFile } from '../features/upload/intake';
 import { ShareLinkEditorModal } from '../components/share-links/ShareLinkEditorModal';
 import { ShareLinkSettingsModal } from '../components/share-links/ShareLinkSettingsModal';
-import { useConfirmation } from '../hooks/useConfirmation';
+import { useConfirmation } from '../features/confirmation/useConfirmation';
 import { handleApiError } from '../lib/errorHandling';
 import { galleryService } from '../services/galleryService';
 import { projectService } from '../services/projectService';
@@ -23,8 +23,8 @@ import type {
   ShareLink,
 } from '../types';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import { usePendingAction } from '../hooks/usePendingAction';
-import { enqueuePendingFiles } from '../lib/pendingFilesQueue';
+import { usePendingAction } from '../features/commands/usePendingAction';
+import { enqueuePendingFiles } from '../features/upload/pendingFilesQueue';
 import { toast } from 'sonner';
 
 import type { GalleryDraft } from '../components/project-page/types';

@@ -7,7 +7,6 @@ export type SummaryMetric = {
   value: string;
   hint: string;
   tone: MetricTone;
-  trend?: string;
   sparklineValues?: number[];
 };
 

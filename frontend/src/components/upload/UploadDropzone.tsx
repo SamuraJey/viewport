@@ -5,7 +5,7 @@ import {
   type DropEvent,
   type DropzoneState,
 } from 'react-dropzone';
-import { ACCEPTED_MIME_TYPES, MAX_DROPZONE_FILE_SIZE, extractFilesFromEvent } from './uploadUtils';
+import { ACCEPTED_MIME_TYPES, MAX_DROPZONE_FILE_SIZE, extractFilesFromEvent } from '../../features/upload/intake';
 
 export interface UploadDropzoneRenderState {
   isDragActive: boolean;

@@ -16,7 +16,7 @@ const { mockOpenLightbox, mockCloseLightbox, mockLightboxOptions } = vi.hoisted(
 }));
 
 // Mock usePhotoLightbox hook
-vi.mock('../../hooks/usePhotoLightbox', () => ({
+vi.mock('../../features/lightbox/usePhotoLightbox', () => ({
   usePhotoLightbox: (options: { onExited?: () => void }) => {
     mockLightboxOptions.onExited = options.onExited;
     return {

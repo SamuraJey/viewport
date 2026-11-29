@@ -1,6 +1,6 @@
 import { Command } from 'cmdk';
 import { cn } from '../../lib/utils';
-import type { Command as CommandType } from './CommandRegistry';
+import type { Command as CommandType } from '../../features/commands/command';
 import type { ReactElement } from 'react';
 
 interface CommandItemProps {

@@ -63,6 +63,7 @@ export interface ShareLinksDashboardResponse {
   page: number;
   size: number;
   summary: ShareLinksDashboardSummary;
+  has_daily_history: boolean;
   points?: ShareLinkDailyPoint[];
 }
 

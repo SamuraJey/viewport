@@ -406,6 +406,7 @@ async def list_owner_sharelinks(
         page=page,
         size=size,
         summary=ShareLinkDashboardSummaryResponse(**summary),
+        has_daily_history=bool(daily_stats_by_day),
         points=_zero_filled_daily_points(daily_stats_by_day, days=30),
     )
 

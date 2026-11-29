@@ -18,7 +18,7 @@ import {
   isResizableOversizedImage,
   extractFilesFromEvent,
   transferUploadSourcePath,
-} from './uploadUtils';
+} from '../../features/upload/intake';
 import { PasteHandler } from './PasteHandler';
 import { UploadQueueList } from './UploadQueueList';
 import { UploadProgressContent } from '../upload-confirm/UploadProgressContent';

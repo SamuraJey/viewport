@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback } from 'react';
 import { Routes, Route, Navigate, Outlet } from 'react-router';
 import { RequireAuth } from './components/RequireAuth';
-import { ErrorBoundary } from './components/ErrorBoundary';
+import { ErrorBoundary } from './app/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { AccessibilityPage } from './pages/AccessibilityPage';
 import { NotFoundPage, ErrorPage } from './pages/ErrorPage';

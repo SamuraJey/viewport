@@ -37,7 +37,7 @@ vi.mock('../../lib/clipboard', () => ({
   copyTextToClipboard: vi.fn(),
 }));
 
-vi.mock('../../hooks/useConfirmation', () => ({
+vi.mock('../../features/confirmation/useConfirmation', () => ({
   useConfirmation: () => ({
     openConfirm: vi.fn(),
     ConfirmModal: null,

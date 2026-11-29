@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 
 import type { Project } from '../../types';
 import { cn } from '../../lib/utils';
-import { CollectionCardCover, CollectionShareBadge } from './CollectionCard';
+import { CollectionCardCover, CollectionShareBadge } from '../../shared/CollectionCard';
 
 interface ProjectCardHeaderProps {
   actions?: ReactNode;

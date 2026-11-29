@@ -13,7 +13,7 @@ import { AnimatePresence } from 'framer-motion';
 import { PhotoRenameModal } from '../components/PhotoRenameModal';
 import { ShareLinkEditorModal } from '../components/share-links/ShareLinkEditorModal';
 import { ShareLinkSettingsModal } from '../components/share-links/ShareLinkSettingsModal';
-import { usePhotoLightbox } from '../hooks/usePhotoLightbox';
+import { usePhotoLightbox } from '../features/lightbox/usePhotoLightbox';
 import { useModal } from '../hooks/useModal';
 import { DownloadOptionsDialog } from '../components/download/DownloadOptionsDialog';
 import { photoService } from '../services/photoService';
@@ -43,7 +43,7 @@ import { galleryService } from '../services/galleryService';
 import { projectService } from '../services/projectService';
 import { shareLinkService } from '../services/shareLinkService';
 import { handleApiError } from '../lib/errorHandling';
-import { consumePendingFiles, clearPendingFiles } from '../lib/pendingFilesQueue';
+import { consumePendingFiles, clearPendingFiles } from '../features/upload/pendingFilesQueue';
 import type {
   GalleryPhotoSortBy,
   ProjectDetail,

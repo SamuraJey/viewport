@@ -12,13 +12,13 @@ import {
   Share2,
 } from 'lucide-react';
 import { SkipToContentLink } from '../components/a11y/SkipToContentLink';
-import { LightboxKeyboardHint } from '../components/a11y/LightboxKeyboardHint';
+import { LightboxKeyboardHint } from '../features/lightbox/LightboxKeyboardHint';
 import { ReadabilitySettingsButton } from '../components/ReadabilitySettingsButton';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../components/ui/AppDialog';
 import {
   normalizePublicGalleryAppearance,
   getPublicGalleryThemeClassName,
-} from '../components/public-gallery/galleryAppearance';
+} from '../features/public-gallery/galleryAppearance';
 import { PublicGalleryHero } from '../components/public-gallery/PublicGalleryHero';
 import { PublicGalleryPhotoSection } from '../components/public-gallery/PublicGalleryPhotoSection';
 import {
@@ -30,13 +30,13 @@ import {
   PublicGalleryError,
   PublicGalleryExpired,
 } from '../components/public-gallery/PublicGalleryStates';
-import { usePhotoLightbox } from '../hooks/usePhotoLightbox';
+import { usePhotoLightbox } from '../features/lightbox/usePhotoLightbox';
 import { useModal } from '../hooks/useModal';
 import { DownloadOptionsDialog } from '../components/download/DownloadOptionsDialog';
 import type { DownloadOptions } from '../types/download';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { usePublicGallery } from '../hooks/usePublicGallery';
-import { usePublicGalleryGrid } from '../hooks/usePublicGalleryGrid';
+import { usePublicGalleryGrid } from '../features/public-gallery/usePublicGalleryGrid';
 import { usePublicGalleryShare } from '../hooks/usePublicGalleryShare';
 import { usePublicSelection } from '../hooks/usePublicSelection';
 import { isDemoModeEnabled } from '../lib/demoMode';

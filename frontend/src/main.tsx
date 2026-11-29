@@ -2,7 +2,7 @@ import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { AppToaster } from './components/AppToaster';
-import { DeferredLenis } from './components/DeferredLenis';
+import { DeferredLenis } from './app/DeferredLenis.tsx';
 import { ReadabilityInitializer } from './components/ReadabilityInitializer';
 import { ThemeInitializer } from './components/ThemeInitializer';
 import './index.css';

@@ -2,7 +2,7 @@
 
 Project cards on the dashboard and gallery cards inside a project use the same
 visual and structural primitives from
-`frontend/src/components/dashboard/CollectionCard.tsx`.
+`frontend/src/shared/CollectionCard.tsx`.
 
 ## Shared contract
 
