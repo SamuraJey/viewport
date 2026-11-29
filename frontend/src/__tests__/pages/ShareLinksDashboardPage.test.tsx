@@ -541,9 +541,8 @@ describe('ShareLinksDashboardPage', () => {
     renderPage();
 
     await screen.findByText('8');
-    const trend = screen.queryByRole('img', { name: /views trend sparkline/i });
-    if (hasHistory) expect(trend).toBeInTheDocument();
-    else expect(trend).not.toBeInTheDocument();
+    const trends = screen.queryAllByRole('img', { name: /views trend sparkline/i });
+    expect(trends).toHaveLength(hasHistory ? 1 : 0);
   });
 
   it('keeps measured history independent of row order', async () => {
