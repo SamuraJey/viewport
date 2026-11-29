@@ -154,6 +154,7 @@ class ShareLinkDashboardResponse(BaseModel):
     page: int
     size: int
     summary: ShareLinkDashboardSummaryResponse
+    has_daily_history: bool
     points: list[ShareLinkDailyPointResponse] = Field(default_factory=list)
 
 

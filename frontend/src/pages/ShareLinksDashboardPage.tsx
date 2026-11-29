@@ -84,7 +84,7 @@ export const ShareLinksDashboardPage = () => {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [summary, setSummary] = useState<ShareLinksDashboardSummary>(EMPTY_SUMMARY);
-  const [dailyPoints, setDailyPoints] = useState<ShareLinkDailyPoint[]>([]);
+  const [dailyPoints, setDailyPoints] = useState<ShareLinkDailyPoint[]>();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const [editingLink, setEditingLink] = useState<ShareLinkDashboardItem | null>(null);
@@ -149,7 +149,7 @@ export const ShareLinksDashboardPage = () => {
         setLinks(response.share_links);
         setTotal(response.total);
         setSummary(response.summary ?? EMPTY_SUMMARY);
-        setDailyPoints(response.points ?? []);
+        setDailyPoints(response.has_daily_history ? response.points : undefined);
         setHasLoadedOnce(true);
       } catch (err) {
         if (latestRequestIdRef.current !== requestId) {
@@ -492,10 +492,7 @@ export const ShareLinksDashboardPage = () => {
     },
   ];
 
-  // A series is history only when the API measured one; zeros are still measured.
-  const chartValues = dailyPoints.length
-    ? dailyPoints.map((point) => point.views_total)
-    : undefined;
+  const chartValues = dailyPoints?.map((point) => point.views_total);
 
   const totalDownloads = summary.zip_downloads + summary.single_downloads;
   const isInitialLoading = isLoading && !hasLoadedOnce;

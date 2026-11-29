@@ -11,8 +11,9 @@ analytics-first workspace with three tabs:
 On the owner dashboard (`/share-links`), totals do not imply a trend. A
 sparkline uses dated measurements only; if history is absent the card shows
 the total without a line. Changing row order or filters cannot invent a history.
-Bulk close/reopen confirmations count eligible sessions on the selected links,
-and the operation targets only the links contributing to that count.
+The bulk toolbar shows how many sessions on the selected links can be closed
+or reopened. Each action applies immediately and targets only the links
+contributing to its count.
 
 ## Next best action
 

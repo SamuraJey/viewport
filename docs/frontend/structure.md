@@ -16,7 +16,7 @@ Run `npm run check:imports` from `frontend/`. CI checks module edges, not direct
 
 - Shared modules cannot import a feature or app module. Features cannot import app modules.
 - Across features, depend only on a reviewed public **leaf** in `scripts/ownership.mjs`. Do not add barrels or expose a feature's mutable state.
-- Both value and type imports count for ownership, including re-exports. Value imports, including literal dynamic imports, also participate in cycle detection.
+- Both value and type imports count for ownership, including re-exports and nested import types. Literal dynamic imports and side-effect imports (including imports with only inline `type` specifiers) also participate in cycle detection. Asset loaders and worker entry points count for ownership but do not add a same-context runtime edge.
 - `scripts/legacy-imports.txt` records exact historical edges. A new violation fails CI. Removing a violation requires deleting the stale exception in the same change; do not regenerate the list to get a green build.
 
 See `docs/frontend/demo-backend.md` for demo mutation ownership. Keep feature tests next to their owner; keep cross-feature integration tests at the route or service entry point. When moving Node-only tests, update `nodeTestFiles` in `vite.config.ts` so they do not silently switch to jsdom.

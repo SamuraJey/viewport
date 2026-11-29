@@ -54,6 +54,7 @@ const buildDemoState = (expiresAt: string) => ({
 });
 
 describe('demoService', () => {
+  // Import the singleton after resetModules so each test restores its own stored state.
   beforeEach(() => {
     vi.resetModules();
     vi.useFakeTimers();
@@ -115,6 +116,48 @@ describe('demoService', () => {
     }
     expect(click.mock.instances.map((anchor) => (anchor as HTMLAnchorElement).download))
       .toEqual(['portrait.svg', 'landscape.svg']);
+  });
+
+  it('does not start the next file when cancelled and keeps completed uploads', async () => {
+    const { getDemoService } = await import('../../services/demoService');
+    const service = getDemoService();
+    const galleryId = 'demo-project-porto-photos';
+    const files = ['completed.png', 'cancelled.png'].map((filename) => ({
+      filename,
+      file: new File(['png'], filename, { type: 'image/png' }),
+    }));
+    const controller = new AbortController();
+    const removeListener = vi.spyOn(controller.signal, 'removeEventListener');
+    const reported = new Set<string>();
+    let removedBeforeAbort = false;
+    const upload = service.uploadPhotosPresigned(galleryId, files, (progress) => {
+      if (progress.currentFile) reported.add(progress.currentFile);
+      if (progress.successCount === 1) {
+        removedBeforeAbort = removeListener.mock.calls.some(([event]) => event === 'abort');
+        controller.abort();
+      }
+    }, controller.signal);
+    await vi.runAllTimersAsync();
+
+    expect((await upload).results.map((result) => result.filename)).toEqual(['completed.png']);
+    expect([...reported]).toEqual(['completed.png']);
+    expect(removedBeforeAbort).toBe(true);
+    const gallery = await service.getGallery(galleryId);
+    expect(gallery.photos.some((photo) => photo.filename === 'completed.png')).toBe(true);
+    expect(gallery.photos.some((photo) => photo.filename === 'cancelled.png')).toBe(false);
+  });
+
+  it('reports no upload progress for an already cancelled batch', async () => {
+    const { getDemoService } = await import('../../services/demoService');
+    const file = new File(['png'], 'cancelled.png', { type: 'image/png' });
+    const controller = new AbortController();
+    controller.abort();
+    const onProgress = vi.fn();
+
+    await expect(getDemoService().uploadPhotosPresigned(
+      'demo-project-porto-photos', [{ file, filename: file.name }], onProgress, controller.signal,
+    )).rejects.toThrow('Upload cancelled');
+    expect(onProgress).not.toHaveBeenCalled();
   });
 
   it.each([

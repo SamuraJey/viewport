@@ -25,15 +25,15 @@ export interface DemoMediaHost {
 const delay = async (ms: number, signal?: AbortSignal): Promise<void> => {
   if (signal?.aborted) throw new Error('Upload cancelled');
   await new Promise<void>((resolve) => {
-    const timeout = setTimeout(resolve, ms);
-    signal?.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timeout);
-        resolve();
-      },
-      { once: true },
-    );
+    const timeout = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timeout);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
   if (signal?.aborted) throw new Error('Upload cancelled');
 };
@@ -131,6 +131,7 @@ export class DemoMedia {
 
     try {
       for (const item of files) {
+        if (signal?.aborted) throw new Error('Upload cancelled');
         progressByFilename[item.filename] = { percentage: 0, status: 'uploading' };
         onProgress?.({
           loaded,

@@ -2042,6 +2042,7 @@ class DemoServiceStore {
       page,
       size,
       summary,
+      has_daily_history: false,
       points: [],
     };
   }

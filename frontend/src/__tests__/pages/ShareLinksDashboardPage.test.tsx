@@ -187,6 +187,7 @@ describe('ShareLinksDashboardPage', () => {
         single_downloads: 0,
         active_links: 0,
       },
+      has_daily_history: true,
       points: [
         {
           day: '2026-01-01',
@@ -520,16 +521,29 @@ describe('ShareLinksDashboardPage', () => {
     expect(await screen.findAllByText(/across filtered results/i)).toHaveLength(2);
   });
 
-
-  it('does not draw a trend when no measured history was returned', async () => {
-    vi.mocked(shareLinkService.getOwnerShareLinks).mockResolvedValueOnce(
-      {"share_links":[{"id":"one","scope_type":"gallery","gallery_id":"gallery-one","gallery_name":"Gallery one","label":"Link one","is_active":true,"expires_at":null,"views":8,"zip_downloads":0,"single_downloads":0,"created_at":"2026-04-10T10:00:00Z","updated_at":"2026-04-12T10:00:00Z","selection_summary":{"is_enabled":false,"status":"not_started","total_sessions":0,"submitted_sessions":0,"in_progress_sessions":0,"closed_sessions":0,"selected_count":0,"latest_activity_at":null}}],"total":1,"page":1,"size":20,"summary":{"views":8,"zip_downloads":0,"single_downloads":0,"active_links":1},"points":[]} as any,
-    );
+  it.each([false, true])('uses the history flag (%s) for a zero-filled series', async (hasHistory) => {
+    vi.mocked(shareLinkService.getOwnerShareLinks).mockResolvedValueOnce({
+      share_links: [],
+      total: 0,
+      page: 1,
+      size: 20,
+      summary: { views: 8, zip_downloads: 0, single_downloads: 0, active_links: 0 },
+      has_daily_history: hasHistory,
+      points: Array.from({ length: 30 }, (_, index) => ({
+        day: `2026-04-${String(index + 1).padStart(2, '0')}`,
+        views_total: 0,
+        views_unique: 0,
+        zip_downloads: 0,
+        single_downloads: 0,
+      })),
+    });
 
     renderPage();
 
-    await screen.findAllByText('Link one');
-    expect(screen.queryByRole('img', { name: /views trend sparkline/i })).not.toBeInTheDocument();
+    await screen.findByText('8');
+    const trend = screen.queryByRole('img', { name: /views trend sparkline/i });
+    if (hasHistory) expect(trend).toBeInTheDocument();
+    else expect(trend).not.toBeInTheDocument();
   });
 
   it('keeps measured history independent of row order', async () => {
@@ -546,6 +560,7 @@ describe('ShareLinksDashboardPage', () => {
         total: 2,
         page: 1,
         size: 20,
+        has_daily_history: true,
         summary: { views: 12, zip_downloads: 0, single_downloads: 0, active_links: 2 },
       } as any);
       const view = renderPage();

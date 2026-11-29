@@ -1,6 +1,9 @@
+export const APP = Symbol('app');
+export const SHARED = Symbol('shared');
+
 // Legacy UI directories retain their capability until a reason to move them arises.
 const componentOwners = {
-  ui: 'shared', dialog: 'shared', a11y: 'shared', dashboard: 'project-dashboard',
+  ui: SHARED, dialog: SHARED, a11y: SHARED, dashboard: 'project-dashboard',
   gallery: 'gallery-management', 'gallery-appearance': 'gallery-management',
   'project-page': 'project-management', 'upload-confirm': 'upload-ui', upload: 'upload-ui',
   command: 'commands', 'share-link-detail': 'sharing', 'share-links': 'sharing',
@@ -12,15 +15,15 @@ const hookOwners = { usePhotoUpload: 'upload', useGalleryActions: 'gallery-manag
 
 export function owner(file) {
   const [root, sub, nested] = file.split('/');
-  if (root === 'app' || root === 'pages' || root === 'App.tsx' || root === 'main.tsx') return 'app';
+  if (root === 'app' || root === 'pages' || root === 'App.tsx' || root === 'main.tsx') return APP;
   if (root === 'features') return sub;
-  if (root === 'hooks') return hookOwners[sub.split('.')[0]] ?? 'shared';
+  if (root === 'hooks') return hookOwners[sub.split('.')[0]] ?? SHARED;
   if (root === 'components') {
     if (nested) return componentOwners[sub] ?? sub;
     const name = sub.split('.')[0];
-    return shell.has(name) ? 'app' : (roots[name] ?? 'shared');
+    return shell.has(name) ? APP : (roots[name] ?? SHARED);
   }
-  return 'shared';
+  return SHARED;
 }
 
 // Reviewed, independently consumed leaves; exporting a symbol doesn't implicitly
