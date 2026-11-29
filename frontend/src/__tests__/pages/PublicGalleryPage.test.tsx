@@ -147,7 +147,7 @@ vi.mock('../../components/ThemeSwitch', () => ({
   ThemeSwitch: () => <button data-testid="theme-switch">T</button>,
 }));
 
-vi.mock('../../hooks/usePhotoLightbox', () => ({
+vi.mock('../../features/lightbox/usePhotoLightbox', () => ({
   usePhotoLightbox: (options: { onExited?: () => void }) => {
     mockLightboxOptions.onExited = options.onExited;
     return {

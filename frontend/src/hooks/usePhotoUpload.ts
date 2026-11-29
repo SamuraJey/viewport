@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { photoService } from '../services/photoService';
 import { getMaxUploadSizeBytes } from '../constants/upload';
 import { getSafeNameAndExtension } from '../lib/filenameUtils';
-import { getUploadFileKey, getUploadValidationError } from '../components/upload/uploadUtils';
+import { getUploadFileKey, getUploadValidationError } from '../features/upload/intake';
 import type {
   PhotoUploadProgress,
   PhotoUploadResponse,

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { UploadConfirmModal } from '../../../components/upload/UploadConfirmModal';
 import { usePhotoUpload } from '../../../hooks/usePhotoUpload';
 import { resizeImageForUpload } from '../../../lib/imageResize';
-import { extractFilesFromEvent, DirectoryReadError } from '../../../components/upload/uploadUtils';
+import { extractFilesFromEvent, DirectoryReadError } from '../../../features/upload/intake';
 import { MAX_UPLOAD_FILE_SIZE_BYTES } from '../../../constants/upload';
 
 vi.mock('../../../hooks/usePhotoUpload', () => ({
@@ -15,8 +15,8 @@ vi.mock('../../../lib/imageResize', () => ({
   resizeImageForUpload: vi.fn(),
 }));
 
-vi.mock('../../../components/upload/uploadUtils', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../components/upload/uploadUtils')>();
+vi.mock('../../../features/upload/intake', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../features/upload/intake')>();
   return {
     ...actual,
     extractFilesFromEvent: vi.fn(),

@@ -555,7 +555,7 @@ describe('PhotoUploader', () => {
     });
 
     it('opens the review queue after folder selection', async () => {
-      const { setUploadSourcePath } = await import('../../components/upload/uploadUtils');
+      const { setUploadSourcePath } = await import('../../features/upload/intake');
       const f = new File(['image'], 'photo.jpg', { type: 'image/jpeg' });
       setUploadSourcePath(f, 'folder/photo.jpg');
 
@@ -571,7 +571,7 @@ describe('PhotoUploader', () => {
 
     it('keeps two files with the same basename from different source paths', async () => {
       const { setUploadSourcePath, getUploadFileKey } =
-        await import('../../components/upload/uploadUtils');
+        await import('../../features/upload/intake');
       // Use different content sizes so the files are distinct even without
       // source path, then verify the source path makes the keys different.
       const first = new File(['aa'], 'photo.jpg', { type: 'image/jpeg' });
@@ -598,7 +598,7 @@ describe('PhotoUploader', () => {
     });
 
     it('reports duplicates when the same folder is re-selected', async () => {
-      const { setUploadSourcePath } = await import('../../components/upload/uploadUtils');
+      const { setUploadSourcePath } = await import('../../features/upload/intake');
       const f = new File(['image'], 'photo.jpg', { type: 'image/jpeg' });
       setUploadSourcePath(f, 'folder/photo.jpg');
 

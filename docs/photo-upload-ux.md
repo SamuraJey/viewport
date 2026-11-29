@@ -34,7 +34,7 @@ deduplication; it is never sent to the backend or persisted.
 
 ### Top-level extraction
 
-The shared `extractFilesFromEvent` function in `uploadUtils.ts` handles all
+The shared `extractFilesFromEvent` function in `features/upload/intake.ts` handles all
 three event shapes:
 
 1. `<input>` change events — reads `event.target.files`. For directory inputs,
@@ -186,7 +186,7 @@ presign, and multipart contracts are untouched.
   folder's top-level supported files already staged in the review queue.
 - **Project-page folder handoff.** Because the new gallery does not exist until
   it is created, the Project page enqueues the selected files in an in-memory
-  `pendingFilesQueue` keyed by the new gallery id, then navigates to the gallery
+  `features/upload/pendingFilesQueue` keyed by the new gallery id, then navigates to the gallery
   route. The Gallery page consumes the queue once its uploader is ready and feeds
   the files through the existing `handleExternalFiles` review flow. Files are held
   in memory only (never serialized or sent anywhere), the queue is cleared on

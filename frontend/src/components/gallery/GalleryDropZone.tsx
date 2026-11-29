@@ -8,7 +8,7 @@ import {
   classifyDropPayload,
   describeUploadRejections,
   type DropPayloadKind,
-} from '../upload/uploadUtils';
+} from '../../features/upload/intake';
 
 interface GalleryDropZoneProps {
   children: ReactNode;

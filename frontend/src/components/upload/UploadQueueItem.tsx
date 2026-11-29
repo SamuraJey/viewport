@@ -12,7 +12,7 @@ import {
   MAX_UPLOAD_FILE_SIZE_MB,
 } from '../../constants/upload';
 import type { UploadJob } from '../../types';
-import { getUploadValidationError, isResizableOversizedImage } from './uploadUtils';
+import { getUploadValidationError, isResizableOversizedImage } from '../../features/upload/intake';
 
 interface UploadQueueItemProps {
   job: UploadJob;

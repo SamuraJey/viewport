@@ -28,19 +28,21 @@ command palette for authenticated users, built on [`cmdk`](https://cmdk.paco.me/
 ```
 frontend/src/
 ├── components/command/
-│   ├── CommandRegistry.ts      # Command type + createStaticCommands(perf)
+│   ├── CommandRegistry.ts      # createStaticCommands
 │   ├── CommandItem.tsx         # single cmdk Command.Item (icon/label/shortcut)
 │   ├── CommandPalette.tsx      # AppDialog + cmdk Command, sections, history
-│   ├── commandActions.ts       # cross-page pending-action bridge (sessionStorage)
 │   └── commandHistory.ts       # localStorage recency log (max 5)
-├── hooks/
-│   ├── useKeyboardShortcuts.ts # global shortcuts; owns paletteOpen state
-│   └── useCommandItems.ts      # fetches top-5 projects + active share links
+├── features/commands/
+│   ├── command.ts              # Command contract
+│   ├── commandActions.ts       # cross-page pending-action bridge (sessionStorage)
+│   ├── usePendingAction.ts     # consumes pending actions
+│   └── useCommandItems.ts      # discovers projects and share links
+└── hooks/useKeyboardShortcuts.ts # global shortcuts; owns paletteOpen state
 ```
 
 ### Command contract
 
-`CommandRegistry.ts` exports the `Command` shape and `createStaticCommands`:
+`features/commands/command.ts` defines the `Command` shape consumed by discovery and the registry:
 
 ```ts
 export interface Command {
@@ -77,7 +79,7 @@ without special handling.
 The `new-project` command must open the create-project modal, which lives in
 `DashboardPage.tsx`. The palette navigates to `/dashboard` and stashes a pending
 action in `sessionStorage` (`viewport:pending-action` = `create-project`) via
-`commandActions.ts`. `DashboardPage` consumes the pending action on mount (with a
+`features/commands/commandActions.ts`. `DashboardPage` consumes the pending action on mount (with a
 ref guard so it runs once) and calls `handleOpenProjectModal()`. This keeps the
 modal ownership in `DashboardPage` while letting the palette trigger it from any
 page.
@@ -138,7 +140,7 @@ attribute.
   mapping to `Command[]` and that disabled mode issues no requests.
 - `CommandPalette.test.tsx` — renders the open palette, asserts sections, dynamic
   data, fuzzy filtering (`dash` → dashboard), and `onOpenChange(false)` on select.
-- `commandHistory.test.ts` / `commandActions.test.ts` — recency/dedup/cap and the
+- `src/__tests__/components/command/commandHistory.test.ts` / `src/features/commands/commandActions.test.ts` — recency/dedup/cap and the
   sessionStorage pending-action round-trip. Both operate on the global jsdom
   storage mocks directly (see `src/setupTests.ts`).
 

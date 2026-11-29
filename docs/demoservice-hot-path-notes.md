@@ -1,6 +1,6 @@
 # Item9 — demoService.ts hot-path — Deferred (rule conflict)
 
-Status: **Deferred** (2026-07-07). The plan (Item9) called for moving
+Status: **Deferred** (2026-07-07). Persistence, identity, and photo mutation ownership were later extracted without changing the bundle graph; see `docs/frontend/demo-backend.md`. The plan (Item9) called for moving
 `frontend/src/services/demoService.ts` (3056 lines) out of the production
 bundle graph via a lazy `getDemoService` wrapper. Two project rules block the
 only mechanism that would actually achieve the goal.

@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router';
 import { galleryService } from '../services/galleryService';
 import { photoService } from '../services/photoService';
 import { shareLinkService } from '../services/shareLinkService';
-import { useConfirmation } from './useConfirmation';
+import { useConfirmation } from '../features/confirmation/useConfirmation';
 import { useErrorHandler } from './useErrorHandler';
 import { useModal } from './useModal';
 import { handleApiError } from '../lib/errorHandling';
 import { toast } from 'sonner';
-import { OwnerGalleryPageCache } from '../lib/ownerGalleryPageCache';
+import { OwnerGalleryPageCache } from '../features/gallery-management/ownerGalleryPageCache';
 import type { PhotoRotationResponse } from '../types/photo';
 import type { DownloadOptions } from '../types/download';
 import type {

@@ -83,8 +83,6 @@ export const getShareLinkTitle = (link: ShareLinkDashboardItem) => {
   return `Share link for \u201c${source}\u201d`;
 };
 
-export const getLatestActivityDate = (link: ShareLinkDashboardItem) => link.latest_activity_at;
-
 export const getPublicLinkLabel = (id: string) =>
   id.length > 18 ? `vp.fyi/${id.slice(0, 8)}…${id.slice(-4)}` : `vp.fyi/${id}`;
 
@@ -101,34 +99,20 @@ export const getCurrentPageGalleryIds = (links: ShareLinkDashboardItem[]) =>
     ),
   );
 
-export const getClosableSessionCount = (link: ShareLinkDashboardItem) =>
-  link.selection_summary?.in_progress_sessions ?? 0;
+export type SelectionBulkAction = 'close' | 'reopen';
 
-export const getClosableSelectionLinks = (links: ShareLinkDashboardItem[]) =>
-  links.filter((link) => getClosableSessionCount(link) > 0);
-
-export const getReopenableSessionCount = (link: ShareLinkDashboardItem) =>
-  link.selection_summary?.closed_sessions ?? 0;
-
-export const getReopenableSelectionLinks = (links: ShareLinkDashboardItem[]) =>
-  links.filter((link) => getReopenableSessionCount(link) > 0);
-
-export const getClosableSessionTotal = (links: ShareLinkDashboardItem[]) =>
-  links.reduce((sum, link) => sum + getClosableSessionCount(link), 0);
-
-export const getReopenableSessionTotal = (links: ShareLinkDashboardItem[]) =>
-  links.reduce((sum, link) => sum + getReopenableSessionCount(link), 0);
-
-export const getInsightLinkLabel = (link: ShareLinkDashboardItem) => getShareLinkTitle(link);
-
-export const buildFallbackTrendValues = (links: ShareLinkDashboardItem[], totalViews: number) => {
-  if (links.length === 0) return [0, 0, 0, 0, 0];
-  const seed = links.reduce((sum, link, index) => sum + (link.views ?? 0) * (index + 3), 0);
-  const baseline = Math.max(1, Math.round(totalViews / 18));
-  return Array.from({ length: 18 }, (_, index) => {
-    const wave = Math.sin((index + 1) * 0.95 + seed * 0.01) * baseline * 0.58;
-    const pulse = ((seed + index * 7) % 11) - 5;
-    const slope = baseline * (0.7 + index / 34);
-    return Math.max(0, Math.round(slope + wave + pulse));
-  });
+// One calculation feeds both the confirmation copy and the mutation targets.
+export const planSelectionBulkAction = (
+  links: ShareLinkDashboardItem[],
+  action: SelectionBulkAction,
+) => {
+  const sessionKey = action === 'close' ? 'in_progress_sessions' : 'closed_sessions';
+  const targets = links.filter((link) => (link.selection_summary?.[sessionKey] ?? 0) > 0);
+  return {
+    links: targets,
+    sessionCount: targets.reduce(
+      (sum, link) => sum + (link.selection_summary?.[sessionKey] ?? 0),
+      0,
+    ),
+  };
 };

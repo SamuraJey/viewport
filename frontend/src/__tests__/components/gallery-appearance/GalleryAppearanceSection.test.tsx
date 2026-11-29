@@ -7,14 +7,14 @@ const { mockUsePublicGalleryGrid } = vi.hoisted(() => ({
   mockUsePublicGalleryGrid: vi.fn(),
 }));
 
-vi.mock('../../../hooks/usePhotoLightbox', () => ({
+vi.mock('../../../features/lightbox/usePhotoLightbox', () => ({
   usePhotoLightbox: () => ({
     openLightbox: vi.fn(),
     renderLightbox: () => null,
   }),
 }));
 
-vi.mock('../../../hooks/usePublicGalleryGrid', () => ({
+vi.mock('../../../features/public-gallery/usePublicGalleryGrid', () => ({
   usePublicGalleryGrid: mockUsePublicGalleryGrid,
 }));
 

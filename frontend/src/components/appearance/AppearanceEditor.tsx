@@ -19,11 +19,11 @@ import {
   getPublicGalleryThemeClassName,
   normalizePublicGalleryAppearance,
   toHeroObjectPosition,
-} from '../public-gallery/galleryAppearance';
+} from '../../features/public-gallery/galleryAppearance';
 import { PublicGalleryHero } from '../public-gallery/PublicGalleryHero';
 import { PublicGalleryPhotoSection } from '../public-gallery/PublicGalleryPhotoSection';
-import { usePhotoLightbox } from '../../hooks/usePhotoLightbox';
-import { usePublicGalleryGrid } from '../../hooks/usePublicGalleryGrid';
+import { usePhotoLightbox } from '../../features/lightbox/usePhotoLightbox';
+import { usePublicGalleryGrid } from '../../features/public-gallery/usePublicGalleryGrid';
 import { AppearanceInfoTooltip } from './AppearanceInfoTooltip';
 
 import type { SaveStatus, AppearanceDraft, AppearanceEditorProps } from './constants';

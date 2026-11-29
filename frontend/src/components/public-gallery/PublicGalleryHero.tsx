@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { SharedFolderShare, SharedProjectShare } from '../../types/sharelink';
 import type { PublicGalleryAppearance } from '../../types/sharelink';
-import { toHeroObjectPosition } from './galleryAppearance';
+import { toHeroObjectPosition } from '../../features/public-gallery/galleryAppearance';
 
 interface PublicGalleryHeroProps {
   title: string;

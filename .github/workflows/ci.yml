@@ -161,6 +161,9 @@ jobs:
       - name: Install deps
         working-directory: frontend
         run: npm ci --prefer-offline --no-audit
+      - name: Check frontend dependency boundaries
+        working-directory: frontend
+        run: npm run check:imports
       - name: Lint
         working-directory: frontend
         run: npm run lint

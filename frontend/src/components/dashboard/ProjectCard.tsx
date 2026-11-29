@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import type { Project } from '../../types';
-import { CollectionCard, CollectionCardTitle } from './CollectionCard';
+import { CollectionCard, CollectionCardTitle } from '../../shared/CollectionCard';
 import { ProjectCardActions } from './ProjectCardActions';
 import { ProjectCardContextMenu } from './ProjectCardContextMenu';
 import { ProjectCardHeader } from './ProjectCardHeader';

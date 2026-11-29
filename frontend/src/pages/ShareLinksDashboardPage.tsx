@@ -29,7 +29,7 @@ import { ShareLinkEditorModal } from '../components/share-links/ShareLinkEditorM
 import { AppPopover } from '../components/ui/AppPopover';
 import { ShareLinkStatusBadge } from '../components/share-links/ShareLinkStatusBadge';
 import { getShareLinkStatus } from '../components/share-links/shareLinkStatus';
-import { useConfirmation } from '../hooks/useConfirmation';
+import { useConfirmation } from '../features/confirmation/useConfirmation';
 import { usePagination } from '../hooks/usePagination';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { shareLinkService } from '../services/shareLinkService';
@@ -51,23 +51,16 @@ import type { StatusFilter } from '../components/share-links-dashboard/constants
 import type { SummaryMetric } from '../components/share-links-dashboard/types';
 import {
   numberFormatter,
-  compactFormatter,
   formatDateLabel,
   formatRelativeDateLabel,
   formatSelectionStatusLabel,
   getShareLinkSource,
   getShareLinkTitle,
-  getLatestActivityDate,
   getPublicLinkLabel,
   getTotalDownloads,
   getCurrentPageGalleryIds,
-  getClosableSelectionLinks,
-  getReopenableSelectionLinks,
-  getClosableSessionTotal,
-  getReopenableSessionTotal,
-  getInsightLinkLabel,
+  planSelectionBulkAction,
   resetScrollForBreadcrumbNavigation,
-  buildFallbackTrendValues,
 } from '../components/share-links-dashboard/utils';
 import { DashboardMetricCard } from '../components/share-links-dashboard/DashboardMetricCard';
 import { ShareLinkPreview } from '../components/share-links-dashboard/ShareLinkPreview';
@@ -269,8 +262,10 @@ export const ShareLinksDashboardPage = () => {
   const selectedLinkCount = selectedLinks.length;
   const allVisibleLinksSelected =
     links.length > 0 && links.every((link) => selectedLinkIds.has(link.id));
-  const selectedClosableSessionCount = getClosableSessionTotal(selectedLinks);
-  const selectedReopenableSessionCount = getReopenableSessionTotal(selectedLinks);
+  const closePlan = useMemo(() => planSelectionBulkAction(selectedLinks, 'close'), [selectedLinks]);
+  const reopenPlan = useMemo(() => planSelectionBulkAction(selectedLinks, 'reopen'), [selectedLinks]);
+  const selectedClosableSessionCount = closePlan.sessionCount;
+  const selectedReopenableSessionCount = reopenPlan.sessionCount;
   const selectedGalleryCount = getCurrentPageGalleryIds(selectedLinks).length;
 
   const handleDeleteLink = (link: ShareLinkDashboardItem) => {
@@ -337,7 +332,7 @@ export const ShareLinksDashboardPage = () => {
   };
 
   const handleCloseSelectedSelections = async () => {
-    const targetLinks = getClosableSelectionLinks(selectedLinks);
+    const targetLinks = closePlan.links;
     if (targetLinks.length === 0) return;
     setSelectionActionBusy(true);
     setSelectionActionError('');
@@ -359,7 +354,7 @@ export const ShareLinksDashboardPage = () => {
   };
 
   const handleReopenSelectedSelections = async () => {
-    const targetLinks = getReopenableSelectionLinks(selectedLinks);
+    const targetLinks = reopenPlan.links;
     if (targetLinks.length === 0) return;
     setSelectionActionBusy(true);
     setSelectionActionError('');
@@ -497,25 +492,10 @@ export const ShareLinksDashboardPage = () => {
     },
   ];
 
-  const hasDailyTrend = useMemo(
-    () =>
-      dailyPoints.some(
-        (point) =>
-          point.views_total > 0 ||
-          point.views_unique > 0 ||
-          point.zip_downloads > 0 ||
-          point.single_downloads > 0,
-      ),
-    [dailyPoints],
-  );
-
-  const chartValues = useMemo(() => {
-    if (hasDailyTrend) {
-      return dailyPoints.map((point) => point.views_total);
-    }
-
-    return buildFallbackTrendValues(filteredLinks, summary.views);
-  }, [dailyPoints, filteredLinks, hasDailyTrend, summary.views]);
+  // A series is history only when the API measured one; zeros are still measured.
+  const chartValues = dailyPoints.length
+    ? dailyPoints.map((point) => point.views_total)
+    : undefined;
 
   const totalDownloads = summary.zip_downloads + summary.single_downloads;
   const isInitialLoading = isLoading && !hasLoadedOnce;
@@ -526,10 +506,6 @@ export const ShareLinksDashboardPage = () => {
       value: numberFormatter.format(summary.views),
       hint: statusFilter === 'all' ? 'Across all share links' : 'Across filtered results',
       tone: 'success',
-      trend:
-        pageInsights.pageViews > 0
-          ? `+${compactFormatter.format(pageInsights.pageViews)}`
-          : undefined,
       sparklineValues: chartValues,
     },
     {
@@ -545,7 +521,6 @@ export const ShareLinksDashboardPage = () => {
       value: numberFormatter.format(totalDownloads),
       hint: `${numberFormatter.format(summary.zip_downloads)} ZIP · ${numberFormatter.format(summary.single_downloads)} single`,
       tone: totalDownloads > 0 ? 'success' : 'neutral',
-      trend: totalDownloads > 0 ? `+${compactFormatter.format(totalDownloads)}` : undefined,
     },
     {
       icon: Activity,
@@ -886,7 +861,7 @@ export const ShareLinksDashboardPage = () => {
                       const projectLink = isProjectLink(link);
                       const linkTitle = getShareLinkTitle(link);
                       const sourceName = getShareLinkSource(link);
-                      const latestActivityDate = getLatestActivityDate(link);
+                      const latestActivityDate = link.latest_activity_at;
                       const totalLinkDownloads = getTotalDownloads(link);
                       const sessions = selectionSummary.total_sessions ?? 0;
                       const isSelected = selectedLinkIds.has(link.id);
@@ -1106,7 +1081,7 @@ export const ShareLinksDashboardPage = () => {
                         const sourceName = getShareLinkSource(link);
                         const createdDate = formatDateLabel(link.created_at);
                         const expiresDate = formatDateLabel(link.expires_at, 'No expiration');
-                        const latestActivityDate = getLatestActivityDate(link);
+                        const latestActivityDate = link.latest_activity_at;
                         const latestActivity = formatDateLabel(latestActivityDate);
                         const totalLinkDownloads = getTotalDownloads(link);
                         const sessions = selectionSummary.total_sessions ?? 0;
@@ -1400,12 +1375,12 @@ export const ShareLinksDashboardPage = () => {
               <div className="mt-5">
                 <QuickInsightRow
                   label="Top link by views"
-                  value={topByViews ? getInsightLinkLabel(topByViews) : 'No viewed links yet'}
+                  value={topByViews ? getShareLinkTitle(topByViews) : 'No viewed links yet'}
                   detail={numberFormatter.format(topByViews?.views ?? 0)}
                 />
                 <QuickInsightRow
                   label="Top link by downloads"
-                  value={topByDownloads ? getInsightLinkLabel(topByDownloads) : 'No downloads yet'}
+                  value={topByDownloads ? getShareLinkTitle(topByDownloads) : 'No downloads yet'}
                   detail={numberFormatter.format(
                     topByDownloads ? getTotalDownloads(topByDownloads) : 0,
                   )}
@@ -1414,12 +1389,12 @@ export const ShareLinksDashboardPage = () => {
                   label="Latest activity"
                   value={
                     latestActivityLink
-                      ? formatDateLabel(getLatestActivityDate(latestActivityLink))
+                      ? formatDateLabel(latestActivityLink.latest_activity_at)
                       : 'No activity'
                   }
                   detail={
                     latestActivityLink
-                      ? formatRelativeDateLabel(getLatestActivityDate(latestActivityLink))
+                      ? formatRelativeDateLabel(latestActivityLink.latest_activity_at)
                       : '—'
                   }
                 />

@@ -48,51 +48,21 @@ import type {
 } from '../types';
 import { ApiError } from '../lib/errorHandling';
 import { isDemoModeEnabled } from '../lib/demoMode';
-import { isVideoUploadFile } from '../constants/upload';
 import type { PhotoRotationItem, PhotoRotationResponse } from '../types/photo';
 import { canRotatePhoto, rotateThumbnail } from '../lib/photoRotation';
 import type { DownloadEstimate, DownloadOptions, PublicationRequestResponse } from '../types/download';
+import { DemoSession } from './demo/session';
+import type {
+  DemoGalleryState,
+  DemoPersistedState,
+  DemoProjectState,
+  DemoSelectionOwnerLookup,
+  DemoSelectionState,
+} from './demo/session';
 
-interface DemoSelectionState {
-  selectionConfigs?: Record<string, SelectionConfig>;
-  selectionSessions?: Record<string, SelectionSession[]>;
-}
-
-interface DemoGalleryState extends DemoSelectionState {
-  gallery: Gallery;
-  photos: (GalleryPhoto & {
-    rotation_original?: Pick<GalleryPhoto, 'url' | 'thumbnail_url' | 'width' | 'height'>;
-  })[];
-  shareLinks: ShareLink[];
-}
-
-interface DemoProjectState extends DemoSelectionState {
-  project: Project;
-  shareLinks: ShareLink[];
-}
-
-type DemoSelectionOwnerLookup =
-  { kind: 'gallery'; state: DemoGalleryState } | { kind: 'project'; state: DemoProjectState };
-
-interface DemoPersistedState {
-  galleries: DemoGalleryState[];
-  projects?: DemoProjectState[];
-  user: User;
-}
-
-const DEMO_OWNER_ID = 'demo-user-1';
-const DEMO_STATE_STORAGE_KEY = 'viewport-demo-state-v1';
-const DEMO_ACTIVE_SELECTION_SESSION_STORAGE_KEY = 'viewport-demo-selection-active-sessions-v1';
-
-const makeDemoId = (): string => {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-
-  return `demo-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-};
-
-const nowIso = (): string => new Date().toISOString();
+import { DEMO_OWNER_ID, makeDemoId, nowIso } from './demo/ids';
+import { DemoAccount } from './demo/account';
+import { DemoMedia } from './demo/media';
 
 const formatShareDate = (value?: string | null): string => {
   if (!value) return '';
@@ -134,30 +104,6 @@ const DEFAULT_PROJECT_APPEARANCE = {
   | 'public_photo_spacing'
   | 'public_color_scheme'
 >;
-
-const getStoredActiveSelectionSessions = (): Record<string, string> => {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(DEMO_ACTIVE_SELECTION_SESSION_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, string>;
-    if (!parsed || typeof parsed !== 'object') return {};
-    return parsed;
-  } catch {
-    return {};
-  }
-};
-
-const setStoredActiveSelectionSession = (shareId: string, resumeToken?: string | null): void => {
-  if (typeof window === 'undefined') return;
-  const current = getStoredActiveSelectionSessions();
-  if (resumeToken && resumeToken.trim().length > 0) {
-    current[shareId] = resumeToken.trim();
-  } else {
-    delete current[shareId];
-  }
-  window.localStorage.setItem(DEMO_ACTIVE_SELECTION_SESSION_STORAGE_KEY, JSON.stringify(current));
-};
 
 const normalizeSelectionSessionMap = (
   sessionMap: DemoSelectionState['selectionSessions'],
@@ -604,39 +550,9 @@ const ensureProjectDemoContent = (state: DemoPersistedState | null): DemoPersist
   };
 };
 
-const demoUser: User = {
-  id: DEMO_OWNER_ID,
-  email: 'demo@viewport.local',
-  display_name: 'Demo Photographer',
-  storage_used: 0,
-  storage_quota: 50 * 1024 * 1024 * 1024,
-};
-
-const makeDemoTokens = (): AuthTokens => ({
-  access_token: `demo-access-${makeDemoId()}`,
-  refresh_token: `demo-refresh-${makeDemoId()}`,
-  token_type: 'bearer',
-});
-
 const parsePhotoIndex = (filename: string): string => {
   const base = filename.split('.').slice(0, -1).join('.') || filename;
   return base.slice(0, 18);
-};
-
-const delay = async (ms: number, signal?: AbortSignal): Promise<void> => {
-  if (signal?.aborted) throw new Error('Upload cancelled');
-
-  await new Promise<void>((resolve, reject) => {
-    const handleAbort = () => {
-      clearTimeout(timeoutId);
-      reject(new Error('Upload cancelled'));
-    };
-    const timeoutId = setTimeout(() => {
-      signal?.removeEventListener('abort', handleAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener('abort', handleAbort, { once: true });
-  });
 };
 
 const triggerDownload = (filename: string, content: string): void => {
@@ -671,12 +587,24 @@ const triggerUrlDownload = (url: string, filename: string): void => {
 };
 
 class DemoServiceStore {
+  private readonly session = new DemoSession();
   private galleries: DemoGalleryState[];
   private projects: DemoProjectState[];
-  private user: User;
+  private readonly account: DemoAccount;
+  private readonly media: DemoMedia;
 
   constructor() {
-    const restored = ensureProjectRecords(ensureProjectDemoContent(this.restoreState()));
+    const restored = ensureProjectRecords(ensureProjectDemoContent(this.session.load(this.restoreMediaUrls)));
+    this.account = new DemoAccount(restored?.user, () => this.persistState());
+    this.media = new DemoMedia({
+      gallery: (galleryId) => this.getGalleryState(galleryId),
+      photoUrl: demoPhotoUrl,
+      commit: () => {
+        this.recalculateStorageUsed();
+        this.persistState();
+      },
+      notFound: (message) => this.createNotFoundError(message),
+    });
     this.galleries = (restored?.galleries || seedState()).map((galleryState) => ({
       ...galleryState,
       selectionSessions: normalizeSelectionSessionMap(galleryState.selectionSessions),
@@ -687,7 +615,6 @@ class DemoServiceStore {
         selectionSessions: normalizeSelectionSessionMap(projectState.selectionSessions),
       }),
     );
-    this.user = restored?.user || { ...demoUser };
     this.recalculateStorageUsed();
     this.recalculateProjects();
     if (isDemoModeEnabled()) {
@@ -695,48 +622,23 @@ class DemoServiceStore {
     }
   }
 
-  private restoreState(): DemoPersistedState | null {
-    if (!isDemoModeEnabled()) return null;
-    if (typeof window === 'undefined') return null;
-
-    try {
-      const raw = window.localStorage.getItem(DEMO_STATE_STORAGE_KEY);
-      if (!raw) return null;
-
-      const parsed = JSON.parse(raw) as DemoPersistedState;
-      if (!parsed || !Array.isArray(parsed.galleries) || !parsed.user?.id) {
-        return null;
-      }
-
-      parsed.galleries = parsed.galleries.map((state) => ({
-        ...state,
-        photos: state.photos.map((photo, index) => photo.media_type === 'video' ? photo : {
-          ...photo,
-          url: demoPhotoUrl(index),
-          thumbnail_url: demoPhotoUrl(index),
-        }),
-      }));
-
-      return parsed;
-    } catch {
-      return null;
-    }
-  }
+  private restoreMediaUrls = (photos: DemoGalleryState['photos']): DemoGalleryState['photos'] =>
+    photos.map((photo, index) =>
+      photo.media_type === 'video'
+        ? photo
+        : {
+            ...photo,
+            url: demoPhotoUrl(index),
+            thumbnail_url: demoPhotoUrl(index),
+          },
+    );
 
   private persistState(): void {
-    if (!isDemoModeEnabled()) return;
-    if (typeof window === 'undefined') return;
-
-    try {
-      const state: DemoPersistedState = {
-        galleries: this.galleries,
-        projects: this.projects,
-        user: this.user,
-      };
-      window.localStorage.setItem(DEMO_STATE_STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage write failures.
-    }
+    this.session.save({
+      galleries: this.galleries,
+      projects: this.projects,
+      user: this.account.getUser(),
+    });
   }
 
   private createNotFoundError(message: string): ApiError {
@@ -850,7 +752,7 @@ class DemoServiceStore {
       resumeToken && resumeToken.trim().length > 0
         ? resumeToken.trim()
         : useStoredToken
-          ? getStoredActiveSelectionSessions()[shareId]
+          ? this.session.getActiveSelectionToken(shareId)
           : undefined;
 
     let session: SelectionSession | null = null;
@@ -927,10 +829,7 @@ class DemoServiceStore {
     const used = this.galleries
       .flatMap((entry) => entry.photos)
       .reduce((total, photo) => total + (photo.file_size || 0), 0);
-    this.user = {
-      ...this.user,
-      storage_used: used,
-    };
+    this.account.setStorageUsed(used);
   }
 
   private recalculateProjects(): void {
@@ -1112,46 +1011,35 @@ class DemoServiceStore {
   }
 
   getDemoUser(): User {
-    return { ...this.user };
+    return this.account.getUser();
   }
 
   getDemoTokens(): AuthTokens {
-    return makeDemoTokens();
+    return this.account.getTokens();
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  async login(_: LoginRequest): Promise<LoginResponse> {
-    return {
-      ...this.user,
-      tokens: this.getDemoTokens(),
-    };
+  async login(request: LoginRequest): Promise<LoginResponse> {
+    return this.account.login(request);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  async refreshToken(_: string): Promise<AuthTokens> {
-    return this.getDemoTokens();
+  async refreshToken(token: string): Promise<AuthTokens> {
+    return this.account.refreshToken(token);
   }
 
   async getCurrentUser(): Promise<User> {
-    return this.getDemoUser();
+    return this.account.getCurrentUser();
   }
 
   async updateProfile(data: { display_name: string | null }): Promise<User> {
-    this.user = {
-      ...this.user,
-      display_name: data.display_name,
-    };
-    this.persistState();
-    return this.getDemoUser();
+    return this.account.updateProfile(data);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  async changePassword(_: {
+  async changePassword(data: {
     current_password: string;
     new_password: string;
     confirm_password: string;
   }): Promise<{ message: string }> {
-    return { message: 'Password changed in demo mode.' };
+    return this.account.changePassword(data);
   }
 
   async getGalleries(
@@ -1509,13 +1397,13 @@ class DemoServiceStore {
     }
 
     for (const link of projectState.shareLinks) {
-      setStoredActiveSelectionSession(link.id, null);
+      this.session.setActiveSelectionToken(link.id, null);
     }
     this.galleries
       .filter((entry) => entry.gallery.project_id === projectId)
       .flatMap((entry) => entry.shareLinks)
       .forEach((link) => {
-        setStoredActiveSelectionSession(link.id, null);
+        this.session.setActiveSelectionToken(link.id, null);
       });
 
     this.galleries = this.galleries.filter((entry) => entry.gallery.project_id !== projectId);
@@ -1849,7 +1737,7 @@ class DemoServiceStore {
     if (state.selectionSessions) {
       delete state.selectionSessions[shareLinkId];
     }
-    setStoredActiveSelectionSession(shareLinkId, null);
+    this.session.setActiveSelectionToken(shareLinkId, null);
     this.persistState();
   }
 
@@ -2029,7 +1917,7 @@ class DemoServiceStore {
     if (state.selectionSessions) {
       delete state.selectionSessions[shareLinkId];
     }
-    setStoredActiveSelectionSession(shareLinkId, null);
+    this.session.setActiveSelectionToken(shareLinkId, null);
     this.recalculateProjects();
     this.persistState();
   }
@@ -2147,45 +2035,14 @@ class DemoServiceStore {
         active_links: 0,
       },
     );
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const startDate = new Date(today);
-    startDate.setDate(today.getDate() - 29);
-    const points = Array.from({ length: 30 }, (_, index) => {
-      const day = new Date(startDate);
-      day.setDate(startDate.getDate() + index);
-      return {
-        day: day.toISOString().slice(0, 10),
-        views_total: 0,
-        views_unique: 0,
-        zip_downloads: 0,
-        single_downloads: 0,
-      };
-    });
-
-    sorted.forEach((item) => {
-      const activityDate = new Date(item.updated_at ?? item.created_at);
-      activityDate.setHours(0, 0, 0, 0);
-      const dayIndex = Math.floor((activityDate.getTime() - startDate.getTime()) / 86_400_000);
-      if (dayIndex < 0 || dayIndex >= points.length) {
-        return;
-      }
-      points[dayIndex].views_total += item.views || 0;
-      points[dayIndex].views_unique += Math.min(
-        item.views || 0,
-        Math.max(1, Math.floor((item.views || 0) * 0.7)),
-      );
-      points[dayIndex].zip_downloads += item.zip_downloads || 0;
-      points[dayIndex].single_downloads += item.single_downloads || 0;
-    });
-
+    // Aggregate totals have no measured history; do not infer a dated series.
     return {
       share_links: sorted.slice(start, start + size),
       total: sorted.length,
       page,
       size,
       summary,
-      points,
+      points: [],
     };
   }
 
@@ -2302,7 +2159,7 @@ class DemoServiceStore {
       return {
         scope_type: 'gallery',
         gallery_name: galleryState.gallery.name,
-        photographer: this.user.display_name || this.user.email,
+        photographer: this.account.getPhotographerName(),
         date: formatShareDate(galleryState.gallery.shooting_date),
         site_url: window.location.origin,
         total_photos: sortedPhotos.length,
@@ -2388,7 +2245,7 @@ class DemoServiceStore {
       scope_type: 'project' as const,
       project_id: projectState.project.id,
       project_name: projectState.project.name,
-      photographer: this.user.display_name || this.user.email,
+      photographer: this.account.getPhotographerName(),
       date: formatShareDate(projectState.project.shooting_date),
       site_url: window.location.origin,
       cover: effectiveCoverPhoto
@@ -2437,7 +2294,7 @@ class DemoServiceStore {
       return {
         scope_type: 'gallery',
         gallery_name: folderState.gallery.name,
-        photographer: this.user.display_name || this.user.email,
+        photographer: this.account.getPhotographerName(),
         date: formatShareDate(folderState.gallery.shooting_date),
         site_url: window.location.origin,
         total_photos: sortedPhotos.length,
@@ -2496,7 +2353,7 @@ class DemoServiceStore {
 
     state.selectionSessions = state.selectionSessions ?? {};
     const sessions = state.selectionSessions[shareId] ?? [];
-    const existingToken = getStoredActiveSelectionSessions()[shareId];
+    const existingToken = this.session.getActiveSelectionToken(shareId);
     if (existingToken && existingToken.trim().length > 0) {
       const existing = sessions.find((entry) => entry.resume_token === existingToken.trim());
       if (existing) {
@@ -2542,7 +2399,7 @@ class DemoServiceStore {
 
     sessions.unshift(session);
     state.selectionSessions[shareId] = sessions;
-    setStoredActiveSelectionSession(shareId, session.resume_token);
+    this.session.setActiveSelectionToken(shareId, session.resume_token);
     this.persistState();
     return this.withSelectionSessionContext(shareId, session);
   }
@@ -2551,7 +2408,7 @@ class DemoServiceStore {
     shareId: string,
     resumeToken?: string,
   ): Promise<SelectionSession> {
-    const fallbackToken = getStoredActiveSelectionSessions()[shareId];
+    const fallbackToken = this.session.getActiveSelectionToken(shareId);
     if ((!resumeToken || resumeToken.trim().length === 0) && !fallbackToken) {
       throw this.createNotFoundError('Selection session not found');
     }
@@ -2563,7 +2420,7 @@ class DemoServiceStore {
     if (!session) {
       throw this.createNotFoundError('Selection session not found');
     }
-    setStoredActiveSelectionSession(shareId, session.resume_token);
+    this.session.setActiveSelectionToken(shareId, session.resume_token);
     return this.withSelectionSessionContext(shareId, session);
   }
 
@@ -3206,70 +3063,20 @@ class DemoServiceStore {
   }
 
   async deletePhoto(galleryId: string, photoId: string): Promise<void> {
-    await this.deletePhotos(galleryId, [photoId]);
+    return this.media.deletePhoto(galleryId, photoId);
   }
 
-  async deletePhotos(galleryId: string, photoIds: string[]): Promise<BatchDeletePhotosResponse> {
-    const state = this.getGalleryState(galleryId);
-    if (photoIds.length === 0) {
-      return {
-        requested_count: 0,
-        deleted_ids: [],
-        not_found_ids: [],
-        failed_ids: [],
-      };
-    }
-
-    const existingIds = new Set(state.photos.map((photo) => photo.id));
-    const deletedIds = photoIds.filter((photoId) => existingIds.has(photoId));
-    const notFoundIds = photoIds.filter((photoId) => !existingIds.has(photoId));
-    const deletedIdSet = new Set(deletedIds);
-
-    state.photos = state.photos.filter((photo) => !deletedIdSet.has(photo.id));
-
-    if (state.gallery.cover_photo_id && deletedIdSet.has(state.gallery.cover_photo_id)) {
-      state.gallery = {
-        ...state.gallery,
-        cover_photo_id: state.photos[0]?.id ?? null,
-      };
-    }
-
-    this.recalculateStorageUsed();
-    this.persistState();
-
-    return {
-      requested_count: photoIds.length,
-      deleted_ids: deletedIds,
-      not_found_ids: notFoundIds,
-      failed_ids: [],
-    };
+  async deletePhotos(
+    galleryId: string,
+    photoIds: string[],
+  ): Promise<BatchDeletePhotosResponse> {
+    return this.media.deletePhotos(galleryId, photoIds);
   }
 
   async renamePhoto(galleryId: string, photoId: string, filename: string): Promise<PhotoResponse> {
-    const state = this.getGalleryState(galleryId);
-    const existing = state.photos.find((photo) => photo.id === photoId);
-
-    if (!existing) {
-      throw this.createNotFoundError('Photo not found');
-    }
-
-    existing.filename = filename;
-    this.persistState();
-
-    return {
-      id: existing.id,
-      gallery_id: galleryId,
-      media_type: existing.media_type,
-      filename: existing.filename,
-      url: existing.url,
-      thumbnail_url: existing.thumbnail_url,
-      playback_url: existing.playback_url,
-      duration_ms: existing.duration_ms,
-      file_size: existing.file_size,
-      status: existing.status,
-      uploaded_at: existing.uploaded_at,
-    };
+    return this.media.renamePhoto(galleryId, photoId, filename);
   }
+
 
   async uploadPhotosPresigned(
     galleryId: string,
@@ -3277,102 +3084,9 @@ class DemoServiceStore {
     onProgress?: (progress: PhotoUploadProgress) => void,
     signal?: AbortSignal,
   ): Promise<PhotoUploadResponse> {
-    const state = this.getGalleryState(galleryId);
-    const total = files.reduce((sum, item) => sum + item.file.size, 0);
-    let loaded = 0;
-    let successCount = 0;
-    const progressByFilename: PhotoUploadProgress['files'] = Object.fromEntries(
-      files.map((item) => [item.filename, { percentage: 0, status: 'queued' as const }]),
-    );
-
-    const results = [] as PhotoUploadResponse['results'];
-
-    try {
-      for (const item of files) {
-        if (signal?.aborted) throw new Error('Upload cancelled');
-        progressByFilename[item.filename] = { percentage: 0, status: 'uploading' };
-        onProgress?.({
-          loaded,
-          total,
-          percentage: total > 0 ? Math.round((loaded / total) * 100) : 0,
-          currentFile: item.filename,
-          successCount,
-          failedCount: 0,
-          files: { ...progressByFilename },
-        });
-        await delay(130, signal);
-        if (signal?.aborted) throw new Error('Upload cancelled');
-        loaded += item.file.size;
-
-        const isVideo = isVideoUploadFile(item.file);
-        const created: GalleryPhoto = {
-          id: makeDemoId(),
-          media_type: isVideo ? 'video' : 'image',
-          filename: item.filename,
-          url: isVideo
-            ? 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'
-            : demoPhotoUrl(state.photos.length),
-          thumbnail_url: demoPhotoUrl(state.photos.length),
-          playback_url: isVideo
-            ? 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'
-            : undefined,
-          duration_ms: isVideo ? 15000 : undefined,
-          file_size: item.file.size,
-          status: 'successful',
-          uploaded_at: nowIso(),
-        };
-
-        state.photos.unshift(created);
-        if (!state.gallery.cover_photo_id) {
-          state.gallery = {
-            ...state.gallery,
-            cover_photo_id: created.id,
-          };
-        }
-
-        successCount += 1;
-        progressByFilename[item.filename] = { percentage: 100, status: 'success' };
-
-        onProgress?.({
-          loaded,
-          total,
-          percentage: total > 0 ? Math.round((loaded / total) * 100) : 100,
-          currentFile: item.filename,
-          successCount,
-          failedCount: 0,
-          files: { ...progressByFilename },
-        });
-
-        results.push({
-          filename: item.filename,
-          original_filename: item.filename,
-          success: true,
-        });
-      }
-    } catch (error) {
-      if (signal?.aborted && successCount > 0) {
-        this.recalculateStorageUsed();
-        this.persistState();
-        return {
-          results,
-          total_files: results.length,
-          successful_uploads: successCount,
-          failed_uploads: 0,
-        };
-      }
-      throw error;
-    }
-
-    this.recalculateStorageUsed();
-    this.persistState();
-
-    return {
-      results,
-      total_files: files.length,
-      successful_uploads: successCount,
-      failed_uploads: 0,
-    };
+    return this.media.uploadPhotosPresigned(galleryId, files, onProgress, signal);
   }
+
 
   async retryFailedUploads(
     galleryId: string,

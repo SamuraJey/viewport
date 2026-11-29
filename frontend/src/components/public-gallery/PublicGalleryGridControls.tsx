@@ -1,5 +1,5 @@
 import { Maximize2, Minimize2 } from 'lucide-react';
-import type { PublicGridDensity, PublicGridLayout } from '../../hooks/usePublicGalleryGrid';
+import type { PublicGridDensity, PublicGridLayout } from '../../features/public-gallery/publicPhotoGridLayout';
 
 interface PublicGalleryGridControlsProps {
   gridLayout: PublicGridLayout;

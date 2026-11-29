@@ -5,17 +5,16 @@ import { toast } from 'sonner';
 import { UploadConfirmModal } from './upload/UploadConfirmModal';
 import { UploadDropzone } from './upload/UploadDropzone';
 import {
+  isOversizedUploadVideo,
   isSupportedUploadFile,
   prepareUploadSelection,
   filterTopLevelFiles,
-} from './upload/uploadUtils';
+} from '../features/upload/intake';
 import {
-  MAX_VIDEO_UPLOAD_FILE_SIZE_BYTES,
   MAX_UPLOAD_FILE_SIZE_MB,
   MAX_VIDEO_UPLOAD_FILE_SIZE_MB,
   SUPPORTED_UPLOAD_TYPES,
   VIDEO_EXTENSIONS,
-  isVideoUploadFile,
 } from '../constants/upload';
 import type { PhotoUploadResponse } from '../types';
 
@@ -105,16 +104,11 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
         }
         const rawFiles = Array.from(fileList);
         const supportedFiles = rawFiles.filter(isSupportedUploadFile);
-        const oversizedVideos = new Set(
-          supportedFiles.filter(
-            (file) => isVideoUploadFile(file) && file.size > MAX_VIDEO_UPLOAD_FILE_SIZE_BYTES,
-          ),
-        );
-        const acceptedFiles = supportedFiles.filter((file) => !oversizedVideos.has(file));
+        const acceptedFiles = supportedFiles.filter((file) => !isOversizedUploadVideo(file));
 
         if (rawFiles.length > supportedFiles.length) {
           setError('Some files were skipped. Use JPG, PNG, or a supported video format.');
-        } else if (oversizedVideos.size > 0) {
+        } else if (acceptedFiles.length < supportedFiles.length) {
           setError(`Video files may be up to ${MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB.`);
         } else {
           setError('');
@@ -236,10 +230,7 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
             onFilesAccepted={handleFiles}
             onFilesRejected={(rejections) => {
               if (rejections.length === 0) return;
-              const hasOversizedVideo = rejections.some(
-                ({ file }) =>
-                  isVideoUploadFile(file) && file.size > MAX_VIDEO_UPLOAD_FILE_SIZE_BYTES,
-              );
+              const hasOversizedVideo = rejections.some(({ file }) => isOversizedUploadVideo(file));
               const hasInvalidType = rejections.some(({ errors }) =>
                 errors.some((error) => error.code === 'file-invalid-type'),
               );

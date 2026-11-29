@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "check:imports": "node --test scripts/import-graph.test.mjs && node scripts/check-imports.mjs",
     "lint": "oxlint src",
     "lint:fix": "oxlint src --fix",
     "lint:css": "stylelint \"src/**/*.css\"",
@@ -16,7 +17,7 @@
     "test:ui": "vitest --ui",
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "qa": "npm run lint && npm run lint:css && npm run test:run && npm run build"
+    "qa": "npm run check:imports && npm run lint && npm run lint:css && npm run test:run && npm run build"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -46,6 +47,7 @@
     "zustand": "^5.0.16"
   },
   "devDependencies": {
+    "@babel/parser": "^7.29.12",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.8",

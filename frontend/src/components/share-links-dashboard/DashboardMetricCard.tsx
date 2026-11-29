@@ -27,23 +27,7 @@ export const DashboardMetricCard = ({ metric }: DashboardMetricCardProps) => {
         </span>
       </div>
       <div className="mt-2 flex min-h-8 items-end justify-between gap-3 text-xs leading-5 text-muted">
-        <p>
-          {metric.trend ? (
-            <span
-              className={cn(
-                'mr-1 font-bold',
-                metric.tone === 'danger'
-                  ? 'text-danger'
-                  : metric.tone === 'success'
-                    ? 'text-success'
-                    : 'text-accent',
-              )}
-            >
-              {metric.trend}
-            </span>
-          ) : null}
-          {metric.hint}
-        </p>
+        <p>{metric.hint}</p>
         {metric.sparklineValues ? <MiniSparkline values={metric.sparklineValues} /> : null}
       </div>
     </article>

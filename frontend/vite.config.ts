@@ -31,15 +31,15 @@ const nodeTestFiles = [
   'src/__tests__/services/authService.test.ts',
   'src/__tests__/services/galleryService.test.ts',
   'src/__tests__/services/projectService.test.ts',
-  'src/__tests__/components/upload/uploadUtils.test.ts',
+  'src/features/upload/intake.test.ts',
   'src/__tests__/lib/avatar.test.ts',
   'src/__tests__/lib/utils.test.ts',
   'src/__tests__/lib/errorHandling.test.ts',
-  'src/__tests__/lib/publicPhotoGridLayout.test.ts',
-  'src/__tests__/lib/pendingFilesQueue.test.ts',
+  'src/features/public-gallery/publicPhotoGridLayout.test.ts',
+  'src/features/upload/pendingFilesQueue.test.ts',
   'src/__tests__/components/share-links/shareLinkDateTime.test.ts',
   'src/__tests__/components/share-link-detail/nextOwnerAction.test.ts',
-  'src/__tests__/components/upload-confirm/uploadConfirmUtils.test.ts',
+  'src/features/upload/intakeLimits.test.ts',
 ];
 
 // https://vite.dev/config/

@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { TriangleAlert, LoaderCircle, UploadCloud } from 'lucide-react';
 import { MAX_VIDEO_UPLOAD_FILE_SIZE_MB } from '../../constants/upload';
-import type { DropPayloadKind } from './uploadUtils';
+import type { DropPayloadKind } from '../../features/upload/intake';
 
 interface UploadDragOverlayProps {
   visible: boolean;

@@ -1,6 +1,6 @@
 import type { Project } from '../../types';
 import { formatFileSize } from '../../lib/utils';
-import { CollectionCardMetrics } from './CollectionCard';
+import { CollectionCardMetrics } from '../../shared/CollectionCard';
 
 interface ProjectCardMetricsProps {
   project: Project;

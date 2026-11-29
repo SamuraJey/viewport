@@ -77,7 +77,7 @@ vi.mock('../../components/appearance/ProjectAppearanceSection', () => ({
 }));
 
 import { ProjectPage } from '../../pages/ProjectPage';
-import { consumePendingFiles } from '../../lib/pendingFilesQueue';
+import { consumePendingFiles } from '../../features/upload/pendingFilesQueue';
 
 vi.mock('../../services/projectService', () => ({
   projectService: {

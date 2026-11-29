@@ -1,5 +1,5 @@
 import { SquareCheck, Download, Square, Trash2 } from 'lucide-react';
-import { PhotoRotationButtons } from './PhotoRotationButtons';
+import { PhotoRotationButtons } from '../../shared/PhotoRotationButtons';
 
 interface PhotoSelectionBarProps {
   isSelectionMode: boolean;

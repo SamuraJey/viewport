@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Mock extractFilesFromEvent to avoid setTimeout yields that jsdom's act()
 // cannot flush during dragenter. The real traversal logic is covered by
 // uploadUtils.test.ts; here we only verify the GalleryDropZone wiring.
-vi.mock('../../../components/upload/uploadUtils', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../components/upload/uploadUtils')>();
+vi.mock('../../../features/upload/intake', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../features/upload/intake')>();
   return {
     ...actual,
     extractFilesFromEvent: vi.fn(actual.extractFilesFromEvent),
@@ -14,7 +14,7 @@ vi.mock('../../../components/upload/uploadUtils', async (importOriginal) => {
 });
 
 const { GalleryDropZone } = await import('../../../components/gallery/GalleryDropZone');
-const { extractFilesFromEvent } = await import('../../../components/upload/uploadUtils');
+const { extractFilesFromEvent } = await import('../../../features/upload/intake');
 
 const file = (name: string) => new File(['image'], name, { type: 'image/jpeg' });
 
