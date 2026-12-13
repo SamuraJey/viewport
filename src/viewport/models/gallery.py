@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from viewport.gallery_constants import GALLERY_NAME_MAX_LENGTH, PUBLIC_GALLERY_SORT_BY_DEFAULT, PUBLIC_GALLERY_SORT_ORDER_DEFAULT
+from viewport.models.appearance_template import AppearanceColumns, appearance_checks
 from viewport.models.db import Base
 
 if TYPE_CHECKING:
@@ -35,7 +36,7 @@ class ProjectVisibility(StrEnum):
     DIRECT_ONLY = "direct_only"
 
 
-class Gallery(Base):
+class Gallery(AppearanceColumns, Base):
     __tablename__ = "galleries"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, unique=True, nullable=False)
@@ -82,9 +83,6 @@ class Gallery(Base):
     # Public gallery appearance settings
     cover_focal_x: Mapped[float] = mapped_column(Float, nullable=False, default=50.0, server_default="50")
     cover_focal_y: Mapped[float] = mapped_column(Float, nullable=False, default=50.0, server_default="50")
-    cover_display_option: Mapped[str] = mapped_column(String(32), nullable=False, default="centered_title", server_default="centered_title")
-    public_photo_spacing: Mapped[str] = mapped_column(String(16), nullable=False, default="medium", server_default="medium")
-    public_color_scheme: Mapped[str] = mapped_column(String(16), nullable=False, default="light", server_default="light")
 
     owner = relationship("User", back_populates="galleries")
     project: Mapped["Project | None"] = relationship("Project", back_populates="galleries")
@@ -112,9 +110,7 @@ class Gallery(Base):
         ),
         CheckConstraint("cover_focal_x >= 0 AND cover_focal_x <= 100", name="ck_galleries_cover_focal_x_range"),
         CheckConstraint("cover_focal_y >= 0 AND cover_focal_y <= 100", name="ck_galleries_cover_focal_y_range"),
-        CheckConstraint("cover_display_option IN ('centered_title', 'text_block', 'minimalist')", name="ck_galleries_cover_display_option"),
-        CheckConstraint("public_photo_spacing IN ('small', 'medium', 'large')", name="ck_galleries_public_photo_spacing"),
-        CheckConstraint("public_color_scheme IN ('light', 'dark')", name="ck_galleries_public_color_scheme"),
+        *appearance_checks(__tablename__),
     )
 
 

@@ -4,7 +4,6 @@ import { Link, useNavigate, useParams } from 'react-router';
 import {
   ArrowLeft,
   CircleCheckBig,
-  Download as DownloadIcon,
   Heart,
   Link2,
   LockKeyhole,
@@ -19,8 +18,10 @@ import {
   normalizePublicGalleryAppearance,
   getPublicGalleryThemeClassName,
 } from '../features/public-gallery/galleryAppearance';
-import { PublicGalleryHero } from '../components/public-gallery/PublicGalleryHero';
-import { PublicGalleryPhotoSection } from '../components/public-gallery/PublicGalleryPhotoSection';
+import {
+  PublicGalleryPresentation,
+  toPublicPhotoSlide,
+} from '../components/public-gallery/PublicGalleryPresentation';
 import {
   PublicGallerySelectionBar,
   getStatusLabel,
@@ -41,7 +42,6 @@ import { usePublicGalleryShare } from '../hooks/usePublicGalleryShare';
 import { usePublicSelection } from '../hooks/usePublicSelection';
 import { isDemoModeEnabled } from '../lib/demoMode';
 import { handleApiError } from '../lib/errorHandling';
-import { getAccessiblePhotoName } from '../lib/accessibility';
 import { shareLinkService } from '../services/shareLinkService';
 import type { PublicPhoto, SelectionSessionStartRequest, SharedProjectShare } from '../types';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -253,18 +253,7 @@ export const PublicGalleryPage = () => {
   const observerTargetRef = useRef<HTMLDivElement | null>(null);
   const loadMorePhotosRef = useRef<(() => void) | undefined>(undefined);
 
-  const {
-    gridDensity,
-    gridLayout,
-    gridRef,
-    setGridRef,
-    gridClassNames,
-    getAspectRatioHint,
-    getItemStyle,
-    setGridMode,
-    setLayoutMode,
-    touchHandlers,
-  } = usePublicGalleryGrid({ photos: displayedPhotos, spacing: appearance.photo_spacing });
+  const grid = usePublicGalleryGrid({ photos: displayedPhotos, spacing: appearance.photo_spacing });
 
   const downloadModal = useModal<PublicDownloadTarget>();
   const downloadTarget = downloadModal.data;
@@ -280,7 +269,7 @@ export const PublicGalleryPage = () => {
 
   const { openLightbox, closeLightbox, lightboxOpen, renderLightbox } = usePhotoLightbox({
     photoCardSelector: '.pg-card',
-    gridRef,
+    gridRef: grid.gridRef,
     onLoadMore: () => {
       if (!isFavoritesView) {
         loadMorePhotosRef.current?.();
@@ -497,7 +486,6 @@ export const PublicGalleryPage = () => {
   }, [folderShare, projectShare]);
   const isProjectFolderView = Boolean(folderShare?.parent_share_id && !isFavoritesView);
 
-  const heroAppearance = appearance;
   const publicThemeClassName = getPublicGalleryThemeClassName(appearance);
   const showStickySelectionBar = Boolean(
     selection.config?.is_enabled && selection.session && hasScrolledPastHero && !isFavoritesView,
@@ -677,21 +665,11 @@ export const PublicGalleryPage = () => {
   }, [handleOpenSelectionStart, isSelectionEnabled, selection]);
 
   const lightboxSlides = useMemo(
-    () =>
-      displayedPhotos.map((photo) => ({
-        src: photo.full_url,
-        thumbnailSrc: photo.thumbnail_url,
-        alt: getAccessiblePhotoName({
-          displayName: photo.filename,
-          filename: photo.filename,
-        }),
-        download: true,
-        downloadFilename: photo.filename || `photo-${photo.photo_id}.jpg`,
-        media_type: photo.media_type,
-        playback_url: photo.playback_url ?? undefined,
-        duration_ms: photo.duration_ms ?? undefined,
-        onDownload: () => handleDownloadSinglePhoto(photo, true),
-      })),
+    () => displayedPhotos.map((photo) => ({
+      ...toPublicPhotoSlide(photo),
+      download: true,
+      onDownload: () => handleDownloadSinglePhoto(photo, true),
+    })),
     [displayedPhotos, handleDownloadSinglePhoto],
   );
 
@@ -830,8 +808,9 @@ export const PublicGalleryPage = () => {
       </div>
     );
   }
-  return (
-    <div className={`pg-public-page ${publicThemeClassName} min-h-screen bg-surface text-text`}>
+
+  const controls = (
+    <>
       <SkipToContentLink targetId="main-content" />
       <div
         data-testid="public-gallery-utility-controls"
@@ -855,469 +834,367 @@ export const PublicGalleryPage = () => {
         </button>
         <ReadabilitySettingsButton variant="public-gallery" />
       </div>
+    </>
+  );
 
-      <div ref={heroBoundaryRef} data-testid="public-gallery-hero-boundary">
-        <PublicGalleryHero
-          title={heroTitle}
-          date={heroDate}
-          photographer={heroPhotographer}
-          cover={heroCover}
-          appearance={heroAppearance}
-        />
+  const selectionInfo = isFavoritesView ? (
+    <button
+      type="button"
+      onClick={handleBackToGallery}
+      className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-3 py-2 text-sm font-semibold text-text hover:border-accent/40"
+    >
+      <ArrowLeft className="h-4 w-4" />
+      Back to gallery
+    </button>
+  ) : selection.config?.is_enabled ? (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <span className="font-medium text-text">
+        {selection.config.list_title || 'Favorites'}
+      </span>
+      {selection.config.limit_enabled && selection.config.limit_value ? (
+        <span className="text-muted">Limit {selection.config.limit_value}</span>
+      ) : null}
+    </div>
+  ) : null;
+
+  const selectionActions = (
+    <>
+      {selection.config?.is_enabled ? (
+        <button
+          type="button"
+          onClick={handleOpenFavorites}
+          aria-label={
+            selection.session
+              ? `Open favorites (${selection.session.selected_count} selected)`
+              : 'Start favorites'
+          }
+          title={selection.session ? 'Open favorites' : 'Start favorites'}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${
+            isFavoritesView
+              ? 'bg-accent text-accent-foreground'
+              : 'border border-accent/30 bg-accent/10 text-accent hover:bg-accent/15'
+          }`}
+        >
+          <Heart className="h-4 w-4" />
+          {selection.session?.selected_count ?? 0}
+        </button>
+      ) : null}
+
+      {selection.session ? (
+        <button
+          type="button"
+          onClick={() => {
+            void handleCopyEntryLink();
+          }}
+          className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-accent/40"
+        >
+          <Link2 className="h-4 w-4" />
+          {entryLinkCopied ? 'Link copied' : 'Entry link'}
+        </button>
+      ) : null}
+
+      {selection.session && !isFavoritesView ? (
+        <button
+          type="button"
+          onClick={selection.startNewSession}
+          className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-accent/40"
+        >
+          New session
+        </button>
+      ) : null}
+
+      {selection.session ? (
+        <button
+          type="button"
+          onClick={handleLogoutSelection}
+          className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-danger/40 hover:text-danger"
+        >
+          <LogOut className="h-4 w-4" />
+          Exit
+        </button>
+      ) : null}
+    </>
+  );
+
+  const favorites = isFavoritesView ? (
+    <div className="mb-8 rounded-3xl border border-border/50 bg-surface-1/70 p-6 text-center shadow-xs">
+      <p className="text-xs font-semibold uppercase tracking-[0.24em] text-muted">
+        Favorites list
+      </p>
+      <h2 className="mt-3 text-4xl font-semibold tracking-tight text-text">
+        {selection.config?.list_title || 'Selected photos'}
+      </h2>
+      <p className="mt-3 text-sm text-muted">
+        {selection.session?.client_name || 'Anonymous guest'}
+        {selection.session?.status ? ` • ${getStatusLabel(selection.session.status)}` : ''}
+      </p>
+
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-sm text-muted">
+        <button
+          type="button"
+          onClick={handleBackToGallery}
+          className="inline-flex items-center gap-2 hover:text-accent"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Go to gallery
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void handleCopyEntryLink();
+          }}
+          className="inline-flex items-center gap-2 hover:text-accent"
+        >
+          <Link2 className="h-4 w-4" />
+          {entryLinkCopied ? 'Link copied' : 'Entry link'}
+        </button>
       </div>
 
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className={`w-full px-4 pt-8 sm:px-6 sm:pt-10 lg:px-10 ${
-          showStickySelectionBar ? 'pb-52 sm:pb-36' : 'pb-16'
-        }`}
-      >
-        {projectGalleryTabs ? (
-          <section className="mb-6 space-y-4 border-b border-border/40 pb-5">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-muted">
-                  Project
-                </p>
-                <h2 className="mt-1 text-lg font-semibold text-text">
-                  {projectGalleryTabs.project_name || 'Public Project'}
-                </h2>
-                <p className="mt-1 text-sm text-muted">
-                  {projectGalleryTabs.photographer || 'Photographer'} ·{' '}
-                  {projectGalleryTabs.total_listed_galleries || 0} galleries ·{' '}
-                  {projectGalleryTabs.total_listed_photos || 0} photos
-                </p>
-              </div>
-              {!isFavoritesView ? (
-                <div className="flex flex-wrap items-start gap-2">
-                  {activeGalleryId ? (
-                    <div className="flex flex-col items-start gap-1">
-                      <button
-                        type="button"
-                        onClick={handleDownloadCurrentGallery}
-                        className="inline-flex items-center gap-2 rounded-xl border border-accent/30 bg-accent/10 px-4 py-2.5 text-sm font-semibold text-accent hover:bg-accent/15"
-                      >
-                        <DownloadIcon className="h-4 w-4" />
-                        Download gallery
-                      </button>
-                    </div>
-                  ) : null}
-                  <div className="flex flex-col items-start gap-1">
-                    <button
-                      type="button"
-                      onClick={handleDownloadAll}
-                      className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-accent/40"
-                    >
-                      <DownloadIcon className="h-4 w-4" />
-                      Download project
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
+      {selection.session ? (
+        <div className="mx-auto mt-6 max-w-xl space-y-4">
+          <textarea
+            value={sessionNoteDraft}
+            onChange={(event) => setSessionNoteDraft(event.target.value)}
+            onBlur={(event) => {
+              if (!selection.canMutateSession) return;
+              void selection.updateClientNote(event.currentTarget.value);
+            }}
+            disabled={!selection.canMutateSession}
+            className="min-h-28 w-full rounded-2xl border border-border/50 bg-surface px-4 py-3 text-sm text-text outline-none focus:border-accent disabled:cursor-not-allowed disabled:opacity-70"
+            placeholder="General note for selected photos"
+            aria-label="General note for selected photos"
+          />
 
-            <div className="mt-4 overflow-x-auto pb-1">
-              <div className="flex min-w-max gap-2">
-                {projectGalleryTabs.galleries.map((projectGallery, index) => {
-                  const isActive =
-                    projectGallery.gallery_id === activeGalleryId ||
-                    (!activeGalleryId && index === 0);
-                  return (
-                    <Link
-                      key={projectGallery.gallery_id}
-                      to={projectGallery.route_path}
-                      preventScrollReset
-                      className={`rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${
-                        isActive
-                          ? 'border-accent/50 bg-accent/10 text-accent'
-                          : 'border-border/40 bg-surface text-text hover:border-accent/30'
-                      }`}
-                    >
-                      {projectGallery.gallery_name}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        ) : null}
-
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-wrap items-start gap-2">
-            {isFavoritesView ? (
-              <button
-                type="button"
-                onClick={handleBackToGallery}
-                className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-3 py-2 text-sm font-semibold text-text hover:border-accent/40"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Back to gallery
-              </button>
-            ) : selection.config?.is_enabled ? (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                <span className="font-medium text-text">
-                  {selection.config.list_title || 'Favorites'}
-                </span>
-                {selection.config.limit_enabled && selection.config.limit_value ? (
-                  <span className="text-muted">Limit {selection.config.limit_value}</span>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-start justify-end gap-2">
-            {!isFavoritesView && photos.length > 0 && !projectGalleryTabs ? (
-              <div className="flex flex-col items-end gap-1">
-                <button
-                  type="button"
-                  onClick={handleDownloadAll}
-                  className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-accent/40"
-                >
-                  <DownloadIcon className="h-4 w-4" />
-                  Download All Photos
-                </button>
-              </div>
-            ) : null}
-
-            {selection.config?.is_enabled ? (
-              <button
-                type="button"
-                onClick={handleOpenFavorites}
-                aria-label={
-                  selection.session
-                    ? `Open favorites (${selection.session.selected_count} selected)`
-                    : 'Start favorites'
-                }
-                title={selection.session ? 'Open favorites' : 'Start favorites'}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${
-                  isFavoritesView
-                    ? 'bg-accent text-accent-foreground'
-                    : 'border border-accent/30 bg-accent/10 text-accent hover:bg-accent/15'
-                }`}
-              >
-                <Heart className="h-4 w-4" />
-                {selection.session?.selected_count ?? 0}
-              </button>
-            ) : null}
-
-            {selection.session ? (
-              <button
-                type="button"
-                onClick={() => {
-                  void handleCopyEntryLink();
-                }}
-                className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-accent/40"
-              >
-                <Link2 className="h-4 w-4" />
-                {entryLinkCopied ? 'Link copied' : 'Entry link'}
-              </button>
-            ) : null}
-
-            {selection.session && !isFavoritesView ? (
-              <button
-                type="button"
-                onClick={selection.startNewSession}
-                className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-accent/40"
-              >
-                New session
-              </button>
-            ) : null}
-
-            {selection.session ? (
-              <button
-                type="button"
-                onClick={handleLogoutSelection}
-                className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-danger/40 hover:text-danger"
-              >
-                <LogOut className="h-4 w-4" />
-                Exit
-              </button>
-            ) : null}
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                void selection.submitSelection();
+              }}
+              disabled={!selection.canMutateSession || selection.isMutating}
+              className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <CircleCheckBig className="h-4 w-4" />
+              Finish selection
+            </button>
+            <button
+              type="button"
+              onClick={handleLogoutSelection}
+              className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-5 py-3 text-sm font-semibold text-text hover:border-danger/40 hover:text-danger"
+            >
+              <LogOut className="h-4 w-4" />
+              Exit guest
+            </button>
           </div>
         </div>
+      ) : null}
+    </div>
+  ) : null;
 
-        {isFavoritesView ? (
-          <div className="mb-8 rounded-3xl border border-border/50 bg-surface-1/70 p-6 text-center shadow-xs">
-            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-muted">
-              Favorites list
-            </p>
-            <h2 className="mt-3 text-4xl font-semibold tracking-tight text-text">
-              {selection.config?.list_title || 'Selected photos'}
-            </h2>
-            <p className="mt-3 text-sm text-muted">
-              {selection.session?.client_name || 'Anonymous guest'}
-              {selection.session?.status ? ` • ${getStatusLabel(selection.session.status)}` : ''}
-            </p>
+  const afterPhotos = (
+    <>
+      {isFavoritesView && isLoadingSelectedPhotos ? (
+        <div className="mt-4 text-center text-sm text-muted">Loading selected photos...</div>
+      ) : null}
 
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-sm text-muted">
-              <button
-                type="button"
-                onClick={handleBackToGallery}
-                className="inline-flex items-center gap-2 hover:text-accent"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Go to gallery
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void handleCopyEntryLink();
-                }}
-                className="inline-flex items-center gap-2 hover:text-accent"
-              >
-                <Link2 className="h-4 w-4" />
-                {entryLinkCopied ? 'Link copied' : 'Entry link'}
-              </button>
-            </div>
+      {downloadError ? (
+        <div className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          {downloadError}
+        </div>
+      ) : null}
 
-            {selection.session ? (
-              <div className="mx-auto mt-6 max-w-xl space-y-4">
-                <textarea
-                  value={sessionNoteDraft}
-                  onChange={(event) => setSessionNoteDraft(event.target.value)}
-                  onBlur={(event) => {
-                    if (!selection.canMutateSession) return;
-                    void selection.updateClientNote(event.currentTarget.value);
-                  }}
-                  disabled={!selection.canMutateSession}
-                  className="min-h-28 w-full rounded-2xl border border-border/50 bg-surface px-4 py-3 text-sm text-text outline-none focus:border-accent disabled:cursor-not-allowed disabled:opacity-70"
-                  placeholder="General note for selected photos"
-                  aria-label="General note for selected photos"
+      {combinedSelectionError ? (
+        <div className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          {combinedSelectionError}
+        </div>
+      ) : null}
+    </>
+  );
+
+  return (
+    <PublicGalleryPresentation
+      hero={{
+        title: heroTitle,
+        date: heroDate,
+        photographer: heroPhotographer,
+        cover: heroCover,
+        appearance,
+      }}
+      heroBoundaryRef={heroBoundaryRef}
+      project={projectGalleryTabs}
+      activeGalleryId={activeGalleryId}
+      grid={grid}
+      photos={displayedPhotos}
+      totalPhotos={displayedPhotoTotal}
+      observerTargetRef={observerTargetRef}
+      isLoading={!isFavoritesView && isGalleryPhotoSwitching}
+      isLoadingMore={!isFavoritesView && isLoadingMore}
+      hasMore={!isFavoritesView && hasMore}
+      onOpenPhoto={openLightbox}
+      isFavoritesView={isFavoritesView}
+      showStickySelectionBar={showStickySelectionBar}
+      onDownloadAll={handleDownloadAll}
+      onDownloadGallery={handleDownloadCurrentGallery}
+      selection={selection.config?.is_enabled ? {
+        enabled: true,
+        selectedIds: selection.selectedIds,
+        canMutate: selection.canMutateSession,
+        allowPhotoComments: selection.config.allow_photo_comments,
+        session: selection.session,
+        commentsByPhotoId: selection.commentsByPhotoId,
+        onTogglePhoto: (photoId) => {
+          void selection.togglePhoto(photoId);
+        },
+        onUpdatePhotoComment: (photoId, comment) => selection.updatePhotoComment(photoId, comment),
+      } : undefined}
+      controls={controls}
+      selectionInfo={selectionInfo}
+      selectionActions={selectionActions}
+      favorites={favorites}
+      afterPhotos={afterPhotos}
+      footerLink={
+        <Link to="/accessibility" className="font-semibold text-accent hover:underline">
+          Accessibility
+        </Link>
+      }
+    >
+      {selection.showStartModal ? (
+        <AppDialog
+          open={selection.showStartModal}
+          onClose={() => {
+            selection.closeStartModal();
+            setOpenFavoritesAfterStart(false);
+          }}
+          size="sm"
+          initialFocusRef={startNameInputRef}
+          panelClassName="rounded-3xl border border-border/50 bg-surface p-5 shadow-xl"
+        >
+          <form onSubmit={handleStartSelectionSubmit}>
+            <AppDialogTitle className="text-lg font-semibold text-text">
+              Start selection
+            </AppDialogTitle>
+            <AppDialogDescription className="mt-2 text-sm text-muted">
+              Enter your details to begin selecting photos.
+            </AppDialogDescription>
+            <div className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="selection-client-name"
+                  className="mb-1.5 block text-sm font-medium text-text"
+                >
+                  Your name
+                </label>
+                <input
+                  id="selection-client-name"
+                  ref={startNameInputRef}
+                  value={startForm.client_name}
+                  onChange={(event) =>
+                    setStartForm((prev) => ({ ...prev, client_name: event.target.value }))
+                  }
+                  placeholder="Your name"
+                  aria-invalid={startFormError ? 'true' : undefined}
+                  aria-describedby={startFormError ? 'selection-start-error' : undefined}
+                  className="w-full rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm text-text outline-none focus:border-accent"
                 />
-
-                <div className="flex flex-wrap items-center justify-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void selection.submitSelection();
-                    }}
-                    disabled={!selection.canMutateSession || selection.isMutating}
-                    className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    <CircleCheckBig className="h-4 w-4" />
-                    Finish selection
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleLogoutSelection}
-                    className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-5 py-3 text-sm font-semibold text-text hover:border-danger/40 hover:text-danger"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    Exit guest
-                  </button>
-                </div>
               </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        <PublicGalleryPhotoSection
-          photos={displayedPhotos}
-          totalPhotos={displayedPhotoTotal}
-          displayedPhotos={displayedPhotos.length}
-          sectionTitle={isFavoritesView ? 'Selected Photos' : 'Photos'}
-          emptyTitle={isFavoritesView ? 'No photos selected yet' : 'No photos in this gallery'}
-          emptyDescription={
-            isFavoritesView
-              ? 'Use the corner heart on any gallery photo to add it to this shortlist.'
-              : 'This gallery appears to be empty. Check back later for updates.'
-          }
-          gridClassNames={gridClassNames}
-          gridLayout={gridLayout}
-          gridDensity={gridDensity}
-          gridRef={setGridRef}
-          getAspectRatioHint={getAspectRatioHint}
-          getItemStyle={getItemStyle}
-          observerTargetRef={observerTargetRef}
-          isLoading={!isFavoritesView && isGalleryPhotoSwitching}
-          isLoadingMore={!isFavoritesView && isLoadingMore}
-          hasMore={!isFavoritesView && hasMore}
-          onLayoutChange={setLayoutMode}
-          onDensityChange={setGridMode}
-          onOpenPhoto={openLightbox}
-          touchHandlers={touchHandlers}
-          selection={
-            selection.config?.is_enabled
-              ? {
-                  enabled: true,
-                  selectedIds: selection.selectedIds,
-                  canMutate: selection.canMutateSession,
-                  allowPhotoComments: selection.config.allow_photo_comments,
-                  session: selection.session,
-                  commentsByPhotoId: selection.commentsByPhotoId,
-                  onTogglePhoto: (photoId: string) => {
-                    void selection.togglePhoto(photoId);
-                  },
-                  onUpdatePhotoComment: (photoId: string, comment: string) => {
-                    return selection.updatePhotoComment(photoId, comment);
-                  },
-                }
-              : undefined
-          }
-        />
-
-        {isFavoritesView && isLoadingSelectedPhotos ? (
-          <div className="mt-4 text-center text-sm text-muted">Loading selected photos...</div>
-        ) : null}
-
-        {downloadError ? (
-          <div className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-            {downloadError}
-          </div>
-        ) : null}
-
-        {combinedSelectionError ? (
-          <div className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-            {combinedSelectionError}
-          </div>
-        ) : null}
-
-        {selection.showStartModal ? (
-          <AppDialog
-            open={selection.showStartModal}
-            onClose={() => {
-              selection.closeStartModal();
-              setOpenFavoritesAfterStart(false);
-            }}
-            size="sm"
-            initialFocusRef={startNameInputRef}
-            panelClassName="rounded-3xl border border-border/50 bg-surface p-5 shadow-xl"
-          >
-            <form onSubmit={handleStartSelectionSubmit}>
-              <AppDialogTitle className="text-lg font-semibold text-text">
-                Start selection
-              </AppDialogTitle>
-              <AppDialogDescription className="mt-2 text-sm text-muted">
-                Enter your details to begin selecting photos.
-              </AppDialogDescription>
-              <div className="mt-4 space-y-3">
+              {selection.config?.require_email ? (
                 <div>
                   <label
-                    htmlFor="selection-client-name"
+                    htmlFor="selection-client-email"
                     className="mb-1.5 block text-sm font-medium text-text"
                   >
-                    Your name
+                    Email
                   </label>
                   <input
-                    id="selection-client-name"
-                    ref={startNameInputRef}
-                    value={startForm.client_name}
+                    id="selection-client-email"
+                    type="email"
+                    value={startForm.client_email ?? ''}
                     onChange={(event) =>
-                      setStartForm((prev) => ({ ...prev, client_name: event.target.value }))
+                      setStartForm((prev) => ({ ...prev, client_email: event.target.value }))
                     }
-                    placeholder="Your name"
+                    placeholder="Email"
                     aria-invalid={startFormError ? 'true' : undefined}
                     aria-describedby={startFormError ? 'selection-start-error' : undefined}
                     className="w-full rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm text-text outline-none focus:border-accent"
                   />
                 </div>
-                {selection.config?.require_email ? (
-                  <div>
-                    <label
-                      htmlFor="selection-client-email"
-                      className="mb-1.5 block text-sm font-medium text-text"
-                    >
-                      Email
-                    </label>
-                    <input
-                      id="selection-client-email"
-                      type="email"
-                      value={startForm.client_email ?? ''}
-                      onChange={(event) =>
-                        setStartForm((prev) => ({ ...prev, client_email: event.target.value }))
-                      }
-                      placeholder="Email"
-                      aria-invalid={startFormError ? 'true' : undefined}
-                      aria-describedby={startFormError ? 'selection-start-error' : undefined}
-                      className="w-full rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm text-text outline-none focus:border-accent"
-                    />
-                  </div>
-                ) : null}
-                {selection.config?.require_phone ? (
-                  <div>
-                    <label
-                      htmlFor="selection-client-phone"
-                      className="mb-1.5 block text-sm font-medium text-text"
-                    >
-                      Phone
-                    </label>
-                    <input
-                      id="selection-client-phone"
-                      value={startForm.client_phone ?? ''}
-                      onChange={(event) =>
-                        setStartForm((prev) => ({ ...prev, client_phone: event.target.value }))
-                      }
-                      placeholder="Phone"
-                      aria-invalid={startFormError ? 'true' : undefined}
-                      aria-describedby={startFormError ? 'selection-start-error' : undefined}
-                      className="w-full rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm text-text outline-none focus:border-accent"
-                    />
-                  </div>
-                ) : null}
-                {selection.config?.require_client_note ? (
-                  <div>
-                    <label
-                      htmlFor="selection-client-note"
-                      className="mb-1.5 block text-sm font-medium text-text"
-                    >
-                      Note
-                    </label>
-                    <textarea
-                      id="selection-client-note"
-                      value={startForm.client_note ?? ''}
-                      onChange={(event) =>
-                        setStartForm((prev) => ({ ...prev, client_note: event.target.value }))
-                      }
-                      placeholder="Note"
-                      aria-invalid={startFormError ? 'true' : undefined}
-                      aria-describedby={startFormError ? 'selection-start-error' : undefined}
-                      className="w-full min-h-20 rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm text-text outline-none focus:border-accent"
-                    />
-                  </div>
-                ) : null}
-
-                {startFormError ? (
-                  <div
-                    id="selection-start-error"
-                    role="alert"
-                    className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger"
+              ) : null}
+              {selection.config?.require_phone ? (
+                <div>
+                  <label
+                    htmlFor="selection-client-phone"
+                    className="mb-1.5 block text-sm font-medium text-text"
                   >
-                    {startFormError}
-                  </div>
-                ) : null}
-
-                <div className="flex justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      selection.closeStartModal();
-                      setOpenFavoritesAfterStart(false);
-                    }}
-                    className="rounded-xl border border-border/50 px-3 py-2 text-sm font-semibold text-text"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={selection.isMutating}
-                    className="rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-foreground disabled:opacity-60"
-                  >
-                    Continue
-                  </button>
+                    Phone
+                  </label>
+                  <input
+                    id="selection-client-phone"
+                    value={startForm.client_phone ?? ''}
+                    onChange={(event) =>
+                      setStartForm((prev) => ({ ...prev, client_phone: event.target.value }))
+                    }
+                    placeholder="Phone"
+                    aria-invalid={startFormError ? 'true' : undefined}
+                    aria-describedby={startFormError ? 'selection-start-error' : undefined}
+                    className="w-full rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm text-text outline-none focus:border-accent"
+                  />
                 </div>
-              </div>
-            </form>
-          </AppDialog>
-        ) : null}
+              ) : null}
+              {selection.config?.require_client_note ? (
+                <div>
+                  <label
+                    htmlFor="selection-client-note"
+                    className="mb-1.5 block text-sm font-medium text-text"
+                  >
+                    Note
+                  </label>
+                  <textarea
+                    id="selection-client-note"
+                    value={startForm.client_note ?? ''}
+                    onChange={(event) =>
+                      setStartForm((prev) => ({ ...prev, client_note: event.target.value }))
+                    }
+                    placeholder="Note"
+                    aria-invalid={startFormError ? 'true' : undefined}
+                    aria-describedby={startFormError ? 'selection-start-error' : undefined}
+                    className="w-full min-h-20 rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm text-text outline-none focus:border-accent"
+                  />
+                </div>
+              ) : null}
 
-        <div className="mt-16 flex flex-wrap items-center justify-center gap-3 text-center text-sm font-medium text-muted">
-          <p>Powered by Viewport - Your Photo Gallery Solution</p>
-          <Link to="/accessibility" className="font-semibold text-accent hover:underline">
-            Accessibility
-          </Link>
-        </div>
-      </main>
+              {startFormError ? (
+                <div
+                  id="selection-start-error"
+                  role="alert"
+                  className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger"
+                >
+                  {startFormError}
+                </div>
+              ) : null}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    selection.closeStartModal();
+                    setOpenFavoritesAfterStart(false);
+                  }}
+                  className="rounded-xl border border-border/50 px-3 py-2 text-sm font-semibold text-text"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={selection.isMutating}
+                  className="rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-foreground disabled:opacity-60"
+                >
+                  Continue
+                </button>
+              </div>
+            </div>
+          </form>
+        </AppDialog>
+      ) : null}
 
       {showStickySelectionBar && selection.config && selection.session ? (
         <PublicGallerySelectionBar
@@ -1358,6 +1235,6 @@ export const PublicGalleryPage = () => {
 
       {renderLightbox(lightboxSlides, displayedPhotoTotal)}
       <LightboxKeyboardHint isOpen={lightboxOpen} />
-    </div>
+    </PublicGalleryPresentation>
   );
 };

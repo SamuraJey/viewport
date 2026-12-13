@@ -29,8 +29,9 @@ receive stock imagery. Titles wrap naturally, including unbroken names.
 supported and applicable), Prepare publication files, and Delete project.
 Existing publication/deletion/proofing confirmations are unchanged.
 
-**Edit presentation** selects the existing Appearance tab, scrolls to its section,
-and focuses the selected tab. Reduced motion uses an immediate scroll.
+**Edit presentation** selects Appearance and opens the full-screen
+[Appearance Studio](./gallery-appearance.md). Close the editor to return to the
+project. The Appearance tab shows the saved design and an **Open editor** action.
 
 The footer counts only active, unexpired project share links and offers
 **Open client view** for the first eligible link. Expiry is reevaluated every
@@ -72,7 +73,7 @@ Demo videos still use the existing sample video source.
 ## Verification
 
 Regression coverage includes project menu actions and confirmations, folder
-intake, appearance scroll/focus, active/expired client preview, view switching
+intake, editor entry and focus return, active/expired client preview, view switching
 without refetch or filter loss, nested sidebar navigation, storage settings and
 demo cover updates. Orca visual checks cover desktop and phone layouts in both
 themes.

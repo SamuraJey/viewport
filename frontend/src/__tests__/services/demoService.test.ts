@@ -67,6 +67,161 @@ describe('demoService', () => {
     vi.unstubAllGlobals();
   });
 
+  it('restores personal designs without publishing them and applies a snapshot once', async () => {
+    localStorage.setItem(DEMO_STATE_STORAGE_KEY, JSON.stringify(buildDemoState('2099-01-01T00:00:00Z')));
+    const service = (await import('../../services/demoService')).getDemoService();
+    expect(await service.listTemplates()).toEqual([]);
+    const style = { cover_display_option: 'minimalist', title_font: 'pt_serif', title_position: 'bottom_left', public_color_scheme: 'dark', public_photo_spacing: 'large' } as const;
+    const saved = await service.createTemplate('  Album ', style);
+    await expect(service.createTemplate('Album', style)).rejects.toMatchObject({statusCode: 409});
+    expect((await service.getSharedGallery('link-1')).appearance?.title_font).toBe('pt_sans');
+    vi.resetModules();
+    const restored = (await import('../../services/demoService')).getDemoService();
+    expect(await restored.listTemplates()).toEqual([{...saved, name: 'Album', style}]);
+    const project = await restored.createProject({name: 'Another project'});
+    const gallery = await restored.createProjectGallery(project.id, {name: 'Secret', project_visibility: 'direct_only'});
+    await restored.updateProject(project.id, saved.style);
+    expect(await restored.applyToGalleries(project.id)).toEqual({applied_count: 1});
+    await restored.deleteTemplate(saved.id);
+    await restored.updateProject(project.id, {title_font: 'oswald'});
+    expect(await restored.getGallery(gallery.id)).toMatchObject(style);
+  });
+
+  it('previews the public order and both covers across pages without recording views', async () => {
+    const state = buildDemoState('2099-01-01T00:00:00Z');
+    const photos = Array.from({ length: 101 }, (_, index) => ({
+      id: `image-${index}`, filename: `${index}.jpg`, file_size: index + 1,
+      media_type: 'image', status: 'successful', uploaded_at: '2026-04-01T00:00:00Z',
+    }));
+    const video = {
+      ...photos[0], id: 'video', filename: 'clip.mp4', media_type: 'video', file_size: 200,
+      url: '/original.mov', thumbnail_url: '/poster.jpg', playback_url: '/play.mp4',
+      width: 1280, height: 720, duration_ms: 1234,
+    };
+    const entry = state.galleries[0];
+    localStorage.setItem(DEMO_STATE_STORAGE_KEY, JSON.stringify({
+      ...state,
+      galleries: [{
+        ...entry,
+        gallery: {
+          ...entry.gallery, public_sort_by: 'file_size', public_sort_order: 'desc',
+          cover_photo_id: 'image-0',
+        },
+        photos: [
+          ...photos, video, { ...video, id: 'encoding', playback_url: null },
+          { ...video, id: 'pending', status: 'processing' },
+          { ...video, id: 'no-poster', thumbnail_url: '' },
+        ],
+      }],
+    }));
+    const service = (await import('../../services/demoService')).getDemoService();
+    const before = localStorage.getItem(DEMO_STATE_STORAGE_KEY);
+    const first = await service.getPreview('gallery', 'gallery-1', {});
+    const next = await service.getPreview('gallery', 'gallery-1', { offset: 100 });
+    expect(localStorage.getItem(DEMO_STATE_STORAGE_KEY)).toBe(before);
+    expect(first).toMatchObject({
+      title: 'Test Gallery', date: '01.04.2026', photographer: 'Demo Photographer',
+      galleries: [], active_gallery_id: null, total_photos: 102, cover: { photo_id: 'image-0' },
+      automatic_cover: {
+        photo_id: 'video', full_url: '/play.mp4', playback_url: '/play.mp4',
+        thumbnail_url: '/poster.jpg', width: 1280, height: 720, duration_ms: 1234,
+      },
+    });
+    expect(first.photos).toHaveLength(100);
+    expect(first.photos[0]).toEqual(first.automatic_cover);
+    expect(next.photos.map(({ photo_id }) => photo_id)).toEqual(['image-1', 'image-0']);
+    expect(next.cover).toEqual(first.cover);
+    expect(next.automatic_cover).toEqual(first.automatic_cover);
+    expect(await service.getSharedGallery('link-1', { offset: 100, limit: 100 })).toMatchObject({
+      photos: next.photos, date: next.date, photographer: next.photographer, cover: next.cover,
+    });
+    await service.clearCoverPhoto('gallery-1');
+    expect((await service.getSharedGallery('link-1')).cover).toEqual(first.automatic_cover);
+    await expect(service.getPreview('gallery', 'gallery-1', { offset: -1 }))
+      .rejects.toMatchObject({ statusCode: 422 });
+  });
+
+  it('previews only listed tabs and resolves saved and automatic covers independently', async () => {
+    const service = (await import('../../services/demoService')).getDemoService();
+    const project = 'demo-project-porto-delivery';
+    const share = 'sp-demo-project-porto';
+    const photos = 'demo-project-porto-photos';
+    const edits = 'demo-project-porto-3eds';
+    const saved = `${photos}-photo-2`;
+    await service.updateProject(project, { cover_photo_id: saved, shooting_date: '2026-05-10' });
+    await service.updateGallery(edits, { cover_photo_id: null, public_sort_order: 'desc' });
+    await service.reorderProjectGalleries(project, [edits, photos]);
+    const before = localStorage.getItem(DEMO_STATE_STORAGE_KEY);
+    const initial = await service.getPreview('project', project, {});
+    const tab = await service.getPreview('project', project, { gallery_id: photos });
+    expect(localStorage.getItem(DEMO_STATE_STORAGE_KEY)).toBe(before);
+    expect(initial).toMatchObject({
+      title: 'Porto Wedding Delivery', date: '10.05.2026', photographer: 'Demo Photographer',
+      active_gallery_id: edits, cover: { photo_id: saved },
+      automatic_cover: { photo_id: `${edits}-photo-1` },
+    });
+    expect(initial.photos[0].photo_id).toBe(`${edits}-photo-8`);
+    expect(initial.galleries.map(({ gallery_id }) => gallery_id)).toEqual([edits, photos]);
+    expect(tab.automatic_cover).toEqual(initial.automatic_cover);
+    expect(await service.getSharedGallery(share, { galleryId: photos })).toMatchObject({
+      photos: tab.photos, cover: tab.cover,
+      project_navigation: { project_name: tab.title, date: tab.date, photographer: tab.photographer },
+    });
+
+    await service.updateGallery(photos, { project_visibility: 'direct_only', project_position: 0 });
+    await service.updateGallery(edits, { cover_photo_id: `${edits}-photo-3`, project_position: 1 });
+    const visible = await service.getPreview('project', project, {});
+    expect(visible.galleries).toEqual([{ gallery_id: edits, gallery_name: '3eds', photo_count: 8 }]);
+    expect(visible.cover?.photo_id).toBe(`${edits}-photo-3`);
+    expect(visible.automatic_cover).toEqual(visible.cover);
+    expect((await service.getSharedGallery(share)).cover).toEqual(visible.cover);
+    expect((await service.getProject(project)).cover_photo_id).toBe(saved);
+    await expect(service.getPreview('project', project, { gallery_id: photos }))
+      .rejects.toMatchObject({ statusCode: 404 });
+    expect((await service.getPreview('gallery', photos, {})).photos).toEqual(tab.photos);
+    const picker = await service.getProjectPhotos(project, { listed_only: true, offset: 7, limit: 2 });
+    expect(picker.total).toBe(8);
+    expect(picker.photos.map(({ id }) => id)).toEqual([`${edits}-photo-8`]);
+    expect((await service.getProjectPhotos(project)).total).toBe(20);
+  });
+
+  it('uses the current tab cover and public order when the first listed gallery is empty', async () => {
+    const service = (await import('../../services/demoService')).getDemoService();
+    const project = 'demo-project-porto-delivery';
+    const edits = 'demo-project-porto-3eds';
+    const first = await service.createProjectGallery(project, { name: 'Empty' });
+    await service.reorderProjectGalleries(project, [first.id, edits, 'demo-project-porto-photos']);
+    await service.updateGallery(edits, { cover_photo_id: `${edits}-photo-4`, public_sort_order: 'desc' });
+    expect(await service.getPreview('project', project, {})).toMatchObject({
+      active_gallery_id: first.id, cover: null, automatic_cover: null, photos: [],
+    });
+    const selected = await service.getPreview('project', project, { gallery_id: edits });
+    expect(selected.cover?.photo_id).toBe(`${edits}-photo-4`);
+    await service.clearCoverPhoto(edits);
+    const automatic = await service.getPreview('project', project, { gallery_id: edits });
+    expect(automatic.automatic_cover?.photo_id).toBe(`${edits}-photo-8`);
+    expect((await service.getSharedGallery('sp-demo-project-porto', { galleryId: edits })).cover)
+      .toEqual(automatic.automatic_cover);
+  });
+
+  it('previews a project without links or listed galleries, but rejects missing scopes and tabs', async () => {
+    const service = (await import('../../services/demoService')).getDemoService();
+    const project = await service.createProject({ name: 'Unpublished', shooting_date: '2026-04-01' });
+    const hidden = await service.createProjectGallery(project.id, {
+      name: 'Hidden', project_visibility: 'direct_only',
+    });
+    expect(await service.getPreview('project', project.id, {})).toEqual({
+      title: 'Unpublished', date: '01.04.2026', photographer: 'Demo Photographer',
+      galleries: [], active_gallery_id: null, photos: [], total_photos: 0,
+      cover: null, automatic_cover: null,
+    });
+    await expect(service.getPreview('project', project.id, { gallery_id: hidden.id }))
+      .rejects.toMatchObject({ statusCode: 404 });
+    await service.deleteProject(project.id);
+    await expect(service.getPreview('project', project.id, {})).rejects.toMatchObject({ statusCode: 404 });
+    await expect(service.getPreview('gallery', hidden.id, {})).rejects.toMatchObject({ statusCode: 404 });
+  });
+
   it('migrates restored image URLs while preserving video records and metadata', async () => {
     const photo = {
       id: 'legacy-image', media_type: 'image' as const, filename: 'portrait.jpg',

@@ -1,886 +1,260 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Check,
-  ImageIcon,
-  ImageOff,
-  LoaderCircle,
-  Maximize2,
-  Minimize2,
-  Moon,
-  Sun,
-  X,
-} from 'lucide-react';
-import type { GalleryPhoto } from '../../types/photo';
-import type { PublicPhoto } from '../../types/sharelink';
-import type { PhotoSpacing, PublicColorScheme } from '../../types/gallery';
-import { AppBadge } from '../ui/AppBadge';
+import { useEffect, useState } from 'react';
+import { Monitor, Smartphone, Tablet, X } from 'lucide-react';
+import { changedAppearance } from '../../features/appearance/style';
+import { useAppearancePreview } from '../../features/appearance/useAppearancePreview';
+import { useModal } from '../../hooks/useModal';
+import { handleApiError } from '../../lib/errorHandling';
+import type { AppearanceDraft, MediaCover } from '../../types/appearance';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog';
-import {
-  getPublicGalleryThemeClassName,
-  normalizePublicGalleryAppearance,
-  toHeroObjectPosition,
-} from '../../features/public-gallery/galleryAppearance';
-import { PublicGalleryHero } from '../public-gallery/PublicGalleryHero';
-import { PublicGalleryPhotoSection } from '../public-gallery/PublicGalleryPhotoSection';
-import { usePhotoLightbox } from '../../features/lightbox/usePhotoLightbox';
-import { usePublicGalleryGrid } from '../../features/public-gallery/usePublicGalleryGrid';
-import { AppearanceInfoTooltip } from './AppearanceInfoTooltip';
+import { AppearancePreviewFrame, DEVICES, type Device } from './AppearancePreviewFrame';
+import { AppearanceTools } from './AppearanceTools';
+import { PreviewPresentation } from './PreviewPresentation';
+import type { AppearanceEditorProps } from './constants';
 
-import type { SaveStatus, AppearanceDraft, AppearanceEditorProps } from './constants';
-import {
-  SAVE_STATUS_LABELS,
-  AUTOSAVE_DEBOUNCE_MS,
-  MAX_PREVIEW_PHOTOS,
-  COVER_PICKER_PAGE_SIZE,
-  DISPLAY_OPTION_CONFIG,
-} from './constants';
-import { formatPublicGalleryDate, clampFocal } from './utils';
+const deviceIcons = { Desktop: Monitor, Tablet, Mobile: Smartphone };
+const toggle =
+  'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold text-muted hover:bg-surface-1 aria-pressed:bg-accent/10 aria-pressed:text-accent';
+const primary =
+  'min-h-11 rounded-xl bg-accent px-4 font-semibold text-accent-foreground disabled:opacity-50';
+const initialDevice = (): Device =>
+  window.innerWidth >= 1024 ? 'Desktop' : window.innerWidth >= 768 ? 'Tablet' : 'Mobile';
 
-export const AppearanceEditor = ({
-  appearanceKey,
+export function AppearanceEditor(props: AppearanceEditorProps) {
+  return <Studio key={`${props.scope}:${props.id}`} {...props} />;
+}
+
+function Studio({
+  scope,
+  id,
+  name,
   initialDraft,
-  photos,
-  isLoadingPhotos,
-  totalPhotoCount,
+  galleryCount,
+  onClose,
   onLoadCoverPhotos,
   onSaveAppearance,
-  previewTitle,
-  previewPhotographer,
-  previewDate,
-  infoTooltip,
-}: AppearanceEditorProps) => {
-  const [draft, setDraft] = useState<AppearanceDraft>(initialDraft);
-  const draftRef = useRef<AppearanceDraft>(initialDraft);
+}: AppearanceEditorProps) {
+  const [device, setDevice] = useState(initialDevice);
+  const [desktop, setDesktop] = useState(() => window.innerWidth >= 1024);
+  const [fit, setFit] = useState(true);
+  const [baseline, setBaseline] = useState(initialDraft);
+  const [draft, setDraft] = useState(initialDraft);
+  const [savedMedia, setSavedMedia] = useState<MediaCover | null>(null);
+  const [picked, setPicked] = useState<MediaCover | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const confirmClose = useModal();
+  const data = useAppearancePreview(scope, id);
+  const { preview } = data;
+  const patch = changedAppearance(baseline, draft);
+  const dirty = Object.keys(patch).length > 0;
+  // A hidden project photo stays saved, but only the public fallback may be rendered.
+  const cover = draft.cover_photo_id
+    ? (picked ?? savedMedia ?? preview?.cover ?? null)
+    : (preview?.automatic_cover ?? null);
+  const fallback = preview && draft.cover_photo_id && draft.cover_photo_id !== cover?.photo_id;
 
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
-  const [isCoverPickerOpen, setIsCoverPickerOpen] = useState(false);
-  const [coverPickerPhotos, setCoverPickerPhotos] = useState<GalleryPhoto[]>(photos);
-  const [coverPickerTotal, setCoverPickerTotal] = useState(totalPhotoCount);
-  const [isLoadingCoverPickerPhotos, setIsLoadingCoverPickerPhotos] = useState(false);
-  const [coverPickerError, setCoverPickerError] = useState('');
-  const [previewTab, setPreviewTab] = useState<'cover' | 'gallery'>('cover');
-  const prevAppearanceKeyRef = useRef(appearanceKey);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const saveRequestSeqRef = useRef(0);
-  const coverPickerSeqRef = useRef(0);
-  const previewObserverRef = useRef<HTMLDivElement | null>(null);
-  const coverPickerScrollRef = useRef<HTMLDivElement | null>(null);
-  const coverPickerLoadMoreRef = useRef<HTMLDivElement | null>(null);
-  const focalImageRef = useRef<HTMLImageElement | null>(null);
-
-  // Reset draft when switching entities
   useEffect(() => {
-    if (appearanceKey !== prevAppearanceKeyRef.current) {
-      prevAppearanceKeyRef.current = appearanceKey;
-      coverPickerSeqRef.current += 1;
-      const nextDraft = { ...initialDraft };
-      draftRef.current = nextDraft;
-      setDraft(nextDraft);
-      setCoverPickerPhotos(photos);
-      setCoverPickerTotal(totalPhotoCount);
-      setCoverPickerError('');
-      setSaveStatus('idle');
-    }
-  }, [appearanceKey, initialDraft, photos, totalPhotoCount]);
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(min-width: 1024px)');
+    const resize = () => setDesktop(query.matches);
+    query.addEventListener('change', resize);
+    return () => query.removeEventListener('change', resize);
+  }, []);
 
-  // -- autosave -------------------------------------------------------------
-  const triggerSave = useCallback(
-    (nextDraft: AppearanceDraft) => {
-      clearTimeout(debounceRef.current ?? undefined);
-
-      const requestSeq = saveRequestSeqRef.current + 1;
-      saveRequestSeqRef.current = requestSeq;
-      setSaveStatus('dirty');
-
-      debounceRef.current = setTimeout(() => {
-        debounceRef.current = null;
-
-        saveQueueRef.current = saveQueueRef.current
-          .catch(() => undefined)
-          .then(async () => {
-            if (saveRequestSeqRef.current !== requestSeq) {
-              return;
-            }
-
-            setSaveStatus('saving');
-            try {
-              const synced = await onSaveAppearance({
-                cover_photo_id: nextDraft.cover_photo_id,
-                cover_focal_x: nextDraft.cover_focal_x,
-                cover_focal_y: nextDraft.cover_focal_y,
-                cover_display_option: nextDraft.cover_display_option,
-                public_photo_spacing: nextDraft.public_photo_spacing,
-                public_color_scheme: nextDraft.public_color_scheme,
-              });
-              if (saveRequestSeqRef.current !== requestSeq) {
-                return;
-              }
-              draftRef.current = synced;
-              setDraft(synced);
-              setSaveStatus('saved');
-            } catch {
-              if (saveRequestSeqRef.current === requestSeq) {
-                setSaveStatus('error');
-              }
-            }
-          });
-      }, AUTOSAVE_DEBOUNCE_MS);
-    },
-    [onSaveAppearance],
-  );
-
-  // Cleanup on unmount
   useEffect(() => {
-    return () => {
-      if (debounceRef.current !== null) {
-        clearTimeout(debounceRef.current);
-      }
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
     };
-  }, []);
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
-  // -- draft helpers --------------------------------------------------------
-  const updateDraft = useCallback(
-    (patch: Partial<AppearanceDraft>) => {
-      const next = { ...draftRef.current, ...patch };
-      draftRef.current = next;
-      triggerSave(next);
-      setDraft(next);
-    },
-    [triggerSave],
-  );
-
-  const loadCoverPickerPhotos = useCallback(
-    async ({ offset, replace }: { offset: number; replace: boolean }) => {
-      const seq = coverPickerSeqRef.current + 1;
-      coverPickerSeqRef.current = seq;
-      setIsLoadingCoverPickerPhotos(true);
-      setCoverPickerError('');
-
-      try {
-        const result = await onLoadCoverPhotos({
-          limit: COVER_PICKER_PAGE_SIZE,
-          offset,
-        });
-
-        if (coverPickerSeqRef.current !== seq) return;
-        setCoverPickerTotal(result.total);
-        setCoverPickerPhotos((prev) => {
-          const source = replace ? [] : prev;
-          const byId = new Map(source.map((photo) => [photo.id, photo]));
-          for (const photo of result.photos) {
-            byId.set(photo.id, photo);
-          }
-          return Array.from(byId.values());
-        });
-      } catch {
-        if (coverPickerSeqRef.current !== seq) return;
-        setCoverPickerError('Could not load more photos. Try again.');
-      } finally {
-        if (coverPickerSeqRef.current === seq) {
-          setIsLoadingCoverPickerPhotos(false);
-        }
-      }
-    },
-    [onLoadCoverPhotos],
-  );
-
-  const handleCloseCoverPicker = useCallback(() => {
-    setIsCoverPickerOpen(false);
-    setCoverPickerPhotos([]);
-    setCoverPickerTotal(0);
-    setCoverPickerError('');
-  }, []);
-
-  const handleOpenCoverPicker = useCallback(() => {
-    setIsCoverPickerOpen(true);
-    setCoverPickerPhotos([]);
-    setCoverPickerTotal(0);
-    setCoverPickerError('');
-    void loadCoverPickerPhotos({ offset: 0, replace: true });
-  }, [loadCoverPickerPhotos]);
-
-  const hasMoreCoverPickerPhotos = coverPickerPhotos.length < coverPickerTotal;
-
-  const handleLoadMoreCoverPhotos = useCallback(() => {
-    if (!isCoverPickerOpen || isLoadingCoverPickerPhotos || !hasMoreCoverPickerPhotos) {
-      return;
-    }
-
-    void loadCoverPickerPhotos({
-      offset: coverPickerPhotos.length,
-      replace: false,
-    });
-  }, [
-    coverPickerPhotos.length,
-    hasMoreCoverPickerPhotos,
-    isCoverPickerOpen,
-    isLoadingCoverPickerPhotos,
-    loadCoverPickerPhotos,
-  ]);
-
-  useEffect(() => {
-    if (!isCoverPickerOpen || isLoadingCoverPickerPhotos || !hasMoreCoverPickerPhotos) {
-      return;
-    }
-
-    const target = coverPickerLoadMoreRef.current;
-    if (!target) {
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          handleLoadMoreCoverPhotos();
-        }
-      },
-      {
-        root: coverPickerScrollRef.current,
-        rootMargin: '360px 0px',
-      },
-    );
-
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [
-    handleLoadMoreCoverPhotos,
-    hasMoreCoverPickerPhotos,
-    isCoverPickerOpen,
-    isLoadingCoverPickerPhotos,
-  ]);
-
-  const coverPreviewSlides = coverPickerPhotos.map((photo) => ({
-    src: photo.url,
-    thumbnailSrc: photo.thumbnail_url,
-    alt: photo.filename,
-    download: false,
-  }));
-
-  const { openLightbox: openCoverPreview, renderLightbox: renderCoverPreviewLightbox } =
-    usePhotoLightbox({
-      onLoadMore: handleLoadMoreCoverPhotos,
-      hasMore: hasMoreCoverPickerPhotos,
-      isLoadingMore: isLoadingCoverPickerPhotos,
-    });
-
-  const knownPhotos = useMemo(() => {
-    const byId = new Map<string, GalleryPhoto>();
-    for (const photo of coverPickerPhotos) {
-      byId.set(photo.id, photo);
-    }
-    for (const photo of photos) {
-      byId.set(photo.id, photo);
-    }
-    return Array.from(byId.values());
-  }, [coverPickerPhotos, photos]);
-
-  // -- effective cover ------------------------------------------------------
-  const effectiveCover = draft.cover_photo_id
-    ? (knownPhotos.find((p) => p.id === draft.cover_photo_id) ?? null)
-    : (coverPickerPhotos[0] ?? photos[0] ?? null);
-
-  const effectiveCoverPayload: {
-    photo_id: string;
-    full_url: string;
-    thumbnail_url: string;
-  } | null = useMemo(
-    () =>
-      effectiveCover
-        ? {
-            photo_id: effectiveCover.id,
-            full_url: effectiveCover.url,
-            thumbnail_url: effectiveCover.thumbnail_url,
-          }
-        : null,
-    [effectiveCover],
-  );
-  const effectiveCoverFilename = effectiveCover?.filename ?? 'Automatic cover';
-  const selectedCoverLabel =
-    draft.cover_photo_id === null
-      ? 'Automatic fallback'
-      : (effectiveCover?.filename ?? 'Selected cover');
-
-  // -- preview helpers ------------------------------------------------------
-  const previewPhotos: PublicPhoto[] = useMemo(
-    () =>
-      photos.slice(0, MAX_PREVIEW_PHOTOS).map((photo) => ({
-        photo_id: photo.id,
-        thumbnail_url: photo.thumbnail_url,
-        full_url: photo.url,
-        filename: photo.filename,
-        width: photo.width,
-        height: photo.height,
-      })),
-    [photos],
-  );
-
-  const previewAppearance = useMemo(
-    () =>
-      normalizePublicGalleryAppearance({
-        cover_focal_x: draft.cover_focal_x,
-        cover_focal_y: draft.cover_focal_y,
-        cover_display_option: draft.cover_display_option,
-        photo_spacing: draft.public_photo_spacing,
-        color_scheme: draft.public_color_scheme,
-      }),
-    [
-      draft.cover_display_option,
-      draft.cover_focal_x,
-      draft.cover_focal_y,
-      draft.public_color_scheme,
-      draft.public_photo_spacing,
-    ],
-  );
-  const previewHeroDate = formatPublicGalleryDate(previewDate);
-
-  const {
-    gridDensity: previewGridDensity,
-    gridLayout: previewGridLayout,
-    setGridRef: setPreviewGridRef,
-    gridClassNames: previewGridClassNames,
-    getAspectRatioHint: getPreviewAspectRatioHint,
-    getItemStyle: getPreviewItemStyle,
-    setGridMode: setPreviewGridMode,
-    setLayoutMode: setPreviewLayoutMode,
-    touchHandlers: previewTouchHandlers,
-  } = usePublicGalleryGrid({
-    photos: previewPhotos,
-    spacing: previewAppearance.photo_spacing,
-  });
-
-  // -- focal point click handler -------------------------------------------
-  const handleFocalClick = useCallback(
-    (event: React.MouseEvent<HTMLButtonElement>) => {
-      const img = focalImageRef.current;
-      if (!img) return;
-      const rect = img.getBoundingClientRect();
-      const x = clampFocal(((event.clientX - rect.left) / rect.width) * 100);
-      const y = clampFocal(((event.clientY - rect.top) / rect.height) * 100);
-      updateDraft({ cover_focal_x: x, cover_focal_y: y });
-    },
-    [updateDraft],
-  );
-
-  const handleSelectCoverPhoto = useCallback(
-    (photoId: string | null) => {
-      setIsCoverPickerOpen(false);
-      if (photoId === draft.cover_photo_id) {
-        return;
-      }
-      updateDraft({ cover_photo_id: photoId });
-    },
-    [draft.cover_photo_id, updateDraft],
-  );
-
-  // -- render ---------------------------------------------------------------
-  if (isLoadingPhotos) {
-    return (
-      <div className="space-y-8">
-        <div className="rounded-3xl border border-border/40 bg-surface-1/25 p-8 dark:border-border/20">
-          <div className="flex items-center gap-4">
-            <LoaderCircle className="h-6 w-6 animate-spin text-accent" />
-            <span className="text-sm font-medium text-muted">Loading appearance settings…</span>
-          </div>
-          <div className="mt-6 grid grid-cols-2 gap-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-48 animate-pulse rounded-2xl bg-surface-foreground/10 dark:bg-surface/20"
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-    );
+  function change(values: Partial<AppearanceDraft>) {
+    if (saving) return;
+    setError('');
+    setDraft((current) => ({ ...current, ...values }));
   }
 
-  return (
-    <div className="grid min-h-[72vh] overflow-hidden border border-border/30 bg-surface shadow-xs dark:border-border/20 dark:bg-surface-dark lg:grid-cols-[350px_minmax(0,1fr)]">
-      <aside className="space-y-8 bg-surface px-6 py-8 dark:bg-surface-dark lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto lg:px-8">
-        <div className="flex items-center gap-2">
-          <h2 className="text-2xl font-semibold tracking-tight text-text">Appearance</h2>
-          <AppearanceInfoTooltip text={infoTooltip} />
-        </div>
+  function select(media: MediaCover | null) {
+    const photoId = media?.photo_id ?? null;
+    if (saving || draft.cover_photo_id === photoId) return;
+    setPicked(media);
+    change({ cover_photo_id: photoId, cover_focal_x: 50, cover_focal_y: 50 });
+  }
 
-        {/* ---- Save status ---- */}
-        {saveStatus !== 'idle' && (
-          <div aria-live="polite">
-            {saveStatus === 'saving' ? (
-              <AppBadge
-                tone="neutral"
-                variant="subtle"
-                size="sm"
-                icon={<LoaderCircle className="h-4 w-4 animate-spin" />}
-              >
-                {SAVE_STATUS_LABELS[saveStatus]}
-              </AppBadge>
-            ) : saveStatus === 'saved' ? (
-              <AppBadge tone="success" variant="subtle" size="sm">
-                {SAVE_STATUS_LABELS[saveStatus]}
-              </AppBadge>
-            ) : saveStatus === 'error' ? (
-              <AppBadge tone="danger" variant="subtle" size="sm">
-                {SAVE_STATUS_LABELS[saveStatus]}
-              </AppBadge>
-            ) : (
-              <AppBadge tone="warning" variant="subtle" size="sm">
-                {SAVE_STATUS_LABELS[saveStatus]}
-              </AppBadge>
-            )}
-          </div>
-        )}
+  function discard() {
+    setDraft(baseline);
+    setPicked(null);
+    setError('');
+  }
 
-        {/* ---- Cover picker ---- */}
-        <section>
-          <h3 className="mb-4 text-[11px] font-black uppercase tracking-[0.18em] text-text">
-            Cover image
-          </h3>
-          {photos.length === 0 ? (
-            <div className="border border-dashed border-border/50 bg-surface-1/20 px-4 py-8 text-center dark:border-border/30 dark:bg-surface-dark-1/20">
-              <ImageOff className="mx-auto mb-2 h-8 w-8 text-muted" />
-              <p className="text-sm font-medium text-muted">
-                Upload photos first to choose a cover
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <button
-                type="button"
-                onClick={handleOpenCoverPicker}
-                className="inline-flex min-h-10 items-center justify-center rounded-full bg-surface-1 px-6 text-[11px] font-black uppercase tracking-[0.14em] text-text transition-all duration-200 hover:bg-surface-2 active:scale-95 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent dark:bg-surface-dark-1 dark:hover:bg-surface-dark-2"
-              >
-                Select cover image
-              </button>
-              <p className="truncate text-xs font-medium text-muted" title={effectiveCoverFilename}>
-                {selectedCoverLabel}
-              </p>
-            </div>
-          )}
+  function close() {
+    if (saving) return;
+    if (dirty) confirmClose.open();
+    else onClose();
+  }
 
-          <AppDialog
-            open={isCoverPickerOpen}
-            onClose={handleCloseCoverPicker}
-            size="5xl"
-            panelProps={{ 'data-lenis-prevent': true }}
-            panelClassName="flex max-h-[min(92vh,56rem)] flex-col overflow-hidden rounded-3xl border border-border/50 bg-surface shadow-2xl dark:border-border/40 dark:bg-surface-dark"
+  async function save() {
+    if (!dirty || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const result = await onSaveAppearance(patch);
+      setBaseline(result);
+      setDraft(result);
+      setSavedMedia(result.cover_photo_id === cover?.photo_id ? cover : null);
+      setPicked(null);
+    } catch (reason) {
+      setError(
+        handleApiError(reason).statusCode === 404 && patch.cover_photo_id
+          ? 'Cover unavailable. Choose another photo or Automatic cover, then save again.'
+          : 'Could not save changes. Your edits are still here.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const devices = (
+    <div role="group" aria-label="Preview device" className="flex gap-1">
+      {(Object.keys(DEVICES) as Device[]).map((key) => {
+        const Icon = deviceIcons[key];
+        return (
+          <button
+            key={key}
+            type="button"
+            aria-label={key}
+            aria-pressed={device === key}
+            onClick={() => setDevice(key)}
+            className={toggle}
           >
-            <div className="flex shrink-0 items-center gap-4 border-b border-border/50 bg-surface/95 px-5 py-4 backdrop-blur-md dark:border-border/40 dark:bg-surface-dark/95 sm:px-6">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-accent/10 text-accent">
-                <ImageIcon className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <AppDialogTitle className="truncate text-lg font-bold leading-tight text-text">
-                  Select cover image
-                </AppDialogTitle>
-                <AppDialogDescription className="truncate text-sm text-muted">
-                  {coverPickerTotal} photos · current: {selectedCoverLabel}
-                </AppDialogDescription>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseCoverPicker}
-                aria-label="Close cover image picker"
-                className="rounded-xl p-2 text-muted transition-all duration-200 hover:bg-surface-1 hover:text-text active:scale-95 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent dark:hover:bg-surface-dark-1"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div ref={coverPickerScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-              {coverPickerError && (
-                <div className="mb-4 rounded-xl border border-danger/20 bg-danger/10 px-4 py-3 text-sm font-medium text-danger">
-                  {coverPickerError}
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => handleSelectCoverPhoto(null)}
-                className={`mb-4 flex w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-all duration-200 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent ${
-                  draft.cover_photo_id === null
-                    ? 'border-accent bg-accent/10 text-text'
-                    : 'border-border/40 bg-surface-1/40 text-muted hover:border-border/70 hover:text-text dark:bg-surface-dark-1/60'
-                }`}
-                aria-pressed={draft.cover_photo_id === null}
-              >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface text-muted dark:bg-surface-dark">
-                  <ImageIcon className="h-5 w-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold">Use first photo automatically</span>
-                  <span className="block truncate text-xs text-muted">
-                    Current fallback:{' '}
-                    {coverPickerPhotos[0]?.filename ??
-                      photos[0]?.filename ??
-                      'first uploaded photo'}
-                  </span>
-                </span>
-                {draft.cover_photo_id === null && (
-                  <Check className="h-5 w-5 shrink-0 text-accent" />
-                )}
-              </button>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {coverPickerPhotos.map((photo, photoIndex) => {
-                  const isSelected = draft.cover_photo_id === photo.id;
-                  const isFallback =
-                    draft.cover_photo_id === null &&
-                    (coverPickerPhotos[0]?.id ?? photos[0]?.id) === photo.id;
-
-                  return (
-                    <div
-                      key={photo.id}
-                      className={`group relative overflow-hidden rounded-2xl border-2 bg-surface-1 text-left transition-all duration-200 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface dark:bg-surface-dark-1 ${
-                        isSelected
-                          ? 'border-accent ring-2 ring-accent/35'
-                          : 'border-border/30 hover:border-border/70'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => handleSelectCoverPhoto(photo.id)}
-                        className="block w-full text-left focus:outline-hidden"
-                        aria-pressed={isSelected}
-                        aria-label={
-                          photo.filename ? `Select ${photo.filename} as cover` : 'Select as cover'
-                        }
-                      >
-                        <img
-                          src={photo.thumbnail_url}
-                          alt=""
-                          className="aspect-[4/3] w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                        />
-                        <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 via-black/45 to-transparent p-3 pt-10">
-                          <p
-                            className="truncate text-sm font-semibold text-white"
-                            title={photo.filename}
-                          >
-                            {photo.filename}
-                          </p>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openCoverPreview(photoIndex)}
-                        aria-label={
-                          photo.filename
-                            ? `Preview ${photo.filename} full screen`
-                            : 'Preview photo full screen'
-                        }
-                        className="absolute left-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-xl bg-black/60 text-white shadow-sm backdrop-blur-sm transition-all duration-200 hover:bg-black/75 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-white/80"
-                      >
-                        <Maximize2 className="h-4 w-4" />
-                      </button>
-                      {isFallback && (
-                        <span className="absolute left-3 top-14 rounded-lg bg-amber-500/95 px-2 py-1 text-[11px] font-bold text-white shadow-sm">
-                          Fallback
-                        </span>
-                      )}
-                      {isSelected && (
-                        <span
-                          className={`absolute right-3 top-3 inline-flex items-center gap-1 rounded-lg bg-accent px-2 py-1 text-[11px] font-bold text-accent-foreground shadow-sm ${
-                            isFallback ? 'max-w-[calc(100%-4.75rem)]' : ''
-                          }`}
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          Cover
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {isLoadingCoverPickerPhotos && coverPickerPhotos.length === 0 && (
-                <div className="flex justify-center py-10 text-sm font-medium text-muted">
-                  <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-                  Loading photos…
-                </div>
-              )}
-
-              {hasMoreCoverPickerPhotos && (
-                <div
-                  ref={coverPickerLoadMoreRef}
-                  className="mt-6 flex min-h-14 items-center justify-center text-sm font-medium text-muted"
-                  aria-live="polite"
-                >
-                  {isLoadingCoverPickerPhotos ? (
-                    <>
-                      <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-                      Loading more photos…
-                    </>
-                  ) : (
-                    <span>
-                      {coverPickerPhotos.length}/{coverPickerTotal} loaded
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </AppDialog>
-          {renderCoverPreviewLightbox(coverPreviewSlides, coverPickerTotal)}
-          {photos.length > 0 && draft.cover_photo_id === null && (
-            <p className="mt-2 text-xs text-muted">
-              Current fallback cover:{' '}
-              <span className="font-medium text-text">{photos[0]?.filename ?? '—'}</span>
-            </p>
-          )}
-        </section>
-
-        {/* ---- Focal point ---- */}
-        <section>
-          <h3 className="mb-4 text-[11px] font-black uppercase tracking-[0.18em] text-text">
-            Image center
-          </h3>
-          {effectiveCoverPayload ? (
-            <div className="space-y-3">
-              <button
-                type="button"
-                aria-label="Click to set focal point"
-                className="relative flex h-[11.25rem] w-full cursor-crosshair items-center justify-center overflow-hidden border border-border/50 bg-surface p-0 dark:border-border/30 dark:bg-surface-dark-1"
-                onClick={handleFocalClick}
-              >
-                <img
-                  ref={focalImageRef}
-                  src={effectiveCoverPayload.thumbnail_url}
-                  alt=""
-                  className="h-full w-auto object-cover"
-                  style={{
-                    objectPosition: toHeroObjectPosition(
-                      normalizePublicGalleryAppearance({
-                        cover_focal_x: draft.cover_focal_x,
-                        cover_focal_y: draft.cover_focal_y,
-                      }),
-                    ),
-                  }}
-                  draggable={false}
-                />
-                {/* Focal point marker */}
-                <div
-                  className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-accent/80 shadow-lg"
-                  style={{
-                    left: `${draft.cover_focal_x}%`,
-                    top: `${draft.cover_focal_y}%`,
-                  }}
-                />
-              </button>
-              <p className="text-xs font-medium text-muted">
-                X {draft.cover_focal_x}% · Y {draft.cover_focal_y}%
-              </p>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 border border-dashed border-border/50 bg-surface-1/20 px-4 py-6 text-sm text-muted dark:border-border/30 dark:bg-surface-dark-1/20">
-              <ImageOff className="h-5 w-5 shrink-0" />
-              <span>Add a cover photo to adjust the focal point</span>
-            </div>
-          )}
-        </section>
-
-        {/* ---- Cover display option ---- */}
-        <section>
-          <h3 className="mb-4 text-[11px] font-black uppercase tracking-[0.18em] text-text">
-            Cover variants
-          </h3>
-          <div className="grid grid-cols-3 gap-3">
-            {DISPLAY_OPTION_CONFIG.map((option) => {
-              const isSelected = draft.cover_display_option === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() =>
-                    updateDraft({
-                      cover_display_option: option.value,
-                    })
-                  }
-                  className={`flex aspect-square flex-col justify-between border p-2 text-left transition-all duration-200 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface ${
-                    isSelected
-                      ? 'border-text bg-surface ring-1 ring-text dark:border-text dark:bg-surface-dark'
-                      : 'border-border/50 bg-surface hover:border-text/50 dark:border-border/30 dark:bg-surface-dark-1'
-                  }`}
-                  aria-pressed={isSelected}
-                >
-                  <div className="h-[3.25rem] overflow-hidden border border-border/40 bg-linear-to-br from-slate-700 via-slate-600 to-slate-800 dark:border-border/30">
-                    {option.renderMock()}
-                  </div>
-                  <span
-                    className={`text-[8px] font-black uppercase tracking-[0.14em] ${
-                      isSelected ? 'text-text' : 'text-muted'
-                    }`}
-                  >
-                    {option.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* ---- Photo spacing ---- */}
-        <section>
-          <h3 className="mb-4 text-[11px] font-black uppercase tracking-[0.18em] text-text">
-            Photo spacing
-          </h3>
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              { value: 'large' as PhotoSpacing, label: 'Large', icon: Maximize2 },
-              { value: 'medium' as PhotoSpacing, label: 'Medium', icon: ImageIcon },
-              { value: 'small' as PhotoSpacing, label: 'Small', icon: Minimize2 },
-            ].map(({ value, label, icon: Icon }) => {
-              const isSelected = draft.public_photo_spacing === value;
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => updateDraft({ public_photo_spacing: value })}
-                  className={`flex aspect-square flex-col items-center justify-center gap-2 border text-[8px] font-black uppercase tracking-[0.14em] transition-all duration-200 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent ${
-                    isSelected
-                      ? 'border-text bg-surface text-text ring-1 ring-text dark:bg-surface-dark'
-                      : 'border-border/50 bg-surface text-muted hover:border-text/50 dark:border-border/30 dark:bg-surface-dark-1'
-                  }`}
-                  aria-pressed={isSelected}
-                >
-                  <Icon className="h-5 w-5" />
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* ---- Color scheme ---- */}
-        <section>
-          <h3 className="mb-4 text-[11px] font-black uppercase tracking-[0.18em] text-text">
-            Color scheme
-          </h3>
-          <div className="grid grid-cols-2 gap-4">
-            {[
-              { value: 'light' as PublicColorScheme, label: 'Light', icon: Sun },
-              { value: 'dark' as PublicColorScheme, label: 'Dark', icon: Moon },
-            ].map(({ value, label, icon: Icon }) => {
-              const isSelected = draft.public_color_scheme === value;
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => updateDraft({ public_color_scheme: value })}
-                  className={`flex h-[4.75rem] flex-col items-center justify-center gap-2 border text-[8px] font-black uppercase tracking-[0.14em] transition-all duration-200 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent ${
-                    isSelected
-                      ? 'border-text bg-surface text-text ring-1 ring-text dark:bg-surface-dark'
-                      : 'border-border/50 bg-surface text-muted hover:border-text/50 dark:border-border/30 dark:bg-surface-dark-1'
-                  }`}
-                  aria-pressed={isSelected}
-                >
-                  <Icon className="h-5 w-5" />
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      </aside>
-
-      <section className="flex min-w-0 flex-col bg-surface-1 px-3 py-6 dark:bg-surface-dark-1 sm:px-6 sm:py-10 lg:min-h-[42rem] lg:px-11 lg:py-[4.5rem]">
-        <div className="mx-auto flex w-full max-w-xl border-b border-border/50 dark:border-border/30">
-          {[
-            { key: 'cover' as const, label: 'Cover' },
-            { key: 'gallery' as const, label: 'Gallery' },
-          ].map((tab) => {
-            const isSelected = previewTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setPreviewTab(tab.key)}
-                className={`min-h-12 flex-1 border-b-2 text-sm font-medium transition-colors focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent ${
-                  isSelected
-                    ? 'border-text text-text'
-                    : 'border-transparent text-muted hover:text-text'
-                }`}
-                aria-pressed={isSelected}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex min-w-0 flex-1 items-start justify-center pt-6 lg:pt-[4.5rem]">
-          {previewTab === 'cover' ? (
-            <div className="relative w-full max-w-6xl">
-              <div className="mb-2 text-xl font-bold leading-none text-muted/50">...</div>
-              <div className="flex flex-col items-center gap-6 xl:flex-row xl:items-end xl:justify-center">
-                <div className="w-full max-w-4xl">
-                  <p className="mb-2 text-[10px] font-black uppercase tracking-[0.18em] text-muted">
-                    Desktop 16:9
-                  </p>
-                  <div
-                    className={`pg-public-page ${getPublicGalleryThemeClassName(previewAppearance)} aspect-video overflow-hidden bg-surface text-text shadow-sm [&_.pg-hero]:!h-full [&_.pg-hero]:!min-h-full`}
-                  >
-                    <PublicGalleryHero
-                      title={previewTitle}
-                      date={previewHeroDate}
-                      photographer={previewPhotographer}
-                      cover={effectiveCoverPayload}
-                      appearance={previewAppearance}
-                    />
-                  </div>
-                </div>
-
-                <div className="w-[15rem] max-w-full shrink-0">
-                  <p className="mb-2 text-[10px] font-black uppercase tracking-[0.18em] text-muted">
-                    Phone 9:16
-                  </p>
-                  <div className="rounded-[1.75rem] border-[3px] border-black bg-black p-1 shadow-2xl">
-                    <div
-                      className={`pg-public-page ${getPublicGalleryThemeClassName(previewAppearance)} aspect-[9/16] overflow-hidden rounded-[1.35rem] bg-surface text-text [&_.pg-hero]:!h-full [&_.pg-hero]:!min-h-full`}
-                    >
-                      <PublicGalleryHero
-                        title={previewTitle}
-                        date={previewHeroDate}
-                        cover={effectiveCoverPayload}
-                        photographer={previewPhotographer}
-                        appearance={previewAppearance}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div
-              className={`pg-public-page ${getPublicGalleryThemeClassName(previewAppearance)} w-full max-w-3xl overflow-hidden bg-surface text-text shadow-sm`}
-            >
-              <div className="border-b border-border/40 px-5 py-4 dark:border-border/30">
-                <p className="text-sm font-semibold text-text">{previewTitle}</p>
-                <p className="text-xs text-muted">
-                  {previewPhotos.length} of {photos.length} photos
-                </p>
-              </div>
-              <div className="p-4">
-                <PublicGalleryPhotoSection
-                  photos={previewPhotos}
-                  totalPhotos={photos.length}
-                  displayedPhotos={previewPhotos.length}
-                  gridClassNames={previewGridClassNames}
-                  gridLayout={previewGridLayout}
-                  gridDensity={previewGridDensity}
-                  gridRef={setPreviewGridRef}
-                  getAspectRatioHint={getPreviewAspectRatioHint}
-                  getItemStyle={getPreviewItemStyle}
-                  observerTargetRef={previewObserverRef}
-                  isLoadingMore={false}
-                  hasMore={false}
-                  onLayoutChange={setPreviewLayoutMode}
-                  onDensityChange={setPreviewGridMode}
-                  onOpenPhoto={() => {}}
-                  touchHandlers={previewTouchHandlers}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
+            <Icon size={18} aria-hidden="true" />
+            <span className="hidden sm:inline">{key}</span>
+          </button>
+        );
+      })}
     </div>
   );
-};
+  const { width, height } = DEVICES[device];
+  return (
+    <AppDialog
+      open
+      onClose={close}
+      canClose={!saving}
+      containerClassName="h-dvh p-0!"
+      panelProps={{ className: 'h-full max-w-none' }}
+      panelClassName="flex h-full flex-col overflow-hidden bg-surface text-text"
+    >
+      <header className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border px-3 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-6">
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            className={toggle}
+            aria-label="Close"
+            disabled={saving}
+            onClick={close}
+          >
+            <X size={20} />
+          </button>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">{scope}</p>
+            <AppDialogTitle className="truncate font-bold">{name}</AppDialogTitle>
+          </div>
+        </div>
+        {desktop && devices}
+        <div className="flex shrink-0 items-center justify-end gap-2 text-sm">
+          <span aria-live="polite" className="text-muted max-sm:sr-only">
+            {saving ? 'Saving…' : error ? 'Not saved' : dirty ? 'Unsaved changes' : 'Saved'}
+          </span>
+          <button
+            type="button"
+            disabled={saving || !dirty}
+            onClick={discard}
+            className="min-h-11 px-2 font-semibold disabled:opacity-50"
+          >
+            Discard
+          </button>
+          <button type="button" disabled={saving || !dirty} onClick={save} className={primary}>
+            {error ? 'Retry' : 'Save'}
+          </button>
+        </div>
+      </header>
+      {error && (
+        <p role="alert" className="border-b border-border px-4 py-2 text-sm text-danger">
+          {error}
+        </p>
+      )}
+      {fallback && (
+        <p role="status" className="border-b border-border px-4 py-2 text-sm">
+          The saved cover isn’t available to visitors. Showing the automatic cover instead.
+        </p>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col-reverse lg:flex-row">
+        <aside
+          inert={saving}
+          aria-label="Appearance tools"
+          className="min-h-0 shrink-0 border-t border-border lg:w-80 lg:border-r lg:border-t-0"
+        >
+          <AppearanceTools
+            {...{ id, name, galleryCount, onLoadCoverPhotos, draft, cover, dirty, desktop }}
+            onChange={change}
+            onSelect={select}
+          />
+        </aside>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-1 px-3 pb-3 lg:px-6 lg:pb-6">
+          <div className="flex min-h-14 shrink-0 items-center justify-between gap-1">
+            {!desktop && devices}
+            <span className="whitespace-nowrap text-xs tabular-nums text-muted">
+              {width} × {height}
+            </span>
+            <div role="group" aria-label="Preview scale" className="flex gap-1">
+              <button
+                type="button"
+                className={toggle}
+                aria-pressed={fit}
+                onClick={() => setFit(true)}
+              >
+                Fit
+              </button>
+              <button
+                type="button"
+                className={toggle}
+                aria-pressed={!fit}
+                onClick={() => setFit(false)}
+              >
+                100%
+              </button>
+            </div>
+          </div>
+          <AppearancePreviewFrame
+            device={device}
+            fit={fit}
+            onDocument={data.setFrame}
+            onEscape={close}
+          >
+            <PreviewPresentation scope={scope} draft={draft} cover={cover} data={data} />
+          </AppearancePreviewFrame>
+        </div>
+      </div>
+      <AppDialog
+        open={confirmClose.isOpen}
+        onClose={confirmClose.close}
+        panelClassName="rounded-2xl bg-surface p-6 text-text shadow-xl"
+      >
+        <AppDialogTitle className="text-xl font-bold">Discard changes?</AppDialogTitle>
+        <AppDialogDescription className="mt-2 text-muted">
+          Your changes haven’t been saved. Visitors still see the previous design.
+        </AppDialogDescription>
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={confirmClose.close} className="min-h-11 px-3">
+            Keep editing
+          </button>
+          <button type="button" onClick={onClose} className={primary}>
+            Discard changes
+          </button>
+        </div>
+      </AppDialog>
+    </AppDialog>
+  );
+}

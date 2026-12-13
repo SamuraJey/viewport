@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from viewport.schemas.gallery import CoverDisplayOption, PhotoSpacing, PublicColorScheme
+from viewport.schemas.gallery import CoverDisplayOption, PhotoSpacing, PublicColorScheme, TitleFont, TitlePosition
 
 
 class MediaType(StrEnum):
@@ -64,6 +64,8 @@ class PublicGalleryAppearance(BaseModel):
     cover_display_option: CoverDisplayOption = CoverDisplayOption.CENTERED_TITLE
     photo_spacing: PhotoSpacing = PhotoSpacing.MEDIUM
     color_scheme: PublicColorScheme = PublicColorScheme.LIGHT
+    title_font: TitleFont = TitleFont.PT_SANS
+    title_position: TitlePosition = TitlePosition.AUTO
 
 
 class PublicGalleryResponse(BaseModel):

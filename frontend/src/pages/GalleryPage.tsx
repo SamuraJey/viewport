@@ -28,6 +28,7 @@ import { GallerySelectionSessionsPanel } from '../components/gallery/GallerySele
 import { GalleryDropZone } from '../components/gallery/GalleryDropZone';
 import { GalleryPhotoSection } from '../components/gallery/GalleryPhotoSection';
 import { GalleryAppearanceSection } from '../components/gallery-appearance/GalleryAppearanceSection';
+import { toAppearanceDraft } from '../features/appearance/style';
 import { AppTabs } from '../components/ui/AppTabs';
 import {
   GalleryInitialLoadingState,
@@ -514,6 +515,8 @@ export const GalleryPage = () => {
     handleSavePublicSortSettings,
   ]);
 
+  const appearanceEditor = useModal<HTMLElement>();
+  const closeAppearance = appearanceEditor.close;
   const downloadModal = useModal<OwnerDownloadTarget>();
   const downloadTarget = downloadModal.data;
   const openDownloadModal = downloadModal.open;
@@ -534,6 +537,10 @@ export const GalleryPage = () => {
       if (target?.galleryId === currentGalleryId.current) openDownloadModal(target);
     },
   });
+
+  useEffect(() => {
+    closeAppearance();
+  }, [galleryId, closeAppearance]);
 
   useEffect(() => {
     pendingLightboxDownload.current = null;
@@ -587,6 +594,7 @@ export const GalleryPage = () => {
 
   // Derived state
   const isPageModalOpen =
+    appearanceEditor.isOpen ||
     lightboxOpen ||
     downloadModal.isOpen ||
     renameModal.isOpen ||
@@ -1010,6 +1018,7 @@ export const GalleryPage = () => {
   }, [areAllOnPageSelected, photoUrls, selection]);
 
   useEffect(() => {
+    if (appearanceEditor.isOpen) return;
     const handler = (event: KeyboardEvent) => {
       if (event.defaultPrevented) {
         return;
@@ -1069,10 +1078,10 @@ export const GalleryPage = () => {
     return () => {
       window.removeEventListener('keydown', handler);
     };
-  }, [isSelectionMode, searchInput, updateFilterQueryParams]);
+  }, [appearanceEditor.isOpen, isSelectionMode, searchInput, updateFilterQueryParams]);
 
   useEffect(() => {
-    if (!isSelectionMode) {
+    if (appearanceEditor.isOpen || !isSelectionMode) {
       return;
     }
 
@@ -1116,7 +1125,7 @@ export const GalleryPage = () => {
     return () => {
       window.removeEventListener('keydown', handler);
     };
-  }, [isSelectionMode, handleSelectAllPhotos, selection]);
+  }, [appearanceEditor.isOpen, isSelectionMode, handleSelectAllPhotos, selection]);
 
   // Handler for deleting multiple photos
   const handleDeleteMultiplePhotosWrapper = () => {
@@ -1262,13 +1271,12 @@ export const GalleryPage = () => {
       key: 'appearance' as const,
       tabClassName: contentTabClassName,
       tab: 'Appearance',
-      panel: (
+      panel: gallery.id === galleryId && (
         <GalleryAppearanceSection
           gallery={gallery}
-          photos={photoUrls}
-          isLoadingPhotos={isLoadingPhotos}
+          editor={appearanceEditor}
           onLoadCoverPhotos={loadCoverPickerPhotos}
-          onSaveAppearance={handleSaveAppearanceSettings}
+          onSaveAppearance={async patch => toAppearanceDraft(await handleSaveAppearanceSettings(patch))}
         />
       ),
     },

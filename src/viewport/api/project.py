@@ -16,6 +16,7 @@ from viewport.publication_tasks import PROJECT_PUBLICATION_MAX_PHOTOS, request_g
 from viewport.repositories.gallery_repository import GalleryRepository
 from viewport.repositories.project_repository import _UNSET, ProjectRepository
 from viewport.s3_service import AsyncS3Client
+from viewport.schemas.appearance import AppearanceApplyResponse
 from viewport.schemas.download import PublicationRequestResponse
 from viewport.schemas.gallery import GalleryCreateRequest, GalleryPhotoResponse
 from viewport.schemas.project import (
@@ -34,6 +35,18 @@ from viewport.services.project_presence import get_active_viewer_counts
 from viewport.services.redis_service import RedisService
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+
+
+@router.post("/{project_id}/appearance/apply")
+async def apply_project_appearance(
+    project_id: uuid.UUID,
+    repo: ProjectRepository = Depends(get_project_repository),
+    current_user: User = Depends(get_current_user),
+) -> AppearanceApplyResponse:
+    count = await repo.apply_appearance_to_galleries(project_id, current_user.id)
+    if count is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return AppearanceApplyResponse(applied_count=count)
 
 
 def _serialize_project_response(
@@ -80,6 +93,8 @@ def _serialize_project_response(
         cover_display_option=project.cover_display_option,
         public_photo_spacing=project.public_photo_spacing,
         public_color_scheme=project.public_color_scheme,
+        title_font=project.title_font,
+        title_position=project.title_position,
     )
 
 
@@ -478,6 +493,8 @@ async def update_project(
         cover_display_option=request.cover_display_option,
         public_photo_spacing=request.public_photo_spacing,
         public_color_scheme=request.public_color_scheme,
+        title_font=request.title_font,
+        title_position=request.title_position,
     )
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -492,12 +509,13 @@ async def get_project_photos(
     s3_client: AsyncS3Client = Depends(get_async_s3_client),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    listed_only: bool = False,
 ) -> ProjectPhotosResponse:
     project = await repo.get_project_by_id_and_owner(project_id, current_user.id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    photos, total = await repo.get_project_photos(project_id, current_user.id, limit=limit, offset=offset)
+    photos, total = await repo.get_project_photos(project_id, current_user.id, limit=limit, offset=offset, listed_only=listed_only)
 
     items = await GalleryPhotoResponse.from_db_photos_batch(photos, s3_client)
     return ProjectPhotosResponse(photos=items, total=total)

@@ -17,10 +17,8 @@ from viewport.api.public import (
     PROJECT_VIEW_PENDING_PREFIX,
     PROJECT_VIEW_PENDING_SECONDS,
     PROJECT_VIEW_WINDOW_SECONDS,
-    _build_project_cover,
     _build_public_gallery_response,
     _build_public_project_response,
-    _date_str,
     _ensure_gallery_share_scope,
     _get_downloadable_public_photo,
     _load_project_zip_entries,
@@ -34,6 +32,7 @@ from viewport.api.public import (
 from viewport.models.gallery import MediaType, PhotoUploadStatus
 from viewport.models.sharelink import ShareScopeType
 from viewport.repositories.gallery_stats import GalleryPhotoStats
+from viewport.services.appearance_preview import _build_project_cover, _date_str
 from viewport.services.redis_service import RedisService
 from viewport.zip_utils import build_zip_fallback_name, make_unique_zip_entry_name, sanitize_zip_entry_name
 

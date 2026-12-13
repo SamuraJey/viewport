@@ -38,6 +38,25 @@ class CoverDisplayOption(StrEnum):
     MINIMALIST = "minimalist"
 
 
+class TitleFont(StrEnum):
+    PT_SANS = "pt_sans"
+    PT_SERIF = "pt_serif"
+    OSWALD = "oswald"
+
+
+class TitlePosition(StrEnum):
+    AUTO = "auto"
+    TOP_LEFT = "top_left"
+    TOP_CENTER = "top_center"
+    TOP_RIGHT = "top_right"
+    MIDDLE_LEFT = "middle_left"
+    MIDDLE_CENTER = "middle_center"
+    MIDDLE_RIGHT = "middle_right"
+    BOTTOM_LEFT = "bottom_left"
+    BOTTOM_CENTER = "bottom_center"
+    BOTTOM_RIGHT = "bottom_right"
+
+
 class PhotoSpacing(StrEnum):
     SMALL = "small"
     MEDIUM = "medium"
@@ -109,6 +128,8 @@ class GalleryUpdateRequest(BaseModel):
     cover_display_option: CoverDisplayOption | None = Field(None, description="Public cover composition")
     public_photo_spacing: PhotoSpacing | None = Field(None, description="Spacing between public gallery photos")
     public_color_scheme: PublicColorScheme | None = Field(None, description="Public gallery color scheme")
+    title_font: TitleFont | None = Field(None, description="Public cover title font")
+    title_position: TitlePosition | None = Field(None, description="Public cover title position")
 
     @model_validator(mode="after")
     def validate_payload(self) -> Self:
@@ -139,6 +160,8 @@ class GalleryResponse(BaseModel):
     cover_display_option: CoverDisplayOption = Field(CoverDisplayOption.CENTERED_TITLE, description="Public cover composition")
     public_photo_spacing: PhotoSpacing = Field(PhotoSpacing.MEDIUM, description="Spacing between public gallery photos")
     public_color_scheme: PublicColorScheme = Field(PublicColorScheme.LIGHT, description="Public gallery color scheme")
+    title_font: TitleFont = Field(TitleFont.PT_SANS, description="Public cover title font")
+    title_position: TitlePosition = Field(TitlePosition.AUTO, description="Public cover title position")
 
 
 class GalleryDetailResponse(BaseModel):
@@ -163,6 +186,8 @@ class GalleryDetailResponse(BaseModel):
     cover_display_option: CoverDisplayOption = Field(CoverDisplayOption.CENTERED_TITLE, description="Public cover composition")
     public_photo_spacing: PhotoSpacing = Field(PhotoSpacing.MEDIUM, description="Spacing between public gallery photos")
     public_color_scheme: PublicColorScheme = Field(PublicColorScheme.LIGHT, description="Public gallery color scheme")
+    title_font: TitleFont = Field(TitleFont.PT_SANS, description="Public cover title font")
+    title_position: TitlePosition = Field(TitlePosition.AUTO, description="Public cover title position")
     photos: list[GalleryPhotoResponse]
     total_photos: int = Field(..., description="Total number of photos in the gallery")
     total_size_bytes: int = Field(..., description="Total size of photos in bytes")

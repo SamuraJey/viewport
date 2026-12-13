@@ -11,7 +11,7 @@ type BadgeVariant = 'filled' | 'subtle';
  * `variant` prop (one extra key, orthogonal to `tone`) so that a single
  * component covers both the filled badges used in PhotoCard
  * ({@code bg-{tone}/90 text-white backdrop-blur-md}) and the subtle badges
- * used in ShareLinkStatusBadge / CollectionShareBadge / AppearanceEditor
+ * used in ShareLinkStatusBadge / CollectionShareBadge
  * ({@code border bg-{tone}/10 text-{tone}-dark}).  The single-prop
  * extension keeps the migration surface small while serving every current
  * badge pattern in the codebase.

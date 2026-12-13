@@ -12,14 +12,31 @@ interface PublicGalleryHeroProps {
   appearance: PublicGalleryAppearance;
 }
 
-const getTitleSizeClass = (
-  titleLength: number,
-  classPrefix: string,
-  thresholds: { medium: number; long: number },
-): string => {
-  const size =
-    titleLength > thresholds.long ? 'long' : titleLength > thresholds.medium ? 'medium' : 'short';
-  return `${classPrefix}--${size}`;
+const titleStyles = {
+  empty: {
+    base: 'pg-hero__empty-title',
+    classes: 'mb-4 text-text',
+    medium: 46,
+    long: 80,
+  },
+  centered_title: {
+    base: 'pg-hero__centered-title',
+    classes: 'text-white drop-shadow-xl',
+    medium: 60,
+    long: 90,
+  },
+  text_block: {
+    base: 'pg-hero__text-block-title',
+    classes: 'text-white drop-shadow-lg',
+    medium: 40,
+    long: 60,
+  },
+  minimalist: {
+    base: 'pg-hero__minimalist-title',
+    classes: 'max-w-2xl text-white drop-shadow-xl',
+    medium: 40,
+    long: 60,
+  },
 };
 
 /**
@@ -92,8 +109,6 @@ export const PublicGalleryHero = ({
   const heroContainerRef = useRef<HTMLDivElement>(null);
   const heroUrl = cover?.full_url;
   const galleryTitle = title || 'Shared Gallery';
-  const titleLength = galleryTitle.length;
-  const objectPosition = toHeroObjectPosition(appearance);
   const displayOption = appearance.cover_display_option ?? 'centered_title';
   const prefersReducedMotion = usePrefersReducedMotion();
   const saveData = useSaveData();
@@ -110,25 +125,6 @@ export const PublicGalleryHero = ({
     setVideoAutoplayFailed(false);
     setIsHeroFullLoaded(false);
   }
-
-  const emptyTitleSizeClass = getTitleSizeClass(titleLength, 'pg-hero__empty-title', {
-    medium: 46,
-    long: 80,
-  });
-  const heroTitleSizeClass = getTitleSizeClass(titleLength, 'pg-hero__centered-title', {
-    medium: 60,
-    long: 90,
-  });
-
-  const textBlockTitleSizeClass = getTitleSizeClass(titleLength, 'pg-hero__text-block-title', {
-    medium: 40,
-    long: 60,
-  });
-
-  const minimalistTitleSizeClass = getTitleSizeClass(titleLength, 'pg-hero__minimalist-title', {
-    medium: 40,
-    long: 60,
-  });
 
   // For image covers: preload and track load state. Cached images resolve in
   // a microtask; freshly loaded ones via the load event.
@@ -190,14 +186,18 @@ export const PublicGalleryHero = ({
     setIsHeroFullLoaded(true);
   }, []);
 
+  const { base, classes, medium, long } = titleStyles[cover ? displayOption : 'empty'];
+  const size = galleryTitle.length > long ? 'long' : galleryTitle.length > medium ? 'medium' : 'short';
+  const heading = (
+    <h1 data-title-font={appearance.title_font} className={`${base} ${base}--${size} ${classes}`}>
+      {galleryTitle}
+    </h1>
+  );
+
   if (!cover) {
     return (
-      <div className="mb-8 rounded-3xl border border-border/50 bg-surface-1/70 px-6 py-24 text-center shadow-xs">
-        <h1
-          className={`pg-hero__empty-title ${emptyTitleSizeClass} mb-4 font-bold text-text wrap-break-word`}
-        >
-          {galleryTitle}
-        </h1>
+      <div className="pg-hero__empty mb-8 px-6 py-24 text-center">
+        {heading}
         {photographer && (
           <p className="text-lg font-medium text-muted sm:text-xl">By {photographer}</p>
         )}
@@ -205,75 +205,7 @@ export const PublicGalleryHero = ({
     );
   }
 
-  const renderHeroContent = () => {
-    switch (displayOption) {
-      case 'text_block':
-        return (
-          <div className="pg-hero__content pg-hero__content--text-block relative z-10 mx-auto flex h-full w-full max-w-5xl flex-col justify-end">
-            <div className="flex flex-col justify-start">
-              <div className="pg-hero__text-block max-w-md rounded-2xl bg-black/60 backdrop-blur-md">
-                {date && (
-                  <p className="pg-hero__date mb-2 font-medium uppercase tracking-wider text-white/70">
-                    {date}
-                  </p>
-                )}
-                <h1
-                  className={`pg-hero__text-block-title ${textBlockTitleSizeClass} font-bold text-white drop-shadow-lg wrap-break-word`}
-                >
-                  {galleryTitle}
-                </h1>
-                {photographer && (
-                  <p className="pg-hero__photographer mt-3 font-medium text-white/80 drop-shadow-md">
-                    By {photographer}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-
-      case 'minimalist':
-        return (
-          <div className="pg-hero__content pg-hero__content--minimalist relative z-10 mx-auto flex h-full w-full max-w-5xl flex-col justify-end">
-            <h1
-              className={`pg-hero__minimalist-title ${minimalistTitleSizeClass} max-w-2xl font-bold text-white drop-shadow-xl wrap-break-word`}
-            >
-              {galleryTitle}
-            </h1>
-            <div className="pg-hero__meta-row mt-2 flex items-center gap-3 font-medium text-white/70 drop-shadow-md">
-              {date && <span className="uppercase tracking-wider">{date}</span>}
-              {photographer && (
-                <>
-                  {date && <span aria-hidden="true">·</span>}
-                  <span>{photographer}</span>
-                </>
-              )}
-            </div>
-          </div>
-        );
-
-      default: // centered_title
-        return (
-          <div className="pg-hero__content pg-hero__content--centered relative z-10 mx-auto flex h-full w-full max-w-5xl flex-col justify-end">
-            <div className="flex flex-col items-center text-center">
-              {date && (
-                <p className="pg-hero__date mb-3 font-medium uppercase tracking-wider text-white/80">
-                  {date}
-                </p>
-              )}
-              <h1
-                className={`pg-hero__centered-title ${heroTitleSizeClass} max-w-full font-bold text-white drop-shadow-xl wrap-break-word`}
-              >
-                {galleryTitle}
-              </h1>
-              <div className="pg-hero__byline mt-4 font-medium text-white/90 drop-shadow-md">
-                {photographer && <span>By {photographer}</span>}
-              </div>
-            </div>
-          </div>
-        );
-    }
-  };
+  const objectPosition = toHeroObjectPosition(appearance);
 
   return (
     <div
@@ -307,7 +239,7 @@ export const PublicGalleryHero = ({
               aria-hidden="true"
               onCanPlay={handleVideoLoaded}
               onError={handleVideoError}
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isHeroFullLoaded && !videoAutoplayFailed ? 'opacity-100' : 'opacity-0'}`}
+              className={`absolute inset-0 w-full h-full object-cover motion-safe:transition-opacity motion-safe:duration-700 ${isHeroFullLoaded ? 'opacity-100' : 'opacity-0'}`}
               style={{ objectPosition }}
             />
           )}
@@ -323,31 +255,77 @@ export const PublicGalleryHero = ({
           fetchPriority="high"
           decoding="async"
           onLoad={() => setIsHeroFullLoaded(true)}
-          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isHeroFullLoaded ? 'opacity-100' : 'opacity-0'}`}
+          className={`absolute inset-0 w-full h-full object-cover motion-safe:transition-opacity motion-safe:duration-700 ${isHeroFullLoaded ? 'opacity-100' : 'opacity-0'}`}
           style={{ objectPosition }}
         />
       )}
 
       <div className="pg-hero__overlay bg-linear-to-t from-black/80 via-black/40 to-black/10" />
-      {renderHeroContent()}
+      <div
+        className="pg-hero__content relative z-10 mx-auto flex w-full max-w-5xl flex-col"
+        data-title-position={appearance.title_position}
+      >
+        {displayOption === 'minimalist' ? (
+          <>
+            {heading}
+            <div className="pg-hero__meta-row mt-2 flex max-w-2xl items-center gap-3 font-medium text-white/70 drop-shadow-md">
+              {date && <span className="uppercase tracking-wider">{date}</span>}
+              {date && photographer && <span aria-hidden="true">·</span>}
+              {photographer && <span>{photographer}</span>}
+            </div>
+          </>
+        ) : displayOption === 'text_block' ? (
+          <div className="pg-hero__text-block w-full max-w-md rounded-2xl bg-black/60 backdrop-blur-md">
+            {date && (
+              <p className="pg-hero__date mb-2 font-medium uppercase tracking-wider text-white/70">
+                {date}
+              </p>
+            )}
+            {heading}
+            {photographer && (
+              <p className="pg-hero__photographer mt-3 font-medium text-white/80 drop-shadow-md">
+                By {photographer}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="w-full">
+            {date && (
+              <p className="pg-hero__date mb-3 font-medium uppercase tracking-wider text-white/80">
+                {date}
+              </p>
+            )}
+            {heading}
+            <div className="pg-hero__byline mt-4 font-medium text-white/90 drop-shadow-md">
+              {photographer && <span>By {photographer}</span>}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Animated scroll button */}
       <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-10">
         <div
-          className="opacity-0 animate-fade-in"
+          className="motion-safe:opacity-0 motion-safe:animate-fade-in"
           style={{ animationDelay: '0.8s', animationFillMode: 'forwards' }}
         >
           <a
             href="#gallery-content"
             aria-label="Scroll to photos"
-            className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-white/50 backdrop-blur-xs transition-all duration-300 hover:scale-110 hover:border-white hover:bg-white/20 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-white"
+            className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-white/50 backdrop-blur-xs motion-safe:transition-all motion-safe:duration-300 motion-safe:hover:scale-110 hover:border-white hover:bg-white/20 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-white"
             onClick={(event) => {
               event.preventDefault();
-              const target = document.getElementById('gallery-content');
-              if (target && typeof target.scrollIntoView === 'function') {
-                target.scrollIntoView({ behavior: 'smooth' });
-              }
-              target?.focus();
+              const doc = event.currentTarget.ownerDocument;
+              const target = doc.getElementById('gallery-content');
+              const view = doc.defaultView;
+              if (!target || !view) return;
+
+              // scrollIntoView would also scroll the studio around the preview frame.
+              target.focus({ preventScroll: true });
+              view.scrollTo({
+                top: view.scrollY + target.getBoundingClientRect().top,
+                behavior: prefersReducedMotion ? 'instant' : 'smooth',
+              });
             }}
           >
             <ChevronDown className="h-6 w-6 text-white" />

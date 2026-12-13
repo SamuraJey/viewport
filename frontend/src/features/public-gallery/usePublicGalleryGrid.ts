@@ -7,6 +7,7 @@ import {
   useState,
   type CSSProperties,
   type RefCallback,
+  type RefObject,
   type TouchEvent as ReactTouchEvent,
   type TouchList as ReactTouchList,
 } from 'react';
@@ -32,6 +33,24 @@ interface UsePublicGalleryGridProps {
   spacing?: PhotoSpacing;
   initialLayout?: PublicGridLayout;
   initialDensity?: PublicGridDensity;
+}
+
+export interface PublicGalleryGrid {
+  gridDensity: PublicGridDensity;
+  gridLayout: PublicGridLayout;
+  gridRef: RefObject<HTMLDivElement | null>;
+  setGridRef: RefCallback<HTMLDivElement>;
+  gridClassNames: string;
+  getAspectRatioHint: (photo: PublicPhoto) => number;
+  getItemStyle: (photo: PublicPhoto) => CSSProperties;
+  setGridMode: (mode: PublicGridDensity) => void;
+  setLayoutMode: (mode: PublicGridLayout) => void;
+  touchHandlers: {
+    onTouchStart: (event: ReactTouchEvent) => void;
+    onTouchMove: (event: ReactTouchEvent) => void;
+    onTouchEnd: () => void;
+    onTouchCancel: () => void;
+  };
 }
 
 interface GridMetrics {
@@ -85,7 +104,7 @@ export const usePublicGalleryGrid = ({
   spacing = 'medium',
   initialLayout = 'masonry',
   initialDensity = 'large',
-}: UsePublicGalleryGridProps) => {
+}: UsePublicGalleryGridProps): PublicGalleryGrid => {
   const gridRef = useRef<HTMLDivElement | null>(null);
   const [gridNode, setGridNode] = useState<HTMLDivElement | null>(null);
   const [gridLayout, setGridLayout] = useState<PublicGridLayout>(initialLayout);
@@ -119,9 +138,10 @@ export const usePublicGalleryGrid = ({
 
   const measureGrid = useCallback(() => {
     const grid = gridRef.current;
-    if (!grid) return;
+    const view = grid?.ownerDocument.defaultView;
+    if (!grid || !view) return;
 
-    const computedStyle = getComputedStyle(grid);
+    const computedStyle = view.getComputedStyle(grid);
     const containerWidth = grid.clientWidth || grid.getBoundingClientRect().width || 0;
     const gap =
       toPositiveNumber(computedStyle.getPropertyValue('column-gap'), 0) ||
@@ -163,11 +183,12 @@ export const usePublicGalleryGrid = ({
   }, []);
 
   useEffect(() => {
-    if (!gridNode) return undefined;
+    const view = gridNode?.ownerDocument.defaultView;
+    if (!gridNode || !view) return;
 
     const handleImageLoad = (event: Event) => {
       const target = event.target;
-      if (!(target instanceof HTMLImageElement)) return;
+      if (!(target instanceof view.HTMLImageElement)) return;
 
       const photoId = target.closest<HTMLElement>('[data-photo-id]')?.dataset.photoId;
       const naturalRatio =
@@ -199,7 +220,7 @@ export const usePublicGalleryGrid = ({
   }, [cancelScheduledWork, gridNode, photosUsingRatioCache, scheduleMeasure, scheduleRatioRefresh]);
 
   useEffect(() => {
-    scheduleMeasure();
+    if (gridNode) scheduleMeasure();
   }, [gridDensity, gridLayout, gridNode, photos.length, scheduleMeasure, spacing]);
 
   const setGridMode = useCallback((mode: PublicGridDensity) => {
@@ -215,7 +236,8 @@ export const usePublicGalleryGrid = ({
   }, []);
 
   const handleTouchStart = useCallback((event: ReactTouchEvent) => {
-    if (window.innerWidth > 900 || event.touches.length !== 2) return;
+    const view = event.currentTarget.ownerDocument.defaultView;
+    if (!view || view.innerWidth > 900 || event.touches.length !== 2) return;
     event.preventDefault();
     pinchStartDistanceRef.current = calculateTouchDistance(event.touches);
     pinchHandledRef.current = false;
@@ -223,8 +245,9 @@ export const usePublicGalleryGrid = ({
 
   const handleTouchMove = useCallback(
     (event: ReactTouchEvent) => {
+      const view = event.currentTarget.ownerDocument.defaultView;
       if (
-        window.innerWidth > 900 ||
+        !view || view.innerWidth > 900 ||
         event.touches.length < 2 ||
         pinchStartDistanceRef.current === null
       ) {

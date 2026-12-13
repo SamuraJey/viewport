@@ -126,7 +126,7 @@ const reorderProjectGalleries = async (projectId: string, galleryIds: string[]):
 
 const getProjectPhotos = async (
   projectId: string,
-  opts: { limit?: number; offset?: number } = {},
+  opts: { limit?: number; offset?: number; listed_only?: boolean } = {},
 ): Promise<{ photos: GalleryPhoto[]; total: number }> => {
   if (isDemoModeEnabled()) {
     return getDemoService().getProjectPhotos(projectId, opts);
@@ -134,6 +134,7 @@ const getProjectPhotos = async (
   const params = new URLSearchParams();
   if (opts.limit !== undefined) params.set('limit', opts.limit.toString());
   if (opts.offset !== undefined) params.set('offset', opts.offset.toString());
+  if (opts.listed_only) params.set('listed_only', 'true');
   const response = await api.get<{ photos: GalleryPhoto[]; total: number }>(
     `/projects/${projectId}/photos?${params.toString()}`,
   );

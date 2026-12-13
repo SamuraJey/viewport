@@ -23,10 +23,6 @@ export class DemoAccount {
     return { ...this.user };
   }
 
-  getPhotographerName(): string {
-    return this.user.display_name || this.user.email;
-  }
-
   getTokens(): AuthTokens {
     return {
       access_token: `demo-access-${makeDemoId()}`,

@@ -1,5 +1,5 @@
 /* Import Google Fonts */
-@import 'https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;700&family=Cuprum:wght@400;500;700&family=PT+Sans:wght@400;700&display=swap';
+@import 'https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;700&family=Cuprum:wght@400;500;700&family=PT+Sans:wght@400;700&family=PT+Serif:wght@700&display=swap';
 @import 'tailwindcss';
 @config '../tailwind.config.js';
 
@@ -1024,37 +1024,62 @@ body.dark .gallery-create__btn,
 }
 
 /* Gallery-specific helpers */
-.pg-hero {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
+[data-title-font] {
+  font-family: 'PT Sans', system-ui, sans-serif;
+  font-weight: 700;
+}
+
+[data-title-font='pt_serif'] {
+  font-family: 'PT Serif', Georgia, serif;
+}
+
+[data-title-font='oswald'] {
+  font-family: Oswald, sans-serif;
+}
+
+.pg-hero,
+.pg-hero__empty {
   container-type: inline-size;
-  /* Prefer dynamic viewport units to avoid mobile browser chrome resize jank. */
+  overflow-wrap: anywhere;
+}
+
+.pg-hero {
+  display: flex;
   /* stylelint-disable declaration-block-no-duplicate-properties -- 100vh fallback before 100dvh is intentional. */
-  height: 100vh;
   min-height: 100vh;
-  height: 100dvh;
   min-height: 100dvh;
   /* stylelint-enable declaration-block-no-duplicate-properties */
 }
 
 .pg-hero__content {
+  /* Auto keeps the legacy bottom placement and each composition's natural width. */
+  justify-content: flex-end;
+  text-align: center;
   padding-inline: clamp(1rem, 3cqw, 2rem);
   padding-top: clamp(1rem, 3cqw, 2rem);
+  padding-bottom: max(96px, 6rem);
 }
 
-.pg-hero__content--centered {
-  padding-bottom: clamp(3rem, 8cqw, 6rem);
+.pg-hero__content[data-title-position^='top_'] {
+  justify-content: flex-start;
 }
 
-.pg-hero__content--text-block {
-  padding-bottom: clamp(3rem, 8cqw, 6rem);
+.pg-hero__content[data-title-position^='middle_'] {
+  justify-content: center;
 }
 
-.pg-hero__content--minimalist {
-  padding-bottom: clamp(2.5rem, 6cqw, 4rem);
+.pg-hero__content[data-title-position$='_left'] {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.pg-hero__content[data-title-position$='_center'] {
+  align-items: center;
+}
+
+.pg-hero__content[data-title-position$='_right'] {
+  align-items: flex-end;
+  text-align: right;
 }
 
 .pg-hero__text-block {

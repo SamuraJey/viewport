@@ -17,6 +17,7 @@ describe('ProjectList', () => {
       cover_photo_thumbnail_url: '/failed-cover.jpg', preview_thumbnail_urls: [],
       cover_photo_id: 'cover-photo', cover_focal_x: 50, cover_focal_y: 50,
       cover_display_option: 'centered_title', public_photo_spacing: 'medium',
+      title_font: 'pt_sans', title_position: 'auto',
       public_color_scheme: 'light',
     };
     const actions = {

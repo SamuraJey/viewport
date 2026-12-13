@@ -4,7 +4,7 @@ export const SHARED = Symbol('shared');
 // Legacy UI directories retain their capability until a reason to move them arises.
 const componentOwners = {
   ui: SHARED, dialog: SHARED, a11y: SHARED, dashboard: 'project-dashboard',
-  gallery: 'gallery-management', 'gallery-appearance': 'gallery-management',
+  gallery: 'gallery-management', 'gallery-appearance': 'appearance',
   'project-page': 'project-management', 'upload-confirm': 'upload-ui', upload: 'upload-ui',
   command: 'commands', 'share-link-detail': 'sharing', 'share-links': 'sharing',
   'share-links-dashboard': 'sharing',
@@ -30,6 +30,7 @@ export function owner(file) {
 // grant another feature access to its implementation.
 export const publicLeaves = new Set([
   'features/upload/intake.ts', 'features/commands/command.ts',
+  'components/public-gallery/PublicGalleryPresentation.tsx',
   'features/public-gallery/usePublicGalleryGrid.ts', 'features/public-gallery/galleryAppearance.ts',
   'features/public-gallery/publicPhotoGridLayout.ts', 'features/gallery-management/GalleryNameEditor.tsx',
   'features/confirmation/useConfirmation.tsx', 'features/lightbox/usePhotoLightbox.tsx',

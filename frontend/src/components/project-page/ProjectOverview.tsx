@@ -29,7 +29,7 @@ interface ProjectOverviewProps {
   isUploadingFolder: boolean;
   onPreparePublication: () => void;
   isPreparingPublication: boolean;
-  onEditAppearance: () => void;
+  onEditAppearance: (trigger: HTMLButtonElement) => void;
 }
 
 export const ProjectOverview = ({
@@ -181,7 +181,7 @@ export const ProjectOverview = ({
           </div>
           <button
             type="button"
-            onClick={onEditAppearance}
+            onClick={(event) => onEditAppearance(event.currentTarget)}
             className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-xs font-semibold backdrop-blur-md focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent ${hasCover ? 'border-white/25 bg-black/15 text-white hover:bg-black/30' : 'border-border/50 bg-surface/70 text-text dark:bg-surface-dark/70'}`}
           >
             Edit presentation

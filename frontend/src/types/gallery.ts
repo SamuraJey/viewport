@@ -3,6 +3,7 @@
  */
 
 import type { GalleryPhoto } from './photo';
+import type { AppearanceStyle } from './appearance';
 
 export type GalleryPhotoSortBy = 'uploaded_at' | 'original_filename' | 'file_size';
 export type SortOrder = 'asc' | 'desc';
@@ -14,12 +15,9 @@ export type CoverDisplayOption = 'centered_title' | 'text_block' | 'minimalist';
 export type PhotoSpacing = 'small' | 'medium' | 'large';
 export type PublicColorScheme = 'light' | 'dark';
 
-export interface GalleryAppearanceFields {
+export interface GalleryAppearanceFields extends AppearanceStyle {
   cover_focal_x: number;
   cover_focal_y: number;
-  cover_display_option: CoverDisplayOption;
-  public_photo_spacing: PhotoSpacing;
-  public_color_scheme: PublicColorScheme;
 }
 
 export interface GalleryPhotoQueryOptions {

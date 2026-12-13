@@ -17,12 +17,13 @@ import { projectService } from '../services/projectService';
 import { shareLinkService } from '../services/shareLinkService';
 import type {
   Gallery,
-  GalleryPhoto,
   ProjectDetail,
   ProjectGallerySummary,
   ShareLink,
 } from '../types';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useModal } from '../hooks/useModal';
+import { toAppearanceDraft } from '../features/appearance/style';
 import { usePendingAction } from '../features/commands/usePendingAction';
 import { enqueuePendingFiles } from '../features/upload/pendingFilesQueue';
 import { toast } from 'sonner';
@@ -59,7 +60,7 @@ export const ProjectPage = () => {
   const [isRenamingProject, setIsRenamingProject] = useState(false);
   const [renameGalleryId, setRenameGalleryId] = useState<string | null>(null);
   const [isRenamingGallery, setIsRenamingGallery] = useState(false);
-  const projectContentRef = useRef<HTMLElement>(null);
+  const appearanceEditor = useModal<HTMLElement>();
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const [folderPickerSupported] = useState(() => {
@@ -70,10 +71,7 @@ export const ProjectPage = () => {
   const [isUploadingFolder, setUploadingFolder] = useState(false);
   const [isPreparingPublication, setIsPreparingPublication] = useState(false);
   const projectNameInputRef = useRef<HTMLInputElement | null>(null);
-  const [projectPhotos, setProjectPhotos] = useState<GalleryPhoto[]>([]);
-  const [isLoadingProjectPhotos, setIsLoadingProjectPhotos] = useState(false);
   const activeProjectIdRef = useRef(projectId);
-  const projectPhotosRequestIdRef = useRef(0);
   const projectLoadRequestIdRef = useRef(0);
   const galleryReorderRequestIdRef = useRef(0);
   const activeGalleryOrderRef = useRef<string[] | null>(null);
@@ -90,48 +88,16 @@ export const ProjectPage = () => {
     setWarningShareLinks([]);
     setError('');
     setIsLoading(true);
-    setProjectPhotos([]);
-    setIsLoadingProjectPhotos(false);
+    appearanceEditor.close();
+    setActiveTab('galleries');
     setIsReorderingGallery(null);
   }
 
   useEffect(() => {
     activeProjectIdRef.current = projectId;
-    projectPhotosRequestIdRef.current += 1;
     projectLoadRequestIdRef.current += 1;
     galleryReorderRequestIdRef.current += 1;
     activeGalleryOrderRef.current = null;
-  }, [projectId]);
-
-  const loadProjectPhotos = useCallback(async () => {
-    if (!projectId) return;
-
-    const requestedProjectId = projectId;
-    if (activeProjectIdRef.current !== requestedProjectId) return;
-
-    const requestId = ++projectPhotosRequestIdRef.current;
-    setIsLoadingProjectPhotos(true);
-    try {
-      const result = await projectService.getProjectPhotos(requestedProjectId, {
-        limit: 100,
-        offset: 0,
-      });
-      if (
-        activeProjectIdRef.current === requestedProjectId &&
-        projectPhotosRequestIdRef.current === requestId
-      ) {
-        setProjectPhotos(result.photos);
-      }
-    } catch {
-      // Photos are non-critical; keep what we have
-    } finally {
-      if (
-        activeProjectIdRef.current === requestedProjectId &&
-        projectPhotosRequestIdRef.current === requestId
-      ) {
-        setIsLoadingProjectPhotos(false);
-      }
-    }
   }, [projectId]);
 
   const loadProject = useCallback(async () => {
@@ -155,7 +121,6 @@ export const ProjectPage = () => {
       );
       setShareLinks(links);
       setWarningShareLinks(warningLinks);
-      void loadProjectPhotos();
     } catch (err) {
       if (requestId === projectLoadRequestIdRef.current) {
         setError(handleApiError(err).message || 'Failed to load project');
@@ -165,7 +130,7 @@ export const ProjectPage = () => {
         setIsLoading(false);
       }
     }
-  }, [loadProjectPhotos, projectId]);
+  }, [projectId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -327,7 +292,7 @@ export const ProjectPage = () => {
             toast.success(
               `Preparing ${result.requested_count} photo${result.requested_count === 1 ? '' : 's'} for publishing; ${result.skipped_count} already prepared`,
             );
-            await Promise.all([loadProject(), loadProjectPhotos()]);
+            await loadProject();
           } else if (result.skipped_count > 0) {
             toast.info('All photos are already prepared for publishing');
           } else {
@@ -345,7 +310,7 @@ export const ProjectPage = () => {
         }
       },
     });
-  }, [openConfirm, project, projectId, loadProject, loadProjectPhotos]);
+  }, [openConfirm, project, projectId, loadProject]);
 
   const openGalleryDialog = () => {
     setGalleryDraft(buildGalleryDraft(project));
@@ -364,11 +329,16 @@ export const ProjectPage = () => {
     setIsProjectRenameDialogOpen(true);
   };
 
+  const openAppearance = (trigger?: HTMLElement) => {
+    setActiveTab('appearance');
+    appearanceEditor.open(trigger);
+  };
+
   usePendingAction((action) => {
     if (action === 'create-gallery') {
       openGalleryDialog();
     } else if (action === 'project-settings') {
-      setActiveTab('appearance');
+      openAppearance();
     }
   });
 
@@ -758,15 +728,19 @@ export const ProjectPage = () => {
   const appearancePanel = (
     <ProjectAppearanceSection
       project={project}
-      photos={projectPhotos}
-      isLoadingPhotos={isLoadingProjectPhotos}
+      editor={appearanceEditor}
       onLoadCoverPhotos={({ limit, offset }) =>
-        projectService.getProjectPhotos(projectId, { limit, offset })
+        projectService.getProjectPhotos(projectId, { limit, offset, listed_only: true })
       }
       onSaveAppearance={async (payload) => {
         const updated = await projectService.updateProject(projectId, payload);
-        setProject((prev) => (prev ? { ...prev, ...updated } : prev));
-        return updated as ProjectDetail;
+        const saved = toAppearanceDraft(updated);
+        setProject((prev) =>
+          prev?.id === projectId
+            ? { ...prev, ...saved, cover_photo_thumbnail_url: updated.cover_photo_thumbnail_url }
+            : prev,
+        );
+        return saved;
       }}
     />
   );
@@ -827,20 +801,7 @@ export const ProjectPage = () => {
         isUploadingFolder={isUploadingFolder}
         onPreparePublication={() => void handleRequestProjectPublication()}
         isPreparingPublication={isPreparingPublication}
-        onEditAppearance={() => {
-          setActiveTab('appearance');
-          requestAnimationFrame(() => {
-            const reducedMotion =
-              window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-            projectContentRef.current?.scrollIntoView({
-              block: 'start',
-              behavior: reducedMotion ? 'instant' : 'smooth',
-            });
-            projectContentRef.current
-              ?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')
-              ?.focus({ preventScroll: true });
-          });
-        }}
+        onEditAppearance={openAppearance}
       />
       <>
         {error ? (
@@ -856,7 +817,7 @@ export const ProjectPage = () => {
         ) : null}
       </>
 
-      <section ref={projectContentRef} className="scroll-mt-20">
+      <section>
         <AppTabs
           items={contentTabItems}
           selectedKey={activeTab}

@@ -4,7 +4,12 @@ import type { ReactNode } from 'react';
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ShareLink } from '../../types';
+import type { Project, ShareLink } from '../../types';
+import type { AppearancePreview } from '../../types/appearance';
+import { appearanceService } from '../../services/appearanceService';
+import { projectService } from '../../services/projectService';
+import { PENDING_ACTION_KEY } from '../../features/commands/commandActions';
+import { toast } from 'sonner';
 import { ApiError } from '../../lib/errorHandling';
 
 vi.mock('../../components/project-page/ProjectOverview', async (importOriginal) => {
@@ -57,23 +62,11 @@ vi.mock('../../components/ui/AppPopover', () => {
   };
 });
 
-vi.mock('../../components/appearance/ProjectAppearanceSection', () => ({
-  ProjectAppearanceSection: ({
-    project,
-    photos,
-    isLoadingPhotos,
-  }: {
-    project: { id: string };
-    photos: Array<{ id: string }>;
-    isLoadingPhotos: boolean;
-  }) => (
-    <div
-      data-testid="project-appearance"
-      data-project-id={project.id}
-      data-photo-ids={photos.map((photo) => photo.id).join(',')}
-      data-loading={String(isLoadingPhotos)}
-    />
-  ),
+vi.mock('../../services/appearanceService', () => ({
+  appearanceService: {
+    getPreview: vi.fn(),
+    listTemplates: vi.fn().mockResolvedValue([]),
+  },
 }));
 
 import { ProjectPage } from '../../pages/ProjectPage';
@@ -165,11 +158,23 @@ const projectProofingShareLink = (overrides: Partial<ShareLink> = {}): ShareLink
   ...overrides,
 });
 
+const preview: AppearancePreview = {
+  title: 'Project preview',
+  date: '18.04.2026',
+  photographer: 'Project photographer',
+  cover: null,
+  automatic_cover: null,
+  galleries: [],
+  active_gallery_id: null,
+  photos: [],
+  total_photos: 0,
+};
+
 describe('ProjectPage', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    vi.mocked(appearanceService.getPreview).mockResolvedValue(preview);
 
-    const { projectService } = await import('../../services/projectService');
     const { shareLinkService } = await import('../../services/shareLinkService');
 
     vi.mocked(projectService.getProject).mockResolvedValue({
@@ -178,6 +183,12 @@ describe('ProjectPage', () => {
       name: 'Wedding Weekend',
       created_at: '2026-04-18T00:00:00Z',
       shooting_date: '2026-04-18',
+      manual_order: 1,
+      active_share_link_count: 1,
+      latest_share_link_id: 'link-1',
+      active_viewers_count: 0,
+      last_activity_at: '2026-04-18T00:00:00Z',
+      preview_thumbnail_urls: [],
       gallery_count: 2,
       visible_gallery_count: 1,
       total_photo_count: 12,
@@ -188,6 +199,8 @@ describe('ProjectPage', () => {
       cover_focal_x: 50,
       cover_focal_y: 50,
       cover_display_option: 'centered_title',
+      title_font: 'pt_sans',
+      title_position: 'auto',
       public_photo_spacing: 'medium',
       public_color_scheme: 'light',
       galleries: [
@@ -302,14 +315,75 @@ describe('ProjectPage', () => {
     expect(screen.queryByRole('textbox', { name: 'Rename gallery input' })).not.toBeInTheDocument();
   });
 
-  it('opens presentation settings from the cover and moves keyboard focus to the selected tab', async () => {
+  it('opens the project studio from the cover and returns focus to Edit presentation', async () => {
+    const user = userEvent.setup();
+    renderProjectPage();
+    const edit = await screen.findByRole('button', { name: 'Edit presentation' });
+    expect(appearanceService.getPreview).not.toHaveBeenCalled();
+    expect(projectService.getProjectPhotos).not.toHaveBeenCalled();
+    await user.click(edit);
+    const studio = await screen.findByRole('dialog', { name: 'Wedding Weekend' });
+    expect(appearanceService.getPreview).toHaveBeenCalledWith('project', 'project-1', { offset: 0 });
+    await user.click(within(studio).getByRole('button', { name: 'Apply to all galleries' }));
+    const confirmation = await screen.findByRole('dialog', { name: 'Apply to 2 galleries?' });
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(studio).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(edit).toHaveFocus());
+    expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('honors a pending project-settings action before project data arrives', async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem(PENDING_ACTION_KEY, 'project-settings');
+    renderProjectPage();
+    const dialog = await screen.findByRole('dialog', { name: 'Wedding Weekend' });
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    const open = await screen.findByRole('button', { name: 'Open editor' });
+    await waitFor(() => expect(open).toHaveFocus());
+    expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps preview and listed-only cover pages lazy when switching appearance tabs', async () => {
+    const user = userEvent.setup();
+    renderProjectPage();
+    await user.click(await screen.findByRole('tab', { name: 'Appearance' }));
+    expect(screen.getByText(/Project links use this design/)).toBeVisible();
+    expect(appearanceService.getPreview).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Open editor' }));
+    await user.click(await screen.findByRole('tab', { name: 'Cover' }));
+    expect(projectService.getProjectPhotos).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Choose cover' }));
+    expect(await screen.findByText('No photos or videos are ready yet.')).toBeInTheDocument();
+    expect(projectService.getProjectPhotos).toHaveBeenCalledExactlyOnceWith('project-1', {
+      limit: 100, offset: 0, listed_only: true,
+    });
+  });
+
+  it('reflects the saved project style in the summary and on reopening', async () => {
     const user = userEvent.setup();
     renderProjectPage();
     await user.click(await screen.findByRole('button', { name: 'Edit presentation' }));
-    const tab = screen.getByRole('tab', { name: 'Appearance' });
-    await waitFor(() => expect(tab).toHaveFocus());
-    expect(tab).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByTestId('project-appearance')).toBeInTheDocument();
+    const project = await vi.mocked(projectService.getProject).mock.results[0].value;
+    vi.mocked(projectService.updateProject).mockResolvedValueOnce({
+      ...project,
+      title_font: 'pt_serif',
+      title_position: 'bottom_left',
+      cover_display_option: 'minimalist',
+      public_photo_spacing: 'large',
+    });
+    await user.click(screen.getByRole('button', { name: 'Editorial' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(projectService.updateProject).toHaveBeenCalledExactlyOnceWith('project-1', {
+      title_font: 'pt_serif',
+      title_position: 'bottom_left',
+      cover_display_option: 'minimalist',
+      public_photo_spacing: 'large',
+    });
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(await screen.findByRole('heading', { name: 'Editorial' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open editor' }));
+    expect(await screen.findByRole('button', { name: 'Editorial' })).toHaveAttribute('aria-pressed', 'true');
+    expect(projectService.getProject).toHaveBeenCalledTimes(1);
   });
 
   it('only offers client preview for active, unexpired project links', async () => {
@@ -475,6 +549,7 @@ describe('ProjectPage', () => {
       ),
     );
     expect(projectService.getProject).toHaveBeenCalledTimes(2);
+    expect(projectService.getProjectPhotos).not.toHaveBeenCalled();
   });
 
   it.each([0, 12])(
@@ -509,57 +584,28 @@ describe('ProjectPage', () => {
     },
   );
 
-  it.each([
-    ['empty', null],
-    ['video-only', { media_type: 'video' as const }],
-    ['pending rotations', { rotation_status: 'pending' as const }],
-    ['processing rotations', { rotation_status: 'processing' as const }],
-    ['prepared photos on the loaded page', { publication_state: 'ready' as const }],
-  ])(
-    'does not infer project publication readiness from a 404 with %s',
-    async (_scope, photoFields) => {
-      const user = userEvent.setup();
-      const { projectService } = await import('../../services/projectService');
-      const { toast } = await import('sonner');
-      const photos = photoFields
-        ? [
-            {
-              id: 'photo-1',
-              url: '/photo.jpg',
-              thumbnail_url: '/thumb.jpg',
-              filename: 'photo.jpg',
-              file_size: 100,
-              uploaded_at: '2026-01-01T00:00:00Z',
-              media_type: 'image' as const,
-              status: 'successful' as const,
-              ...photoFields,
-            },
-          ]
-        : [];
-      vi.mocked(projectService.getProjectPhotos).mockResolvedValueOnce({
-        photos,
-        total: photos.length,
-      });
-      vi.mocked(projectService.requestProjectPublication).mockRejectedValueOnce(
-        new ApiError(404, 'No photos found'),
-      );
+  it('reports no eligible photos on a publication 404 without fetching the picker', async () => {
+    const user = userEvent.setup();
+    vi.mocked(projectService.requestProjectPublication).mockRejectedValueOnce(
+      new ApiError(404, 'No photos found'),
+    );
 
-      renderProjectPage();
-      await screen.findByRole('heading', { name: 'Wedding Weekend' });
-      await user.click(screen.getByRole('button', { name: 'Project options' }));
-      await user.click(screen.getByRole('button', { name: /prepare publication files/i }));
-      const dialog = await screen.findByRole('dialog', { name: /prepare publication files\?/i });
-      await user.click(within(dialog).getByRole('button', { name: /prepare files/i }));
+    renderProjectPage();
+    await screen.findByRole('heading', { name: 'Wedding Weekend' });
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    await user.click(screen.getByRole('button', { name: /prepare publication files/i }));
+    const dialog = await screen.findByRole('dialog', { name: /prepare publication files\?/i });
+    await user.click(within(dialog).getByRole('button', { name: /prepare files/i }));
 
-      await waitFor(() =>
-        expect(toast.info).toHaveBeenCalledWith('No eligible photos are available for publishing'),
-      );
-      expect(toast.info).not.toHaveBeenCalledWith('All photos are already prepared for publishing');
-      expect(toast.success).not.toHaveBeenCalled();
-      expect(toast.error).not.toHaveBeenCalled();
-      expect(screen.queryByText('No photos found')).not.toBeInTheDocument();
-    },
-  );
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith('No eligible photos are available for publishing'),
+    );
+    expect(toast.info).not.toHaveBeenCalledWith('All photos are already prepared for publishing');
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.queryByText('No photos found')).not.toBeInTheDocument();
+    expect(projectService.getProjectPhotos).not.toHaveBeenCalled();
+  });
 
   it.each(['Project not found', 'Not Found'])(
     'preserves other publication 404 errors: %s',
@@ -677,79 +723,41 @@ describe('ProjectPage', () => {
     expect(within(secondaryCard).getByText('Apr 18, 2026')).toBeInTheDocument();
   });
 
-  it('keeps appearance mounted and ignores stale photos after project navigation', async () => {
+  it('ignores late preview and save responses after navigating to another project', async () => {
     const user = userEvent.setup();
-    const { projectService } = await import('../../services/projectService');
-    const defaultGetProject = vi.mocked(projectService.getProject).getMockImplementation();
-    const oldPhoto = {
-      id: 'old-photo',
-      url: '/old-photo.jpg',
-      thumbnail_url: '/old-photo-thumb.jpg',
-      filename: 'old-photo.jpg',
-      file_size: 100,
-      uploaded_at: '2026-04-18T00:00:00Z',
-    };
-    const currentPhoto = {
-      ...oldPhoto,
-      id: 'current-photo',
-      filename: 'current-photo.jpg',
-    };
-    let resolveOldPhotos!: (value: { photos: (typeof oldPhoto)[]; total: number }) => void;
-    const oldPhotosRequest = new Promise<{ photos: (typeof oldPhoto)[]; total: number }>(
-      (resolve) => {
-        resolveOldPhotos = resolve;
-      },
-    );
-
-    vi.mocked(projectService.getProject).mockImplementation(async (requestedProjectId) => {
-      const response = await defaultGetProject!(requestedProjectId);
-      const projectName = requestedProjectId === 'project-2' ? 'Second Project' : 'Wedding Weekend';
-      return {
-        ...response,
-        id: requestedProjectId,
-        name: projectName,
-        galleries: response.galleries.map((gallery) => ({
-          ...gallery,
-          project_id: requestedProjectId,
-          project_name: projectName,
-        })),
-      };
-    });
-    vi.mocked(projectService.getProjectPhotos)
-      .mockImplementationOnce(() => oldPhotosRequest)
-      .mockResolvedValueOnce({ photos: [currentPhoto], total: 1 });
-
+    const previousPreview = Promise.withResolvers<AppearancePreview>();
+    const previousSave = Promise.withResolvers<Project>();
+    vi.mocked(appearanceService.getPreview).mockReturnValueOnce(previousPreview.promise);
+    vi.mocked(projectService.updateProject).mockReturnValueOnce(previousSave.promise);
     const { router } = renderRoutedProjectPage();
+    await user.click(await screen.findByRole('button', { name: 'Edit presentation' }));
+    const first = await vi.mocked(projectService.getProject).mock.results[0].value;
+    await user.click(screen.getByRole('button', { name: 'Cinema' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(projectService.updateProject).toHaveBeenCalledOnce();
 
-    await screen.findByRole('heading', { level: 1, name: 'Wedding Weekend' });
+    vi.mocked(projectService.getProject).mockResolvedValueOnce({
+      ...first, id: 'project-2', name: 'Second Project',
+    });
     await act(async () => {
       await router.navigate('/projects/project-2');
     });
     await screen.findByRole('heading', { level: 1, name: 'Second Project' });
-    await waitFor(() => {
-      expect(projectService.getProjectPhotos).toHaveBeenCalledWith('project-2', {
-        limit: 100,
-        offset: 0,
-      });
-    });
-
-    await user.click(screen.getByRole('tab', { name: 'Appearance' }));
-    const appearance = screen.getByTestId('project-appearance');
-    expect(appearance).toHaveAttribute('data-project-id', 'project-2');
-    expect(appearance).toHaveAttribute('data-photo-ids', 'current-photo');
-    expect(appearance).toHaveAttribute('data-loading', 'false');
-
-    await user.click(screen.getByRole('tab', { name: 'Galleries' }));
-    expect(screen.getByTestId('project-appearance')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit presentation' }));
+    const frame = await screen.findByTitle<HTMLIFrameElement>('Gallery preview');
+    await waitFor(() => expect(frame.contentDocument?.body).toHaveTextContent('Project preview'));
+    expect(appearanceService.getPreview).toHaveBeenLastCalledWith('project', 'project-2', { offset: 0 });
 
     await act(async () => {
-      resolveOldPhotos({ photos: [oldPhoto], total: 1 });
-      await oldPhotosRequest;
+      previousPreview.resolve({ ...preview, title: 'Old preview' });
+      previousSave.resolve({ ...first, title_font: 'oswald', public_color_scheme: 'dark' });
+      await Promise.all([previousPreview.promise, previousSave.promise]);
     });
-    expect(screen.getByTestId('project-appearance')).toHaveAttribute(
-      'data-photo-ids',
-      'current-photo',
-    );
+    expect(frame.contentDocument?.body).toHaveTextContent('Project preview');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByText(/PT Sans · auto · light theme/)).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'Second Project' })).toBeInTheDocument();
   });
 
   it('shows persisted project gallery order on the cards', async () => {

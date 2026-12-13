@@ -5,6 +5,8 @@ export const DEFAULT_PUBLIC_GALLERY_APPEARANCE: PublicGalleryAppearance = {
   cover_focal_x: 50,
   cover_focal_y: 50,
   cover_display_option: 'centered_title',
+  title_font: 'pt_sans',
+  title_position: 'auto',
   photo_spacing: 'medium',
   color_scheme: 'light',
 };
@@ -14,6 +16,8 @@ export const normalizePublicGalleryAppearance = (
 ): PublicGalleryAppearance => ({
   cover_focal_x: partial?.cover_focal_x ?? DEFAULT_PUBLIC_GALLERY_APPEARANCE.cover_focal_x,
   cover_focal_y: partial?.cover_focal_y ?? DEFAULT_PUBLIC_GALLERY_APPEARANCE.cover_focal_y,
+  title_font: partial?.title_font ?? 'pt_sans',
+  title_position: partial?.title_position ?? 'auto',
   cover_display_option:
     partial?.cover_display_option ?? DEFAULT_PUBLIC_GALLERY_APPEARANCE.cover_display_option,
   photo_spacing: partial?.photo_spacing ?? DEFAULT_PUBLIC_GALLERY_APPEARANCE.photo_spacing,
