@@ -10,7 +10,7 @@ export interface AppearanceSectionControls
 }
 
 type AppearanceSectionProps = AppearanceSectionControls &
-  Pick<AppearanceEditorProps, 'id' | 'name' | 'scope' | 'initialDraft' | 'galleryCount'>;
+  Pick<AppearanceEditorProps, 'id' | 'name' | 'scope' | 'initialDraft' | 'galleryIds'>;
 
 const fontNames = { pt_sans: 'PT Sans', pt_serif: 'PT Serif', oswald: 'Oswald' };
 

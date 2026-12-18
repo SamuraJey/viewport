@@ -50,6 +50,7 @@ import type {
 } from '../types';
 import { ApiError } from '../lib/errorHandling';
 import type {
+  AppearanceApplyConfirmation,
   AppearanceDraft,
   AppearancePreview,
   AppearanceScope,
@@ -773,19 +774,28 @@ class DemoServiceStore {
     this.persistState();
   }
 
-  async applyToGalleries(projectId: string): Promise<{ applied_count: number }> {
+  async applyToGalleries(
+    projectId: string,
+    confirmation: AppearanceApplyConfirmation,
+  ): Promise<{ applied_count: number }> {
     const project = this.projects.find(({project}) => project.id === projectId)?.project;
     if (!project) throw this.createNotFoundError('Project not found');
     const { cover_display_option, public_photo_spacing, public_color_scheme, title_font, title_position } = project;
     const style = { cover_display_option, public_photo_spacing, public_color_scheme, title_font, title_position };
-    let applied_count = 0;
-    for (const {gallery} of this.galleries) {
-      if (gallery.project_id !== projectId) continue;
-      Object.assign(gallery, style);
-      applied_count++;
+    const galleries = this.galleries.filter(({ gallery }) => gallery.project_id === projectId);
+    const expectedIds = new Set(confirmation.gallery_ids);
+    if (
+      expectedIds.size !== galleries.length ||
+      galleries.some(({ gallery }) => !expectedIds.has(gallery.id)) ||
+      (Object.keys(style) as (keyof AppearanceStyle)[]).some(
+        (key) => style[key] !== confirmation.style[key],
+      )
+    ) {
+      throw this.createConflictError('The saved project style or galleries changed');
     }
+    for (const { gallery } of galleries) Object.assign(gallery, style);
     this.persistState();
-    return { applied_count };
+    return { applied_count: galleries.length };
   }
 
   private createNotFoundError(message: string): ApiError {

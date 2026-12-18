@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppearanceEditor } from '../../components/appearance/AppearanceEditor';
 import type { AppearanceEditorProps } from '../../components/appearance/constants';
+import { pickAppearanceStyle } from '../../features/appearance/style';
+import { ApiError } from '../../lib/errorHandling';
 import { appearanceService } from '../../services/appearanceService';
 import type { AppearanceDraft, AppearancePreview } from '../../types/appearance';
-import { ApiError } from '../../lib/errorHandling';
 
 vi.mock('../../services/appearanceService', () => ({
   appearanceService: {
@@ -64,6 +65,20 @@ const props = (): AppearanceEditorProps => ({
 const button = (name: string) => screen.getByRole('button', { name });
 const frame = () => screen.getByTitle('Gallery preview') as HTMLIFrameElement;
 const title = () => frame().contentDocument?.querySelector('h1');
+const coverImage = () => frame().contentDocument?.querySelector('.pg-hero img');
+const fallbackNotice = () => screen.queryByText(/saved cover isn’t available/);
+
+function mockBreakpoint() {
+  const media = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal('matchMedia', (query: string) =>
+    query === '(min-width: 1024px)' ? media : Object.assign(new EventTarget(), { matches: false }),
+  );
+  return (desktop: boolean) =>
+    act(() => {
+      media.matches = desktop;
+      media.dispatchEvent(new Event('change'));
+    });
+}
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -255,4 +270,105 @@ it('retains a picked photo across presets and reports missing media before expli
   expect(input.onSaveAppearance).toHaveBeenLastCalledWith(
     expect.objectContaining({ cover_photo_id: null, title_font: 'pt_serif' }),
   );
+});
+
+it.each([false, true])('uses the post-save cover response (saved cover hidden: %s)', async (hidden) => {
+  const user = userEvent.setup();
+  const refreshed = Promise.withResolvers<AppearancePreview>();
+  const replacement = {
+    photo_id: 'two',
+    full_url: '/fresh.jpg',
+    thumbnail_url: '/fresh-thumb.jpg',
+  };
+  vi.mocked(appearanceService.getPreview)
+    .mockResolvedValueOnce(preview)
+    .mockReturnValueOnce(refreshed.promise);
+  render(<AppearanceEditor {...props()} scope="project" />);
+  await user.click(screen.getByRole('tab', { name: 'Cover' }));
+  await user.click(button('Choose cover'));
+  await user.click(await screen.findByRole('button', { name: /select .*two\.jpg/i }));
+  await user.click(button('Save'));
+  await waitFor(() => expect(appearanceService.getPreview).toHaveBeenCalledTimes(2));
+  expect(coverImage()).toHaveAttribute('src', '/two-thumb.jpg');
+
+  await act(async () =>
+    refreshed.resolve({ ...preview, cover: hidden ? preview.automatic_cover : replacement }),
+  );
+  expect(coverImage()).toHaveAttribute('src', hidden ? '/auto-thumb.jpg' : '/fresh-thumb.jpg');
+  expect(Boolean(fallbackNotice())).toBe(hidden);
+  expect(button('Automatic cover')).toHaveAttribute('aria-pressed', 'false');
+  expect(button('Save')).toBeDisabled();
+});
+
+it('reports a fallback for the saved comparison but not for a valid draft replacement', async () => {
+  const user = userEvent.setup();
+  vi.mocked(appearanceService.getPreview).mockResolvedValue({
+    ...preview,
+    cover: preview.automatic_cover,
+  });
+  render(<AppearanceEditor {...props()} scope="project" />);
+  await waitFor(() => expect(fallbackNotice()).toBeInTheDocument());
+  await user.click(screen.getByRole('tab', { name: 'Cover' }));
+  await user.click(button('Choose cover'));
+  await user.click(await screen.findByRole('button', { name: /select .*two\.jpg/i }));
+  expect(coverImage()).toHaveAttribute('src', '/two-thumb.jpg');
+  expect(fallbackNotice()).not.toBeInTheDocument();
+  await user.click(button('Compare with saved'));
+  expect(coverImage()).toHaveAttribute('src', '/auto-thumb.jpg');
+  expect(fallbackNotice()).toBeInTheDocument();
+  await user.click(button('Compare with saved'));
+  expect(fallbackNotice()).not.toBeInTheDocument();
+});
+
+it('preserves template input and cover picker results across breakpoints', async () => {
+  const resize = mockBreakpoint();
+  const user = userEvent.setup();
+  const input = props();
+  render(<AppearanceEditor {...input} />);
+  await user.click(button('Save as template'));
+  await user.type(screen.getByRole('textbox', { name: 'Template name' }), 'Client book');
+  resize(false);
+  expect(screen.getByRole('textbox', { name: 'Template name' })).toHaveValue('Client book');
+  await user.click(button('Cancel'));
+  await user.click(button('Cover'));
+  await user.click(button('Choose cover'));
+  await screen.findByRole('button', { name: /select .*two\.jpg/i });
+  resize(true);
+  await user.click(button('Select two.jpg as cover'));
+  expect(coverImage()).toHaveAttribute('src', '/two-thumb.jpg');
+  expect(input.onLoadCoverPhotos).toHaveBeenCalledOnce();
+});
+
+it('preserves the confirmed gallery set and apply progress across breakpoints', async () => {
+  const resize = mockBreakpoint();
+  const user = userEvent.setup();
+  const input = { ...props(), scope: 'project' as const, galleryIds: ['first', 'direct'] };
+  const pending = Promise.withResolvers<{ applied_count: number }>();
+  vi.mocked(appearanceService.applyToGalleries).mockReturnValueOnce(pending.promise);
+  const view = render(<AppearanceEditor {...input} />);
+  await user.click(button('Apply to all galleries'));
+  expect(screen.getByRole('dialog', { name: 'Apply to 2 galleries?' })).toBeInTheDocument();
+  view.rerender(<AppearanceEditor {...input} galleryIds={['first', 'new']} />);
+  await user.click(button('Apply'));
+  resize(false);
+  expect(button('Applying…')).toBeDisabled();
+  expect(appearanceService.applyToGalleries).toHaveBeenCalledExactlyOnceWith(input.id, {
+    style: pickAppearanceStyle(initialDraft),
+    gallery_ids: ['first', 'direct'],
+  });
+  await act(async () => pending.resolve({ applied_count: 2 }));
+  expect(screen.getByText('Applied to 2 galleries.')).toBeVisible();
+  resize(true);
+  expect(screen.getByText('Applied to 2 galleries.')).toBeVisible();
+});
+
+it('does not retry a rejected confirmation after the project changes', async () => {
+  const user = userEvent.setup();
+  vi.mocked(appearanceService.applyToGalleries).mockRejectedValueOnce(new ApiError(409, 'Changed'));
+  render(<AppearanceEditor {...props()} scope="project" galleryIds={['first']} />);
+  await user.click(button('Apply to all galleries'));
+  await user.click(button('Apply'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Reload the project');
+  expect(button('Apply')).toBeDisabled();
+  expect(screen.queryByText(/Applied to/)).not.toBeInTheDocument();
 });

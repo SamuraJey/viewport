@@ -4,12 +4,14 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from tests.helpers import register_and_login
 from viewport.models.gallery import Gallery, Photo, PhotoUploadStatus
 from viewport.models.project import Project
 from viewport.models.sharelink import ShareLink
 from viewport.repositories.project_repository import ProjectRepository
+from viewport.schemas.appearance import AppearanceApplyRequest
 
 STYLE = {"cover_display_option": "minimalist", "public_photo_spacing": "large", "public_color_scheme": "dark", "title_font": "pt_serif", "title_position": "bottom_left"}
 
@@ -42,9 +44,10 @@ async def test_apply_project_style(authenticated_client, db_session):
     project = client.post("/projects", json={"name": "Book"}).json()
     base = f"/projects/{project['id']}"
     apply_url = f"{base}/appearance/apply"
-    assert client.post(apply_url).json() == {"applied_count": 0}
+    assert client.post(apply_url).status_code == 422
     assert client.patch(base, json=STYLE).status_code == 200
     assert client.patch(base, json={"title_font": None}).json()["title_font"] == STYLE["title_font"]
+    assert client.post(apply_url, json={"style": STYLE, "gallery_ids": []}).json() == {"applied_count": 0}
     owner = UUID(project["owner_id"])
     pid = UUID(project["id"])
     galleries = [
@@ -59,23 +62,82 @@ async def test_apply_project_style(authenticated_client, db_session):
     for gallery, photo in zip(galleries, photos, strict=True):
         gallery.cover_photo_id = photo.id
     await db_session.commit()
+    confirmation = {"style": STYLE, "gallery_ids": [str(g.id) for g in reversed(galleries[:2])]}
     token = register_and_login(client, "other@example.org", "password123")
     headers = {"Authorization": f"Bearer {token}"}
-    assert client.post(apply_url, headers=headers).status_code == 404
-    assert client.post(apply_url).json() == {"applied_count": 2}
+    assert client.post(apply_url, json=confirmation, headers=headers).status_code == 404
+    assert client.post(apply_url, json=confirmation).json() == {"applied_count": 2}
     for i, gallery in enumerate(galleries):
         await db_session.refresh(gallery)
         assert (gallery.cover_photo_id, gallery.cover_focal_x, gallery.cover_focal_y) == (photos[i].id, i, 90 - i)
+        assert gallery.project_visibility == ("direct_only" if i == 1 else "listed")
         if i == 2:
             assert gallery.title_font == "pt_sans"
         else:
             assert {k: getattr(gallery, k) for k in STYLE} == STYLE
     assert client.patch(base, json={"title_font": "oswald"}).status_code == 200
+    assert client.post(apply_url, json=confirmation).status_code == 409
+
+    confirmation["style"] = {**STYLE, "title_font": "oswald"}
     with patch.object(db_session, "commit", AsyncMock(side_effect=RuntimeError("write failed"))), pytest.raises(RuntimeError):
-        await ProjectRepository(db_session).apply_appearance_to_galleries(pid, owner)
+        await ProjectRepository(db_session).apply_appearance_to_galleries(pid, owner, AppearanceApplyRequest.model_validate(confirmation))
     assert not db_session.in_transaction()
-    assert (await db_session.scalar(select(Gallery.title_font).where(Gallery.project_id == pid, Gallery.name == "0"))) == "pt_serif"
+    fonts = select(Gallery.title_font).where(Gallery.project_id == pid, Gallery.is_deleted.is_(False))
+    assert (await db_session.scalars(fonts)).all() == ["pt_serif", "pt_serif"]
     assert (await db_session.scalar(select(Project.title_font).where(Project.id == pid))) == "oswald"
+    assert client.post(apply_url, json=confirmation).json() == {"applied_count": 2}
+    assert (await db_session.scalars(fonts)).all() == ["oswald", "oswald"]
+
+
+@pytest.mark.asyncio
+async def test_apply_rejects_replaced_gallery_at_same_count(authenticated_client, db_session):
+    client = authenticated_client
+    project = client.post("/projects", json={"name": "Book"}).json()
+    base = f"/projects/{project['id']}"
+    apply_url = f"{base}/appearance/apply"
+    assert client.patch(base, json=STYLE).status_code == 200
+    owner_id, project_id = UUID(project["owner_id"]), UUID(project["id"])
+    original = Gallery(owner_id=owner_id, project_id=project_id, name="Original")
+    retained = Gallery(owner_id=owner_id, project_id=project_id, name="Retained")
+    db_session.add_all([original, retained])
+    await db_session.commit()
+    retained_id = str(retained.id)
+    confirmation = {"style": STYLE, "gallery_ids": [str(original.id), retained_id]}
+
+    original.is_deleted = True
+    replacement = Gallery(owner_id=owner_id, project_id=project_id, name="Replacement")
+    db_session.add(replacement)
+    await db_session.flush()
+    replacement_id = str(replacement.id)
+    await db_session.commit()
+    assert client.post(apply_url, json=confirmation).status_code == 409
+    fonts = select(Gallery.title_font).where(Gallery.project_id == project_id)
+    assert (await db_session.scalars(fonts)).all() == ["pt_sans", "pt_sans", "pt_sans"]
+
+    confirmation["gallery_ids"] = [retained_id, replacement_id]
+    assert client.post(apply_url, json=confirmation).json() == {"applied_count": 2}
+    assert sorted((await db_session.scalars(fonts)).all()) == ["pt_sans", "pt_serif", "pt_serif"]
+
+
+@pytest.mark.asyncio
+async def test_apply_can_retry_after_a_gallery_write_releases_its_lock(authenticated_client, db_session, async_engine):
+    client = authenticated_client
+    project = client.post("/projects", json={"name": "Book"}).json()
+    base = f"/projects/{project['id']}"
+    apply_url = f"{base}/appearance/apply"
+    assert client.patch(base, json=STYLE).status_code == 200
+    gallery = Gallery(owner_id=UUID(project["owner_id"]), project_id=UUID(project["id"]), name="Locked")
+    db_session.add(gallery)
+    await db_session.commit()
+    confirmation = {"style": STYLE, "gallery_ids": [str(gallery.id)]}
+
+    session_factory = async_sessionmaker(bind=async_engine, expire_on_commit=False)
+    async with session_factory() as writer:
+        await writer.execute(select(Gallery.id).where(Gallery.id == gallery.id).with_for_update())
+        response = client.post(apply_url, json=confirmation)
+        assert response.status_code == 409
+        assert response.json()["detail"] == "Project galleries are busy; try again"
+    assert client.post(apply_url, json=confirmation).json() == {"applied_count": 1}
 
 
 @pytest.fixture

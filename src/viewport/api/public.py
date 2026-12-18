@@ -522,7 +522,7 @@ async def _load_public_download_scope(sharelink: ShareLink, *, repo: ShareLinkRe
         names = {photo.gallery_id: name for name, gallery_photos in groups for photo in gallery_photos}
         return photos, names
     gallery_id = _require_gallery_share_id(sharelink)
-    photos = await repo.get_photos_by_gallery_id(gallery_id, status=PhotoUploadStatus.SUCCESSFUL)
+    photos = await repo.get_photos_by_gallery_id(gallery_id, status=PhotoUploadStatus.SUCCESSFUL, require_display_ready=False)
     return sorted(photos, key=lambda photo: (photo.display_name or "").lower()), None
 
 
@@ -532,7 +532,7 @@ async def _load_public_project_gallery_download_scope(gallery_id: UUID, *, share
     gallery = await project_repo.get_visible_project_gallery_by_id(sharelink.project_id, gallery_id)
     if gallery is None:
         raise HTTPException(status_code=404, detail="Gallery not found", headers=PUBLIC_CACHE_CONTROL_HEADERS)
-    return gallery, await repo.get_photos_by_gallery_id(gallery.id, status=PhotoUploadStatus.SUCCESSFUL)
+    return gallery, await repo.get_photos_by_gallery_id(gallery.id, status=PhotoUploadStatus.SUCCESSFUL, require_display_ready=False)
 
 
 def _prepare_public_download_entries(photos: list[Photo], *, quality: DownloadQuality, include_videos: bool, gallery_names: dict[UUID, str] | None = None) -> list[DownloadEntry]:

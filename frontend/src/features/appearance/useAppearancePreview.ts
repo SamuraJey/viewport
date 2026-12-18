@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { handleApiError } from '../../lib/errorHandling';
 import { appearanceService } from '../../services/appearanceService';
 import type { AppearancePreview, AppearanceScope } from '../../types/appearance';
 
@@ -6,20 +7,23 @@ interface PreviewPage {
   key: string;
   preview?: AppearancePreview;
   nextOffset: number;
-  failed: boolean;
+  revision: number;
+  failedRevision?: number;
 }
 
 export function useAppearancePreview(scope: AppearanceScope, id: string) {
   const [galleryId, setGalleryId] = useState<string>();
   const key = `${scope}:${id}:${galleryId ?? ''}`;
   const [page, setPage] = useState<PreviewPage>();
+  const [revision, setRevision] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const request = useRef<Promise<AppearancePreview> | null>(null);
   const observerTargetRef = useRef<HTMLDivElement>(null);
   const current = page?.key === key ? page : undefined;
   const preview = current?.preview;
-  const failed = current?.failed ?? false;
-  const loading = !current || loadingMore;
+  const failed = current?.failedRevision === revision;
+  const refreshing = revision !== (page?.revision ?? 0);
+  const loading = !current || loadingMore || (refreshing && !failed);
   const hasMore = !!preview && current.nextOffset < preview.total_photos;
 
   const fetchPage = useCallback(
@@ -33,18 +37,23 @@ export function useAppearancePreview(scope: AppearanceScope, id: string) {
         setPage((previous) => ({
           key,
           nextOffset: offset + 100,
-          failed: false,
+          revision,
           preview:
             offset && previous?.preview && previous.key === key
               ? { ...result, photos: previous.preview.photos.concat(result.photos) }
               : result,
         }));
-      } catch {
+      } catch (reason) {
         if (request.current === pending) {
+          if (galleryId && handleApiError(reason).statusCode === 404) {
+            setGalleryId(undefined);
+            return;
+          }
           setPage((previous) => ({
             key,
             nextOffset: offset,
-            failed: true,
+            revision: previous?.revision ?? 0,
+            failedRevision: revision,
             preview: previous?.key === key ? previous.preview : undefined,
           }));
         }
@@ -55,7 +64,7 @@ export function useAppearancePreview(scope: AppearanceScope, id: string) {
         }
       }
     },
-    [scope, id, galleryId, key],
+    [scope, id, galleryId, key, revision],
   );
 
   useEffect(() => {
@@ -69,10 +78,17 @@ export function useAppearancePreview(scope: AppearanceScope, id: string) {
     };
   }, [fetchPage]);
 
+  function refresh() {
+    // A request started before the save cannot validate the newly saved cover.
+    request.current = null;
+    setRevision((previous) => previous + 1);
+  }
+
   const load = useCallback(() => {
+    if (request.current) return;
     setLoadingMore(true);
-    return fetchPage(current?.nextOffset ?? 0);
-  }, [fetchPage, current?.nextOffset]);
+    return fetchPage(refreshing ? 0 : current?.nextOffset ?? 0);
+  }, [fetchPage, refreshing, current?.nextOffset]);
 
   const [frame, setFrame] = useState<Document | null>(null);
   useEffect(() => {
@@ -90,6 +106,8 @@ export function useAppearancePreview(scope: AppearanceScope, id: string) {
 
   return {
     preview,
+    refresh,
+    refreshing,
     loading,
     failed,
     hasMore,

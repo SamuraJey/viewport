@@ -14,9 +14,9 @@ from viewport.models.project import Project
 from viewport.models.user import User
 from viewport.publication_tasks import PROJECT_PUBLICATION_MAX_PHOTOS, request_gallery_publication
 from viewport.repositories.gallery_repository import GalleryRepository
-from viewport.repositories.project_repository import _UNSET, ProjectRepository
+from viewport.repositories.project_repository import _UNSET, AppearanceApplyConflictError, ProjectRepository
 from viewport.s3_service import AsyncS3Client
-from viewport.schemas.appearance import AppearanceApplyResponse
+from viewport.schemas.appearance import AppearanceApplyRequest, AppearanceApplyResponse
 from viewport.schemas.download import PublicationRequestResponse
 from viewport.schemas.gallery import GalleryCreateRequest, GalleryPhotoResponse
 from viewport.schemas.project import (
@@ -40,10 +40,14 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 @router.post("/{project_id}/appearance/apply")
 async def apply_project_appearance(
     project_id: uuid.UUID,
+    request: AppearanceApplyRequest,
     repo: ProjectRepository = Depends(get_project_repository),
     current_user: User = Depends(get_current_user),
 ) -> AppearanceApplyResponse:
-    count = await repo.apply_appearance_to_galleries(project_id, current_user.id)
+    try:
+        count = await repo.apply_appearance_to_galleries(project_id, current_user.id, request)
+    except AppearanceApplyConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if count is None:
         raise HTTPException(status_code=404, detail="Project not found")
     return AppearanceApplyResponse(applied_count=count)

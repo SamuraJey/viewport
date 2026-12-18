@@ -35,6 +35,11 @@ export interface AppearancePreview {
   total_photos: number;
 }
 
+export interface AppearanceApplyConfirmation {
+  style: AppearanceStyle;
+  gallery_ids: string[];
+}
+
 export interface AppearanceTemplate {
   id: string;
   name: string;

@@ -13,6 +13,6 @@ export const ProjectAppearanceSection = ({ project, ...controls }: ProjectAppear
     id={project.id}
     name={project.name}
     initialDraft={toAppearanceDraft(project)}
-    galleryCount={project.gallery_count}
+    galleryIds={project.galleries.map(({ id }) => id)}
   />
 );

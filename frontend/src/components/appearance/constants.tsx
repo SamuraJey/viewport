@@ -10,7 +10,7 @@ export interface AppearanceEditorProps {
   id: string;
   name: string;
   initialDraft: AppearanceDraft;
-  galleryCount?: number;
+  galleryIds?: string[];
   onClose: () => void;
   onLoadCoverPhotos: (opts: { limit: number; offset: number }) => Promise<{
     photos: GalleryPhoto[];

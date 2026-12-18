@@ -81,9 +81,17 @@ describe('demoService', () => {
     const project = await restored.createProject({name: 'Another project'});
     const gallery = await restored.createProjectGallery(project.id, {name: 'Secret', project_visibility: 'direct_only'});
     await restored.updateProject(project.id, saved.style);
-    expect(await restored.applyToGalleries(project.id)).toEqual({applied_count: 1});
+    const confirmation = { style, gallery_ids: [gallery.id] };
+    await expect(
+      restored.applyToGalleries(project.id, { ...confirmation, gallery_ids: ['unconfirmed'] }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    expect((await restored.getGallery(gallery.id)).title_font).toBe('pt_sans');
+    expect(await restored.applyToGalleries(project.id, confirmation)).toEqual({ applied_count: 1 });
     await restored.deleteTemplate(saved.id);
     await restored.updateProject(project.id, {title_font: 'oswald'});
+    await expect(restored.applyToGalleries(project.id, confirmation)).rejects.toMatchObject({
+      statusCode: 409,
+    });
     expect(await restored.getGallery(gallery.id)).toMatchObject(style);
   });
 

@@ -429,11 +429,12 @@ class ShareLinkRepository(BaseRepository):
         order: SortOrder = SortOrder.ASC,
         *,
         status: PhotoUploadStatus | None = None,
+        require_display_ready: bool = True,
     ) -> list[Photo]:
         conditions = [Photo.gallery_id == gallery_id, Gallery.is_deleted.is_(False)]
         if status is not None:
             conditions.append(Photo.status == status)
-        if status == PhotoUploadStatus.SUCCESSFUL:
+        if require_display_ready and status == PhotoUploadStatus.SUCCESSFUL:
             conditions.append(public_media_ready())
         stmt = select(Photo).join(Photo.gallery).where(*conditions).order_by(*build_photo_order_clauses(sort_by, order, include_uploaded_at_tiebreaker=False)).offset(offset)
         if limit is not None:

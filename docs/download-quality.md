@@ -6,7 +6,7 @@ Full size uses the currently published full-resolution image, including saved lo
 
 ## Estimates and availability
 
-Estimates cover the complete authorized scope, not the current page or search results. Only successful files participate. Selected downloads validate all deduplicated IDs in selection order before filtering unfinished files. Project shares include listed galleries only; direct gallery shares remain usable independently of project visibility.
+Estimates cover the complete authorized scope, not the current page or search results. Only successful files participate. Public ZIPs and their estimates include successful files even when missing previews keep them out of the gallery view. This includes videos without playback copies when the video option is enabled. Selected downloads validate all deduplicated IDs in selection order before filtering unfinished files. Project shares include listed galleries only; direct gallery shares remain usable independently of project visibility.
 
 Original estimates sum uploaded file sizes; publication estimates sum saved JPEG sizes and included original video sizes. ZIP overhead is excluded, and rotated full-resolution files can differ from uploaded sizes. Estimates are approximate, not a promised Content-Length. No per-file S3 HEAD requests are needed.
 

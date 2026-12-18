@@ -32,9 +32,10 @@ const option =
 
 interface ToolsProps extends Pick<
   AppearanceEditorProps,
-  'id' | 'name' | 'galleryCount' | 'onLoadCoverPhotos'
+  'id' | 'name' | 'galleryIds' | 'onLoadCoverPhotos'
 > {
   draft: AppearanceDraft;
+  savedStyle: AppearanceDraft;
   cover: MediaCover | null;
   dirty: boolean;
   desktop: boolean;
@@ -47,9 +48,10 @@ interface ToolsProps extends Pick<
 export function AppearanceTools({
   id,
   name,
-  galleryCount,
+  galleryIds,
   onLoadCoverPhotos,
   draft,
+  savedStyle,
   cover,
   dirty,
   desktop,
@@ -58,13 +60,15 @@ export function AppearanceTools({
   onChange,
   onSelect,
 }: ToolsProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(desktop);
 
   const panels = {
     Design: (
       <>
         <DesignLibrary title={name} draft={draft} cover={cover} onChange={onChange} />
-        {!!galleryCount && <ApplyAppearance projectId={id} count={galleryCount} dirty={dirty} />}
+        {galleryIds && (
+          <ApplyAppearance projectId={id} galleryIds={galleryIds} style={savedStyle} dirty={dirty} />
+        )}
       </>
     ),
     Cover: (
@@ -193,15 +197,21 @@ export function AppearanceTools({
     ),
   };
 
-  if (desktop)
-    return (
+  return (
+    <>
       <AppTabs
         selectedKey={section}
-        onChange={onSectionChange}
-        className="flex h-full min-h-0 flex-col"
-        listClassName="grid grid-cols-4 border-b border-border px-2"
-        panelsClassName="min-h-0 flex-1"
-        defaultPanelClassName="h-full overflow-y-auto overscroll-contain p-4"
+        onChange={(key) => {
+          setExpanded(true);
+          onSectionChange(key);
+        }}
+        preserveInactivePanels
+        className={desktop ? 'flex h-full min-h-0 flex-col' : undefined}
+        listClassName={desktop ? 'grid grid-cols-4 border-b border-border px-2' : 'hidden'}
+        panelsClassName={desktop ? 'min-h-0 flex-1' : expanded ? undefined : 'hidden'}
+        defaultPanelClassName={`overflow-y-auto overscroll-contain ${
+          desktop ? 'h-full p-4' : 'max-h-[clamp(96px,100dvh-280px,42dvh)] border-b border-border p-3'
+        }`}
         items={names.map((key) => {
           const Icon = sections[key];
           return {
@@ -218,37 +228,28 @@ export function AppearanceTools({
           };
         })}
       />
-    );
-  return (
-    <>
-      {expanded && (
-        <div
-          key={section}
-          className="max-h-[clamp(96px,100dvh-280px,42dvh)] overflow-y-auto overscroll-contain border-b border-border p-3"
-        >
-          {panels[section]}
+      {!desktop && (
+        <div className="grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
+          {names.map((key) => {
+            const Icon = sections[key];
+            return (
+              <button
+                type="button"
+                key={key}
+                aria-expanded={expanded && section === key}
+                className="flex min-h-14 flex-col items-center justify-center gap-1 border-t-2 border-transparent text-xs font-semibold text-muted aria-expanded:border-accent aria-expanded:bg-accent/10 aria-expanded:text-text"
+                onClick={() => {
+                  setExpanded(!expanded || section !== key);
+                  onSectionChange(key);
+                }}
+              >
+                <Icon size={18} aria-hidden="true" />
+                {key}
+              </button>
+            );
+          })}
         </div>
       )}
-      <div className="grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
-        {names.map((key) => {
-          const Icon = sections[key];
-          return (
-            <button
-              type="button"
-              key={key}
-              aria-expanded={expanded && section === key}
-              className="flex min-h-14 flex-col items-center justify-center gap-1 border-t-2 border-transparent text-xs font-semibold text-muted aria-expanded:border-accent aria-expanded:bg-accent/10 aria-expanded:text-text"
-              onClick={() => {
-                setExpanded(!expanded || section !== key);
-                onSectionChange(key);
-              }}
-            >
-              <Icon size={18} aria-hidden="true" />
-              {key}
-            </button>
-          );
-        })}
-      </div>
     </>
   );
 }

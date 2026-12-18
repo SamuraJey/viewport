@@ -33,7 +33,7 @@ function Studio({
   id,
   name,
   initialDraft,
-  galleryCount,
+  galleryIds,
   onClose,
   onLoadCoverPhotos,
   onSaveAppearance,
@@ -61,9 +61,14 @@ function Studio({
   const dirty = Object.keys(patch).length > 0;
   // A hidden project photo stays saved, but only the public fallback may be rendered.
   const automatic = preview?.automatic_cover ?? null;
-  const savedCover = baseline.cover_photo_id ? (savedMedia ?? preview?.cover ?? null) : automatic;
+  const savedCover = baseline.cover_photo_id
+    ? (data.refreshing ? savedMedia : null) ?? preview?.cover ?? automatic
+    : automatic;
   const cover = draft.cover_photo_id ? (picked ?? savedCover) : automatic;
-  const fallback = preview && draft.cover_photo_id && draft.cover_photo_id !== cover?.photo_id;
+  const previewDraft = comparing ? baseline : draft;
+  const previewCover = comparing ? savedCover : cover;
+  const fallback =
+    preview && previewDraft.cover_photo_id && previewDraft.cover_photo_id !== previewCover?.photo_id;
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
@@ -147,6 +152,7 @@ function Studio({
       setBaseline(result);
       show({ draft: result, picked: null }, [], []);
       setSavedMedia(result.cover_photo_id === cover?.photo_id ? cover : null);
+      data.refresh();
     } catch (reason) {
       setError(
         handleApiError(reason).statusCode === 404 && patch.cover_photo_id
@@ -281,7 +287,8 @@ function Studio({
           className="min-h-0 shrink-0 border-t border-border lg:w-80 lg:border-r lg:border-t-0 xl:w-88"
         >
           <AppearanceTools
-            {...{ id, name, galleryCount, onLoadCoverPhotos, draft, cover, dirty, desktop }}
+            {...{ id, name, galleryIds, onLoadCoverPhotos, draft, cover, dirty, desktop }}
+            savedStyle={baseline}
             section={section}
             onSectionChange={setSection}
             onChange={change}
@@ -333,8 +340,8 @@ function Studio({
           >
             <PreviewPresentation
               scope={scope}
-              draft={comparing ? baseline : draft}
-              cover={comparing ? savedCover : cover}
+              draft={previewDraft}
+              cover={previewCover}
               data={data}
             />
           </AppearancePreviewFrame>

@@ -1642,6 +1642,73 @@ class TestPublicDownloadQuality:
         assert authenticated_client.get(f"/s/{direct_share}/download/all/estimate").json()["image_count"] == 2
         assert len(unpack_download(authenticated_client.get(f"/s/{direct_share}/download/all?quality=publication"))) == 3
 
+    def test_archive_eligibility_does_not_require_display_assets(self, authenticated_client, sync_engine):
+        from sqlalchemy.orm import Session
+
+        from tests.download_helpers import seed_download_scope, unpack_download
+        from viewport.models.gallery import Photo
+
+        project = authenticated_client.post("/projects", json={"name": "Quality Project"}).json()["id"]
+        gallery = authenticated_client.post(f"/projects/{project}/galleries", json={"name": "Delivery", "project_visibility": "listed"}).json()["id"]
+        direct_share = authenticated_client.post(f"/galleries/{gallery}/share-links", json={}).json()["id"]
+        project_share = authenticated_client.post(f"/projects/{project}/share-links", json={}).json()["id"]
+        scope = seed_download_scope(sync_engine, gallery)
+        with Session(sync_engine) as db:
+            video = db.get(Photo, scope["ids"]["video"])
+            video.thumbnail_object_key = ""
+            video.playback_object_key = None
+            db.commit()
+
+        direct = f"/s/{direct_share}"
+        project_gallery = f"/s/{project_share}/galleries/{gallery}"
+        archive_scopes = ((direct, ""), (project_gallery, ""), (f"/s/{project_share}", "Delivery - "))
+        for base, filename_prefix in archive_scopes:
+            url = base + "/download/all"
+            for include_videos in (True, False):
+                params = {"include_videos": str(include_videos).lower()}
+                estimate = authenticated_client.get(url + "/estimate", params=params)
+                assert estimate.status_code == 200
+                assert estimate.json() == {
+                    "image_count": 2,
+                    "video_count": int(include_videos),
+                    "available_video_count": 1,
+                    "original_size_bytes": 30_000_000 if include_videos else 10_000_000,
+                    "publication_size_bytes": 20_700_000 if include_videos else 700_000,
+                    "publication_pending_count": 0,
+                }
+                expected_sources = {"same.jpg": "rotated.jpg", "same.png": "second.png"}
+                if include_videos:
+                    expected_sources["clip.mp4"] = "clip.mp4"
+                assert unpack_download(authenticated_client.get(url, params=params)) == {
+                    filename_prefix + name: scope["payloads"][f"{scope['prefix']}/{source}"] for name, source in expected_sources.items()
+                }
+
+        with Session(sync_engine) as db:
+            image = db.get(Photo, scope["ids"]["second"])
+            image.thumbnail_object_key = ""
+            image.publication_object_key = image.publication_file_size = None
+            db.commit()
+
+        for base in (direct, project_gallery):
+            display = authenticated_client.get(base)
+            assert display.status_code == 200
+            assert display.json()["total_photos"] == 1
+            assert [photo["photo_id"] for photo in display.json()["photos"]] == [str(scope["ids"]["first"])]
+
+        for base, _ in archive_scopes:
+            url = base + "/download/all"
+            estimate = authenticated_client.get(url + "/estimate?include_videos=false")
+            assert estimate.status_code == 200
+            assert estimate.json()["image_count"] == 2
+            assert estimate.json()["publication_pending_count"] == 1
+            assert estimate.json()["publication_size_bytes"] is None
+            assert authenticated_client.head(url + "?include_videos=false").status_code == 204
+            publication = url + "?quality=publication&include_videos=false"
+            assert authenticated_client.head(publication).status_code == 409
+            response = authenticated_client.get(publication)
+            assert response.status_code == 409
+            assert response.json()["detail"] == "Publication files are not ready"
+
     def test_video_only_exclusion_empty_and_single_quality_is_original(self, authenticated_client, gallery_id_fixture, sync_engine):
         from sqlalchemy.orm import Session
 

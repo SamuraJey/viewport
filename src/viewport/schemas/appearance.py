@@ -26,6 +26,13 @@ class TemplateResponse(TemplateCreate):
     id: UUID
 
 
+class AppearanceApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    style: AppearanceStyle
+    gallery_ids: list[UUID]
+
+
 class AppearanceApplyResponse(BaseModel):
     applied_count: int
 

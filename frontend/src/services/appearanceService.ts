@@ -1,6 +1,7 @@
 import { api } from '../lib/api';
 import { isDemoModeEnabled } from '../lib/demoMode';
 import type {
+  AppearanceApplyConfirmation,
   AppearancePreview,
   AppearanceScope,
   AppearanceStyle,
@@ -35,9 +36,13 @@ export const appearanceService = {
     if (isDemoModeEnabled()) return getDemoService().deleteTemplate(id);
     await api.delete(`/appearance-templates/${id}`);
   },
-  async applyToGalleries(projectId: string): Promise<{ applied_count: number }> {
-    if (isDemoModeEnabled()) return getDemoService().applyToGalleries(projectId);
-    return (await api.post<{ applied_count: number }>(`/projects/${projectId}/appearance/apply`))
-      .data;
+  async applyToGalleries(
+    projectId: string,
+    confirmation: AppearanceApplyConfirmation,
+  ): Promise<{ applied_count: number }> {
+    if (isDemoModeEnabled()) return getDemoService().applyToGalleries(projectId, confirmation);
+    return (
+      await api.post<{ applied_count: number }>(`/projects/${projectId}/appearance/apply`, confirmation)
+    ).data;
   },
 };
