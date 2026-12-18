@@ -83,6 +83,8 @@ const mockProjectShare = {
     cover_focal_x: 20,
     cover_focal_y: 80,
     cover_display_option: 'centered_title',
+    title_font: 'pt_sans',
+    title_position: 'auto',
     photo_spacing: 'medium',
     color_scheme: 'light',
   },

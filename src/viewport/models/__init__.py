@@ -1,3 +1,4 @@
+from viewport.models.appearance_template import AppearanceTemplate
 from viewport.models.gallery import Gallery, Photo
 from viewport.models.project import Project
 from viewport.models.refresh_token_session import RefreshTokenSession
@@ -7,6 +8,7 @@ from viewport.models.sharelink_selection import ShareLinkSelectionConfig, ShareL
 from viewport.models.user import User
 
 __all__ = [
+    "AppearanceTemplate",
     "Gallery",
     "Photo",
     "Project",

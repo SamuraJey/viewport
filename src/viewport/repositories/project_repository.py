@@ -2,7 +2,8 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import asc, delete, desc, func, or_, select
+from sqlalchemy import asc, delete, desc, func, or_, select, update
+from sqlalchemy.exc import OperationalError
 
 from viewport.gallery_constants import PUBLIC_GALLERY_SORT_BY_DEFAULT, PUBLIC_GALLERY_SORT_ORDER_DEFAULT
 from viewport.models.gallery import Gallery, MediaType, Photo, PhotoUploadStatus, ProjectVisibility
@@ -12,7 +13,8 @@ from viewport.models.user import User
 from viewport.repositories.base_repository import BaseRepository
 from viewport.repositories.query_utils import LIKE_ESCAPE_CHAR as DEFAULT_LIKE_ESCAPE_CHAR
 from viewport.repositories.query_utils import escape_like_term, literal_like_pattern
-from viewport.schemas.gallery import CoverDisplayOption, GalleryPhotoSortBy, PhotoSpacing, PublicColorScheme, SortOrder
+from viewport.schemas.appearance import AppearanceApplyRequest
+from viewport.schemas.gallery import CoverDisplayOption, GalleryPhotoSortBy, PhotoSpacing, PublicColorScheme, SortOrder, TitleFont, TitlePosition
 from viewport.schemas.gallery import ProjectVisibility as ProjectVisibilitySchema
 from viewport.schemas.project import ProjectListSortBy
 
@@ -20,6 +22,10 @@ _UNSET = object()
 """Module-level sentinel: kwargs=UNSET → "not provided" (diff from None="clear")."""
 DEFAULT_PUBLIC_SORT_BY = GalleryPhotoSortBy(PUBLIC_GALLERY_SORT_BY_DEFAULT)
 DEFAULT_PUBLIC_SORT_ORDER = SortOrder(PUBLIC_GALLERY_SORT_ORDER_DEFAULT)
+
+
+class AppearanceApplyConflictError(Exception):
+    """The saved appearance or its gallery targets could not be confirmed."""
 
 
 class ProjectRepository(BaseRepository):
@@ -56,6 +62,52 @@ class ProjectRepository(BaseRepository):
 
         return [order_fn(Project.created_at), order_fn(Project.id)]
 
+    async def apply_appearance_to_galleries(self, project_id: uuid.UUID, owner_id: uuid.UUID, confirmation: AppearanceApplyRequest) -> int | None:
+        try:
+            style = (
+                (
+                    await self.db.execute(
+                        select(Project.cover_display_option, Project.public_photo_spacing, Project.public_color_scheme, Project.title_font, Project.title_position)
+                        .where(Project.id == project_id, Project.owner_id == owner_id, Project.is_deleted.is_(False))
+                        .with_for_update()
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if style is None:
+                return await self._finish_read(None)
+
+            if style != confirmation.style.model_dump():
+                raise AppearanceApplyConflictError("Saved project appearance changed")
+
+            # The project lock blocks incoming FK references. Existing writers can lock
+            # galleries first, so don't wait on their row locks while holding the project.
+            gallery_ids = (
+                await self.db.scalars(
+                    select(Gallery.id)
+                    .where(Gallery.project_id == project_id, Gallery.owner_id == owner_id, Gallery.is_deleted.is_(False))
+                    .order_by(Gallery.id)
+                    .with_for_update(nowait=True)
+                )
+            ).all()
+            expected_ids = set(confirmation.gallery_ids)
+            if len(expected_ids) != len(confirmation.gallery_ids) or len(expected_ids) != len(gallery_ids) or any(gallery_id not in expected_ids for gallery_id in gallery_ids):
+                raise AppearanceApplyConflictError("Project galleries changed")
+
+            if gallery_ids:
+                await self.db.execute(update(Gallery).where(Gallery.id.in_(gallery_ids)).values(**style))
+            await self.db.commit()
+            return len(gallery_ids)
+        except OperationalError as exc:
+            await self.db.rollback()
+            if getattr(exc.orig, "sqlstate", None) == "55P03":
+                raise AppearanceApplyConflictError("Project galleries are busy; try again") from exc
+            raise
+        except Exception:
+            await self.db.rollback()
+            raise
+
     async def _next_manual_order(self, owner_id: uuid.UUID) -> int:
         await self._lock_project_order(owner_id)
         stmt = select(func.coalesce(func.min(Project.manual_order), 0) - 1).where(
@@ -90,6 +142,8 @@ class ProjectRepository(BaseRepository):
         project_visibility: ProjectVisibilitySchema | None = None,
         public_sort_by: GalleryPhotoSortBy | None = None,
         public_sort_order: SortOrder | None = None,
+        title_font: TitleFont | None = None,
+        title_position: TitlePosition | None = None,
     ) -> tuple[Project, Gallery] | None:
         stmt = (
             select(Gallery)
@@ -142,6 +196,10 @@ class ProjectRepository(BaseRepository):
                 gallery.public_sort_by = public_sort_by.value
             if public_sort_order is not None:
                 gallery.public_sort_order = public_sort_order.value
+            if title_font is not None:
+                gallery.title_font = title_font.value
+            if title_position is not None:
+                gallery.title_position = title_position.value
             await self.db.commit()
         except Exception:
             await self.db.rollback()
@@ -293,6 +351,8 @@ class ProjectRepository(BaseRepository):
         cover_display_option: CoverDisplayOption | None = None,
         public_photo_spacing: PhotoSpacing | None = None,
         public_color_scheme: PublicColorScheme | None = None,
+        title_font: TitleFont | None = None,
+        title_position: TitlePosition | None = None,
     ) -> Project | None:
         project = await self.get_project_by_id_and_owner(project_id, owner_id)
         if not project:
@@ -323,6 +383,12 @@ class ProjectRepository(BaseRepository):
         if public_color_scheme is not None:
             project.public_color_scheme = public_color_scheme.value
             updated = True
+        if title_font is not None:
+            project.title_font = title_font.value
+            updated = True
+        if title_position is not None:
+            project.title_position = title_position.value
+            updated = True
 
         if updated:
             await self.db.commit()
@@ -335,13 +401,15 @@ class ProjectRepository(BaseRepository):
         owner_id: uuid.UUID,
         limit: int,
         offset: int,
+        listed_only: bool = False,
     ) -> tuple[list[Photo], int]:
-        """Paginated photos across ALL galleries of a project (listed + direct_only)."""
         base_filters = [
             Gallery.project_id == project_id,
             Gallery.owner_id == owner_id,
             Gallery.is_deleted.is_(False),
         ]
+        if listed_only:
+            base_filters.append(Gallery.project_visibility == ProjectVisibility.LISTED.value)
         count_stmt = select(func.count()).select_from(Photo).join(Photo.gallery).where(*base_filters)
         total = int((await self.db.execute(count_stmt)).scalar() or 0)
 

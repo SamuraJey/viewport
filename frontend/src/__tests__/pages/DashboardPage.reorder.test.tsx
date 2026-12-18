@@ -30,6 +30,8 @@ const makeProject = (id: string, name: string, manualOrder: number): Project => 
   cover_focal_x: 50,
   cover_focal_y: 50,
   cover_display_option: 'centered_title',
+  title_font: 'pt_sans',
+  title_position: 'auto',
   public_photo_spacing: 'medium',
   public_color_scheme: 'light',
 });

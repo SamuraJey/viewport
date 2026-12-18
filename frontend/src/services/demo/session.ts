@@ -1,4 +1,5 @@
 import { isDemoModeEnabled } from '../../lib/demoMode';
+import type { AppearanceTemplate } from '../../types/appearance';
 import type {
   Gallery,
   GalleryPhoto,
@@ -31,6 +32,7 @@ export type DemoSelectionOwnerLookup =
   { kind: 'gallery'; state: DemoGalleryState } | { kind: 'project'; state: DemoProjectState };
 
 export interface DemoPersistedState {
+  appearanceTemplates?: AppearanceTemplate[];
   galleries: DemoGalleryState[];
   projects?: DemoProjectState[];
   user: User;

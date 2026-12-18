@@ -1,45 +1,22 @@
 import type { ReactNode } from 'react';
-import type { CoverDisplayOption, PhotoSpacing, PublicColorScheme } from '../../types/gallery';
+import type { CoverDisplayOption } from '../../types/gallery';
 import type { GalleryPhoto } from '../../types/photo';
+import type { AppearanceDraft, AppearanceScope } from '../../types/appearance';
 
-export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
-
-export const SAVE_STATUS_LABELS: Record<SaveStatus, string> = {
-  idle: '',
-  dirty: 'Unsaved changes',
-  saving: 'Saving changes…',
-  saved: 'All changes saved',
-  error: 'Could not save appearance. Your preview still shows unsaved changes.',
-};
-
-export const AUTOSAVE_DEBOUNCE_MS = 450;
-export const MAX_PREVIEW_PHOTOS = 12;
 export const COVER_PICKER_PAGE_SIZE = 100;
 
-export interface AppearanceDraft {
-  cover_photo_id: string | null;
-  cover_focal_x: number;
-  cover_focal_y: number;
-  cover_display_option: CoverDisplayOption;
-  public_photo_spacing: PhotoSpacing;
-  public_color_scheme: PublicColorScheme;
-}
-
 export interface AppearanceEditorProps {
-  appearanceKey: string;
+  scope: AppearanceScope;
+  id: string;
+  name: string;
   initialDraft: AppearanceDraft;
-  photos: GalleryPhoto[];
-  isLoadingPhotos: boolean;
-  totalPhotoCount: number;
+  galleryIds?: string[];
+  onClose: () => void;
   onLoadCoverPhotos: (opts: { limit: number; offset: number }) => Promise<{
     photos: GalleryPhoto[];
     total: number;
   }>;
   onSaveAppearance: (payload: Partial<AppearanceDraft>) => Promise<AppearanceDraft>;
-  previewTitle: string;
-  previewDate?: string;
-  previewPhotographer?: string;
-  infoTooltip: string;
 }
 
 export const DISPLAY_OPTION_CONFIG: {

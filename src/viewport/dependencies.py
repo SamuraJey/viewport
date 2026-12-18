@@ -17,6 +17,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from viewport.models.db import get_db
+from viewport.repositories.appearance_repository import AppearanceRepository
 from viewport.repositories.gallery_repository import GalleryRepository
 from viewport.repositories.project_repository import ProjectRepository
 from viewport.repositories.selection_repository import SelectionRepository
@@ -30,6 +31,10 @@ logger = logging.getLogger(__name__)
 
 # Global instance of the S3 client (initialized during app startup)
 _s3_client_instance: AsyncS3Client | None = None
+
+
+def get_appearance_repository(db: AsyncSession = Depends(get_db, scope="function")) -> AppearanceRepository:
+    return AppearanceRepository(db)
 
 
 def get_gallery_repository(db: AsyncSession = Depends(get_db, scope="function")) -> GalleryRepository:

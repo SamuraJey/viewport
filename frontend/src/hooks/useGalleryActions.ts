@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useMemo, useEffect, startTransition } from 'react';
+import { useState, useCallback, useRef, useMemo, useEffect, useLayoutEffect, startTransition } from 'react';
 import { useNavigate } from 'react-router';
 import { galleryService } from '../services/galleryService';
 import { photoService } from '../services/photoService';
@@ -9,6 +9,7 @@ import { useModal } from './useModal';
 import { handleApiError } from '../lib/errorHandling';
 import { toast } from 'sonner';
 import { OwnerGalleryPageCache } from '../features/gallery-management/ownerGalleryPageCache';
+import type { AppearanceDraft } from '../types/appearance';
 import type { PhotoRotationResponse } from '../types/photo';
 import type { DownloadOptions } from '../types/download';
 import type {
@@ -36,18 +37,6 @@ interface UseGalleryActionsProps {
   };
 }
 
-const GALLERY_APPEARANCE_UPDATE_KEYS = [
-  'cover_photo_id',
-  'cover_focal_x',
-  'cover_focal_y',
-  'cover_display_option',
-  'public_photo_spacing',
-  'public_color_scheme',
-] as const;
-
-type GalleryAppearanceUpdateKey = (typeof GALLERY_APPEARANCE_UPDATE_KEYS)[number];
-type GalleryAppearanceUpdatePayload = Partial<Pick<GalleryDetail, GalleryAppearanceUpdateKey>>;
-
 export const useGalleryActions = ({
   galleryId,
   parentProjectId,
@@ -70,7 +59,10 @@ export const useGalleryActions = ({
   const [shootingDateInput, setShootingDateInput] = useState('');
   const [isSavingShootingDate, setIsSavingShootingDate] = useState(false);
   const [isSavingPublicSortSettings, setIsSavingPublicSortSettings] = useState(false);
-  const latestGalleryRef = useRef<GalleryDetail | null>(null);
+  const activeGalleryId = useRef(galleryId);
+  useLayoutEffect(() => {
+    activeGalleryId.current = galleryId;
+  }, [galleryId]);
 
   const { error, clearError, handleError } = useErrorHandler();
   const { openConfirm, ConfirmModal, isConfirmationOpen } = useConfirmation();
@@ -162,9 +154,7 @@ export const useGalleryActions = ({
       setPhotoUrls((prev) => prev.filter((photo) => photo.id !== photoId));
       setGallery((prev: GalleryDetail | null) => {
         if (!prev || prev.cover_photo_id !== photoId) return prev;
-        const next = { ...prev, cover_photo_id: null };
-        latestGalleryRef.current = next;
-        return next;
+        return { ...prev, cover_photo_id: null, cover_photo_thumbnail_url: null };
       });
     },
     [pageCache],
@@ -185,7 +175,6 @@ export const useGalleryActions = ({
       try {
         const galleryData = await loadCurrentPage(page, request);
         if (!galleryData) return;
-        latestGalleryRef.current = galleryData;
         const shouldRefreshShareLinks = currentGalleryId !== galleryData.id;
         const fallbackDate = galleryData.shooting_date || galleryData.created_at || '';
         startTransition(() => {
@@ -308,66 +297,36 @@ export const useGalleryActions = ({
     [pageCache, clearError, galleryId, handleError],
   );
 
-  const mergeAppearanceUpdate = useCallback(
-    (base: GalleryDetail, updated: Awaited<ReturnType<typeof galleryService.updateGallery>>) => {
-      const appearanceUpdate =
-        GALLERY_APPEARANCE_UPDATE_KEYS.reduce<GalleryAppearanceUpdatePayload>((acc, key) => {
-          const value = updated[key];
-          return value === undefined ? acc : { ...acc, [key]: value };
-        }, {});
-
-      return {
-        ...base,
-        ...appearanceUpdate,
-        cover_photo_thumbnail_url: updated.cover_photo_thumbnail_url,
-      };
-    },
-    [],
-  );
-
   const handleSaveAppearanceSettings = useCallback(
-    async (payload: GalleryAppearanceUpdatePayload): Promise<GalleryDetail> => {
-      pageCache.clear();
-      clearError();
+    async (payload: Partial<AppearanceDraft>) => {
       try {
         const updated = await galleryService.updateGallery(galleryId, payload);
         pageCache.clear();
-        const baseGallery = latestGalleryRef.current ?? gallery;
-        if (!baseGallery) {
-          const refreshed = await galleryService.getGallery(galleryId);
-          latestGalleryRef.current = refreshed;
-          setGallery(refreshed);
-          return refreshed;
-        }
-
-        const next = mergeAppearanceUpdate(baseGallery, updated);
-        latestGalleryRef.current = next;
-        setGallery(next);
-        return next;
+        setGallery((prev) =>
+          prev?.id === galleryId
+            ? {
+                ...prev,
+                cover_photo_id: updated.cover_photo_id,
+                cover_photo_thumbnail_url: updated.cover_photo_thumbnail_url,
+                cover_focal_x: updated.cover_focal_x,
+                cover_focal_y: updated.cover_focal_y,
+                cover_display_option: updated.cover_display_option,
+                title_font: updated.title_font,
+                title_position: updated.title_position,
+                public_photo_spacing: updated.public_photo_spacing,
+                public_color_scheme: updated.public_color_scheme,
+              }
+            : prev,
+        );
+        return updated;
       } catch (err) {
-        if (payload.cover_photo_id && isNotFoundError(err)) {
+        if (activeGalleryId.current === galleryId && payload.cover_photo_id && isNotFoundError(err)) {
           removePhotoLocally(payload.cover_photo_id);
-          setActionInfo('This photo was already deleted.');
-          const fallbackGallery = gallery ?? latestGalleryRef.current;
-          return fallbackGallery
-            ? ({ ...fallbackGallery, ...payload, cover_photo_id: null } as GalleryDetail)
-            : ({ ...payload, cover_photo_id: null } as GalleryDetail);
         }
-        handleError(err);
         throw err;
       }
     },
-    [
-      gallery,
-      pageCache,
-      galleryId,
-      clearError,
-      handleError,
-      mergeAppearanceUpdate,
-      removePhotoLocally,
-      isNotFoundError,
-      setActionInfo,
-    ],
+    [galleryId, pageCache, removePhotoLocally, isNotFoundError],
   );
 
   const handleDeleteGallery = () => {
@@ -511,14 +470,12 @@ export const useGalleryActions = ({
       pageCache.clear();
       setGallery((prev: GalleryDetail | null) => {
         if (!prev) return null;
-        const next = {
+        return {
           ...prev,
           ...updatedGallery,
           photos: prev.photos,
           total_photos: prev.total_photos,
         };
-        latestGalleryRef.current = next;
-        return next;
       });
       setActionInfo('');
       toast.success('Cover photo updated');
@@ -541,9 +498,7 @@ export const useGalleryActions = ({
       pageCache.clear();
       setGallery((prev: GalleryDetail | null) => {
         if (!prev) return null;
-        const next = { ...prev, cover_photo_id: null };
-        latestGalleryRef.current = next;
-        return next;
+        return { ...prev, cover_photo_id: null };
       });
       toast.success('Cover photo removed');
     } catch (err) {

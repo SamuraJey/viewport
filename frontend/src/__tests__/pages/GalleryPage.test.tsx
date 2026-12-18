@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router';
 import { GalleryPage } from '../../pages/GalleryPage';
 import { useAuthStore } from '../../stores/authStore';
 import { photoService } from '../../services/photoService';
+import { appearanceService } from '../../services/appearanceService';
+import { galleryService } from '../../services/galleryService';
 
 const mockNavigate = vi.fn();
 let mockRouteParams: { id?: string; projectId?: string; galleryId?: string } = { id: '1' };
@@ -54,9 +56,18 @@ const mockGalleryData = {
   total_size_bytes: 37035,
   has_active_share_links: false,
   cover_photo_thumbnail_url: null,
+  cover_focal_x: 50,
+  cover_focal_y: 50,
+  cover_display_option: 'centered_title' as const,
+  public_photo_spacing: 'medium' as const,
+  public_color_scheme: 'light' as const,
+  title_font: 'pt_sans' as const,
+  title_position: 'auto' as const,
   photos: [
     {
       id: 'photo1',
+      media_type: 'image' as const,
+      status: 'successful' as const,
       url: '/api/photos/photo1.jpg',
       thumbnail_url: '/api/photos/photo1_thumb.jpg',
       filename: 'photo1.jpg',
@@ -66,6 +77,8 @@ const mockGalleryData = {
     },
     {
       id: 'photo2',
+      media_type: 'image' as const,
+      status: 'successful' as const,
       url: '/api/photos/photo2.jpg',
       thumbnail_url: '/api/photos/photo2_thumb.jpg',
       filename: 'photo2.jpg',
@@ -75,6 +88,8 @@ const mockGalleryData = {
     },
     {
       id: 'photo3',
+      media_type: 'image' as const,
+      status: 'successful' as const,
       url: '/api/photos/photo3.jpg',
       thumbnail_url: '/api/photos/photo3_thumb.jpg',
       filename: 'photo3.jpg',
@@ -147,6 +162,13 @@ const mockProjectDetail = {
 };
 
 // Mock services
+vi.mock('../../services/appearanceService', () => ({
+  appearanceService: {
+    getPreview: vi.fn(),
+    listTemplates: vi.fn().mockResolvedValue([]),
+  },
+}));
+
 vi.mock('../../services/galleryService', () => ({
   galleryService: {
     getGallery: vi.fn(),
@@ -264,6 +286,14 @@ const GalleryPageWrapper = () => {
   );
 };
 
+const openCoverPicker = async () => {
+  await userEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Open editor' }));
+  await userEvent.click(await screen.findByRole('tab', { name: 'Cover' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Choose cover' }));
+  return screen.findByRole('dialog', { name: 'Choose cover' });
+};
+
 const openGalleryActions = async (user = userEvent.setup()) => {
   const trigger = await screen.findByRole('button', { name: /more gallery actions/i });
   // The real popover closes when its trigger disappears. jsdom has no layout.
@@ -312,6 +342,22 @@ describe('GalleryPage', () => {
 
     mockRouteParams = { id: '1' };
     vi.mocked(galleryService.getGallery).mockResolvedValue(mockGalleryData);
+    const cover = {
+      photo_id: 'public-first',
+      thumbnail_url: '/public/thumbnail.jpg',
+      full_url: '/public/first.jpg',
+    };
+    vi.mocked(appearanceService.getPreview).mockResolvedValue({
+      title: 'Public gallery title',
+      date: '02.01.2024',
+      photographer: 'Public Photographer',
+      galleries: [],
+      active_gallery_id: null,
+      photos: [cover],
+      total_photos: 1,
+      cover,
+      automatic_cover: cover,
+    });
     vi.mocked(projectService.getProject).mockResolvedValue(mockProjectDetail as any);
     vi.mocked(shareLinkService.getShareLinks).mockResolvedValue([]);
     vi.mocked(shareLinkService.getGallerySelections).mockResolvedValue([]);
@@ -671,58 +717,45 @@ describe('GalleryPage', () => {
   });
 
   describe('Photo Actions', () => {
-    it('renders appearance cover preview with public date and photographer labels', async () => {
+    it('loads public preview metadata only after opening the gallery studio', async () => {
       render(<GalleryPageWrapper />);
+      await userEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
+      const open = await screen.findByRole('button', { name: 'Open editor' });
+      expect(appearanceService.getPreview).not.toHaveBeenCalled();
 
-      await userEvent.click(await screen.findByRole('tab', { name: /appearance/i }));
-
-      expect(await screen.findAllByText('01.01.2024')).not.toHaveLength(0);
-      expect(screen.getAllByText('By Test Shooter')).not.toHaveLength(0);
-      expect(screen.queryByText('2024-01-01')).not.toBeInTheDocument();
+      await userEvent.click(open);
+      const frame = await screen.findByTitle<HTMLIFrameElement>('Gallery preview');
+      await waitFor(() => {
+        expect(frame.contentDocument?.body).toHaveTextContent('Public gallery title');
+        expect(frame.contentDocument?.body).toHaveTextContent('02.01.2024');
+        expect(frame.contentDocument?.body).toHaveTextContent('By Public Photographer');
+      });
+      expect(appearanceService.getPreview).toHaveBeenCalledWith('gallery', '1', { offset: 0 });
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(open).toHaveFocus());
     });
 
-    it('selects a cover photo from the appearance picker dialog', async () => {
-      const { galleryService } = await import('../../services/galleryService');
-      vi.mocked(galleryService.updateGallery).mockResolvedValue({
+    it('only publishes the selected cover after Save', async () => {
+      vi.mocked(galleryService.updateGallery).mockResolvedValueOnce({
         ...mockGalleryData,
         cover_photo_id: 'photo2',
-        cover_focal_x: 50,
-        cover_focal_y: 50,
-        cover_display_option: 'centered_title',
-        public_photo_spacing: 'medium',
-        public_color_scheme: 'light',
-      } as any);
+      });
 
       render(<GalleryPageWrapper />);
-
-      await userEvent.click(await screen.findByRole('tab', { name: /appearance/i }));
-      await userEvent.click(screen.getByRole('button', { name: /^select cover image$/i }));
-
-      const pickerDialog = await screen.findByRole('dialog', { name: /select cover image/i });
+      const pickerDialog = await openCoverPicker();
       await userEvent.click(
-        within(pickerDialog).getByRole('button', {
-          name: /preview photo2\.jpg full screen/i,
-        }),
+        within(pickerDialog).getByRole('button', { name: /preview photo2\.jpg full screen/i }),
       );
-
       expect(mockOpenLightbox).toHaveBeenCalledWith(1);
-      expect(galleryService.updateGallery).not.toHaveBeenCalled();
 
       await userEvent.click(
         within(pickerDialog).getByRole('button', { name: /select photo2\.jpg as cover/i }),
       );
-
-      await waitFor(
-        () => {
-          expect(galleryService.updateGallery).toHaveBeenCalledWith(
-            '1',
-            expect.objectContaining({ cover_photo_id: 'photo2' }),
-          );
-        },
-        { timeout: 1200 },
-      );
-
-      expect(screen.queryByRole('dialog', { name: /select cover image/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Choose cover' })).not.toBeInTheDocument();
+      expect(galleryService.updateGallery).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(galleryService.updateGallery).toHaveBeenCalledExactlyOnceWith('1', { cover_photo_id: 'photo2' });
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     });
 
     it('loads more photos automatically near the cover picker edge', async () => {
@@ -733,6 +766,8 @@ describe('GalleryPage', () => {
         const photoNumber = index + 1;
         return {
           id: `photo${photoNumber}`,
+          media_type: 'image' as const,
+          status: 'successful' as const,
           url: `/api/photos/photo${photoNumber}.jpg`,
           thumbnail_url: `/api/photos/photo${photoNumber}_thumb.jpg`,
           filename: `photo${photoNumber}.jpg`,
@@ -754,10 +789,7 @@ describe('GalleryPage', () => {
 
       render(<GalleryPageWrapper />);
 
-      await userEvent.click(await screen.findByRole('tab', { name: /appearance/i }));
-      await userEvent.click(screen.getByRole('button', { name: /^select cover image$/i }));
-
-      const pickerDialog = await screen.findByRole('dialog', { name: /select cover image/i });
+      const pickerDialog = await openCoverPicker();
 
       await waitFor(() => {
         expect(within(pickerDialog).getByText('photo5.jpg')).toBeInTheDocument();
@@ -770,11 +802,11 @@ describe('GalleryPage', () => {
         within(pickerDialog).getAllByRole('button', { name: /^select photo\d\.jpg as cover$/i }),
       ).toHaveLength(5);
       await userEvent.click(
-        within(pickerDialog).getByRole('button', { name: 'Close cover image picker' }),
+        within(pickerDialog).getByRole('button', { name: 'Close cover picker' }),
       );
       await waitFor(() => {
         expect(
-          screen.queryByRole('dialog', { name: /select cover image/i }),
+          screen.queryByRole('dialog', { name: 'Choose cover' }),
         ).not.toBeInTheDocument();
       });
     });

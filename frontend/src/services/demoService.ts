@@ -18,6 +18,8 @@ import type {
   ProjectListQueryOptions,
   ProjectListResponse,
   PublicColorScheme,
+  PublicPhoto,
+  SharedProjectShare,
   OwnerSelectionDetail,
   OwnerSelectionRow,
   ShareLinkCreateRequest,
@@ -47,6 +49,17 @@ import type {
   SortOrder,
 } from '../types';
 import { ApiError } from '../lib/errorHandling';
+import type {
+  AppearanceApplyConfirmation,
+  AppearanceDraft,
+  AppearancePreview,
+  AppearanceScope,
+  AppearanceStyle,
+  AppearanceTemplate,
+  PreviewOptions,
+  TitleFont,
+  TitlePosition,
+} from '../types/appearance';
 import { isDemoModeEnabled } from '../lib/demoMode';
 import type { PhotoRotationItem, PhotoRotationResponse } from '../types/photo';
 import { canRotatePhoto, rotateThumbnail } from '../lib/photoRotation';
@@ -64,9 +77,8 @@ import { DEMO_OWNER_ID, makeDemoId, nowIso } from './demo/ids';
 import { DemoAccount } from './demo/account';
 import { DemoMedia } from './demo/media';
 
-const formatShareDate = (value?: string | null): string => {
-  if (!value) return '';
-  const parsed = new Date(value);
+const formatShareDate = (source: Gallery | Project): string => {
+  const parsed = new Date(source.shooting_date || source.created_at);
   if (Number.isNaN(parsed.getTime())) return '';
   const day = String(parsed.getUTCDate()).padStart(2, '0');
   const month = String(parsed.getUTCMonth() + 1).padStart(2, '0');
@@ -79,31 +91,117 @@ const DEFAULT_GALLERY_APPEARANCE = {
   cover_display_option: 'centered_title',
   public_photo_spacing: 'medium',
   public_color_scheme: 'light',
-} satisfies Pick<
-  Gallery,
-  | 'cover_focal_x'
-  | 'cover_focal_y'
-  | 'cover_display_option'
-  | 'public_photo_spacing'
-  | 'public_color_scheme'
->;
+  title_font: 'pt_sans',
+  title_position: 'auto',
+} satisfies Omit<AppearanceDraft, 'cover_photo_id'>;
 
 const DEFAULT_PROJECT_APPEARANCE = {
-  cover_photo_id: null as string | null,
-  cover_focal_x: 50,
-  cover_focal_y: 50,
-  cover_display_option: 'centered_title',
-  public_photo_spacing: 'medium',
-  public_color_scheme: 'light',
-} satisfies Pick<
-  Project,
-  | 'cover_photo_id'
-  | 'cover_focal_x'
-  | 'cover_focal_y'
-  | 'cover_display_option'
-  | 'public_photo_spacing'
-  | 'public_color_scheme'
->;
+  ...DEFAULT_GALLERY_APPEARANCE,
+  cover_photo_id: null,
+} satisfies AppearanceDraft;
+
+const publicAppearance = (source: Gallery | Project) => ({
+  cover_focal_x: source.cover_focal_x,
+  cover_focal_y: source.cover_focal_y,
+  cover_display_option: source.cover_display_option,
+  title_font: source.title_font,
+  title_position: source.title_position,
+  photo_spacing: source.public_photo_spacing,
+  color_scheme: source.public_color_scheme,
+});
+
+const isPublicMediaReady = (photo: GalleryPhoto): boolean =>
+  photo.status === 'successful' && Boolean(photo.thumbnail_url) &&
+  Boolean(photo.media_type === 'video' ? photo.playback_url : photo.url);
+
+const toPublicPhoto = (photo: GalleryPhoto): PublicPhoto => ({
+  photo_id: photo.id,
+  filename: photo.filename,
+  full_url: photo.media_type === 'video' ? photo.playback_url! : photo.url,
+  thumbnail_url: photo.thumbnail_url,
+  media_type: photo.media_type,
+  playback_url: photo.playback_url ?? null,
+  duration_ms: photo.duration_ms ?? null,
+  width: photo.width,
+  height: photo.height,
+});
+
+const compareNames = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
+
+const compareDisplayNames = (left: GalleryPhoto, right: GalleryPhoto) =>
+  compareNames(left.filename, right.filename) || compareNames(left.id, right.id);
+
+const publicGalleryPage = (
+  state: DemoGalleryState | undefined,
+  { offset = 0, limit }: SharedGalleryQueryOptions,
+) => {
+  const ready = state ? state.photos.filter(isPublicMediaReady) : [];
+  const sortBy = state?.gallery.public_sort_by;
+  const direction = state?.gallery.public_sort_order === 'desc' ? -1 : 1;
+  ready.sort((left, right) => {
+    const delta = sortBy === 'uploaded_at'
+      ? Date.parse(left.uploaded_at) - Date.parse(right.uploaded_at)
+      : sortBy === 'file_size'
+        ? left.file_size - right.file_size
+        : compareNames(left.filename.toLowerCase(), right.filename.toLowerCase());
+    return (delta || compareNames(left.id, right.id)) * direction;
+  });
+
+  const start = Math.max(0, offset);
+  const end = limit === undefined ? ready.length : Math.min(start + limit, ready.length);
+  const photos: PublicPhoto[] = [];
+  for (let i = start; i < end; i++) photos.push(toPublicPhoto(ready[i]));
+  return { photos, total_photos: ready.length, first: ready[0] };
+};
+
+const galleryCover = (state: DemoGalleryState) => {
+  const id = state.gallery.cover_photo_id;
+  return id ? state.photos.find((photo) => photo.id === id && isPublicMediaReady(photo)) : undefined;
+};
+
+const projectCover = (project: Project, listed: DemoGalleryState[]) => {
+  if (!project.cover_photo_id) return;
+  for (const { photos } of listed) {
+    const cover = photos.find((photo) => photo.id === project.cover_photo_id && isPublicMediaReady(photo));
+    if (cover) return cover;
+  }
+};
+
+// The project header uses filename order even if the gallery has a different public sort.
+const automaticProjectCover = (first?: DemoGalleryState) => {
+  if (!first) return;
+  const selected = galleryCover(first);
+  if (selected) return selected;
+  let earliest: GalleryPhoto | undefined;
+  for (const photo of first.photos) {
+    if (isPublicMediaReady(photo) && (!earliest || compareDisplayNames(photo, earliest) < 0)) {
+      earliest = photo;
+    }
+  }
+  return earliest;
+};
+
+const publicGallerySummary = ({ gallery, photos }: DemoGalleryState) => {
+  let photo_count = 0;
+  for (const photo of photos) {
+    if (isPublicMediaReady(photo)) photo_count++;
+  }
+  return { gallery_id: gallery.id, gallery_name: gallery.name, photo_count };
+};
+
+const publicGalleryStats = ({ gallery, photos }: DemoGalleryState) => {
+  let size = 0;
+  let thumbnail: GalleryPhoto | undefined;
+  for (const photo of photos) {
+    if (!isPublicMediaReady(photo)) continue;
+    size += photo.file_size;
+    if (!thumbnail || photo.id === gallery.cover_photo_id ||
+      (thumbnail.id !== gallery.cover_photo_id && photo.uploaded_at > thumbnail.uploaded_at)) {
+      thumbnail = photo;
+    }
+  }
+  return { size, thumbnail: thumbnail?.thumbnail_url ?? null };
+};
 
 const normalizeSelectionSessionMap = (
   sessionMap: DemoSelectionState['selectionSessions'],
@@ -590,11 +688,13 @@ class DemoServiceStore {
   private readonly session = new DemoSession();
   private galleries: DemoGalleryState[];
   private projects: DemoProjectState[];
+  private appearanceTemplates: AppearanceTemplate[];
   private readonly account: DemoAccount;
   private readonly media: DemoMedia;
 
   constructor() {
     const restored = ensureProjectRecords(ensureProjectDemoContent(this.session.load(this.restoreMediaUrls)));
+    this.appearanceTemplates = restored?.appearanceTemplates ?? [];
     this.account = new DemoAccount(restored?.user, () => this.persistState());
     this.media = new DemoMedia({
       gallery: (galleryId) => this.getGalleryState(galleryId),
@@ -607,11 +707,13 @@ class DemoServiceStore {
     });
     this.galleries = (restored?.galleries || seedState()).map((galleryState) => ({
       ...galleryState,
+      gallery: { ...DEFAULT_GALLERY_APPEARANCE, ...galleryState.gallery },
       selectionSessions: normalizeSelectionSessionMap(galleryState.selectionSessions),
     }));
     this.projects = (restored ? (restored.projects ?? []) : buildInitialProjectState()).map(
       (projectState) => ({
         ...projectState,
+        project: { ...DEFAULT_PROJECT_APPEARANCE, ...projectState.project },
         selectionSessions: normalizeSelectionSessionMap(projectState.selectionSessions),
       }),
     );
@@ -635,10 +737,65 @@ class DemoServiceStore {
 
   private persistState(): void {
     this.session.save({
+      appearanceTemplates: this.appearanceTemplates,
       galleries: this.galleries,
       projects: this.projects,
       user: this.account.getUser(),
     });
+  }
+
+  async listTemplates(): Promise<AppearanceTemplate[]> {
+    return structuredClone(this.appearanceTemplates).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async createTemplate(name: string, style: AppearanceStyle): Promise<AppearanceTemplate> {
+    name = name.trim();
+    if (!name || [...name].length > 64 || Object.keys(style).length !== 5 ||
+      !['centered_title', 'minimalist', 'text_block'].includes(style.cover_display_option) ||
+      !['pt_sans', 'pt_serif', 'oswald'].includes(style.title_font) ||
+      !/^(auto|(top|middle|bottom)_(left|center|right))$/.test(style.title_position) ||
+      !['light', 'dark'].includes(style.public_color_scheme) ||
+      !['small', 'medium', 'large'].includes(style.public_photo_spacing)) {
+      throw this.createValidationError('Invalid template');
+    }
+    if (this.appearanceTemplates.some((entry) => entry.name === name)) {
+      throw this.createConflictError('Template name already exists');
+    }
+    const entry = { id: makeDemoId(), name, style: { ...style } };
+    this.appearanceTemplates.push(entry);
+    this.persistState();
+    return structuredClone(entry);
+  }
+
+  async deleteTemplate(id: string): Promise<void> {
+    const index = this.appearanceTemplates.findIndex((entry) => entry.id === id);
+    if (index < 0) throw this.createNotFoundError('Template not found');
+    this.appearanceTemplates.splice(index, 1);
+    this.persistState();
+  }
+
+  async applyToGalleries(
+    projectId: string,
+    confirmation: AppearanceApplyConfirmation,
+  ): Promise<{ applied_count: number }> {
+    const project = this.projects.find(({project}) => project.id === projectId)?.project;
+    if (!project) throw this.createNotFoundError('Project not found');
+    const { cover_display_option, public_photo_spacing, public_color_scheme, title_font, title_position } = project;
+    const style = { cover_display_option, public_photo_spacing, public_color_scheme, title_font, title_position };
+    const galleries = this.galleries.filter(({ gallery }) => gallery.project_id === projectId);
+    const expectedIds = new Set(confirmation.gallery_ids);
+    if (
+      expectedIds.size !== galleries.length ||
+      galleries.some(({ gallery }) => !expectedIds.has(gallery.id)) ||
+      (Object.keys(style) as (keyof AppearanceStyle)[]).some(
+        (key) => style[key] !== confirmation.style[key],
+      )
+    ) {
+      throw this.createConflictError('The saved project style or galleries changed');
+    }
+    for (const { gallery } of galleries) Object.assign(gallery, style);
+    this.persistState();
+    return { applied_count: galleries.length };
   }
 
   private createNotFoundError(message: string): ApiError {
@@ -899,6 +1056,8 @@ class DemoServiceStore {
         cover_focal_x,
         cover_focal_y,
         cover_display_option,
+        title_font,
+        title_position,
         public_photo_spacing,
         public_color_scheme,
       } = entry.project;
@@ -932,6 +1091,8 @@ class DemoServiceStore {
           cover_focal_x: cover_focal_x ?? 50,
           cover_focal_y: cover_focal_y ?? 50,
           cover_display_option: cover_display_option ?? 'centered_title',
+          title_font: title_font ?? 'pt_sans',
+          title_position: title_position ?? 'auto',
           public_photo_spacing: public_photo_spacing ?? 'medium',
           public_color_scheme: public_color_scheme ?? 'light',
         },
@@ -1358,6 +1519,8 @@ class DemoServiceStore {
       cover_focal_x?: number;
       cover_focal_y?: number;
       cover_display_option?: CoverDisplayOption;
+      title_font?: TitleFont;
+      title_position?: TitlePosition;
       public_photo_spacing?: PhotoSpacing;
       public_color_scheme?: PublicColorScheme;
     },
@@ -1377,6 +1540,8 @@ class DemoServiceStore {
       cover_focal_x: payload.cover_focal_x ?? state.project.cover_focal_x,
       cover_focal_y: payload.cover_focal_y ?? state.project.cover_focal_y,
       cover_display_option: payload.cover_display_option ?? state.project.cover_display_option,
+      title_font: payload.title_font ?? state.project.title_font,
+      title_position: payload.title_position ?? state.project.title_position,
       public_photo_spacing: payload.public_photo_spacing ?? state.project.public_photo_spacing,
       public_color_scheme: payload.public_color_scheme ?? state.project.public_color_scheme,
     };
@@ -1443,28 +1608,22 @@ class DemoServiceStore {
 
   async getProjectPhotos(
     projectId: string,
-    opts: { limit?: number; offset?: number } = {},
+    opts: { limit?: number; offset?: number; listed_only?: boolean } = {},
   ): Promise<{ photos: GalleryPhoto[]; total: number }> {
-    const projectGalleries = this.galleries
-      .filter((entry) => entry.gallery.project_id === projectId)
-      .sort(
-        (left, right) =>
-          (left.gallery.project_position ?? 0) - (right.gallery.project_position ?? 0),
-      );
-
-    const allPhotos: GalleryPhoto[] = [];
-    for (const galleryState of projectGalleries) {
-      const sortedPhotos = [...galleryState.photos].sort((left, right) =>
-        left.filename.localeCompare(right.filename),
-      );
-      allPhotos.push(...sortedPhotos);
-    }
-
-    const total = allPhotos.length;
-    const limit = opts.limit ?? total;
+    const projectGalleries = this.getProjectGalleryStates(projectId, opts.listed_only ?? false);
     const offset = Math.max(0, opts.offset ?? 0);
-    const photos = allPhotos.slice(offset, offset + limit);
-
+    const end = offset + (opts.limit ?? Infinity);
+    const photos: GalleryPhoto[] = [];
+    let total = 0;
+    for (const state of projectGalleries) {
+      const start = total;
+      total += state.photos.length;
+      if (total <= offset || start >= end) continue;
+      const ordered = [...state.photos].sort(compareDisplayNames);
+      for (let i = Math.max(offset, start); i < Math.min(end, total); i++) {
+        photos.push(ordered[i - start]);
+      }
+    }
     return { photos, total };
   }
 
@@ -1596,6 +1755,8 @@ class DemoServiceStore {
       cover_focal_x?: number;
       cover_focal_y?: number;
       cover_display_option?: CoverDisplayOption;
+      title_font?: TitleFont;
+      title_position?: TitlePosition;
       public_photo_spacing?: PhotoSpacing;
       public_color_scheme?: PublicColorScheme;
     },
@@ -1632,6 +1793,8 @@ class DemoServiceStore {
       cover_focal_y: payload.cover_focal_y ?? state.gallery.cover_focal_y ?? 50,
       cover_display_option:
         payload.cover_display_option ?? state.gallery.cover_display_option ?? 'centered_title',
+      title_font: payload.title_font ?? state.gallery.title_font,
+      title_position: payload.title_position ?? state.gallery.title_position,
       public_photo_spacing:
         payload.public_photo_spacing ?? state.gallery.public_photo_spacing ?? 'medium',
       public_color_scheme:
@@ -1767,14 +1930,25 @@ class DemoServiceStore {
     return null;
   }
 
-  private getListedProjectGalleryStates(projectId: string): DemoGalleryState[] {
+  private getProjectGalleryStates(projectId: string, listedOnly = true): DemoGalleryState[] {
+    const ownerId = this.account.getUser().id;
     return this.galleries
-      .filter((entry) => entry.gallery.project_id === projectId)
-      .filter((entry) => (entry.gallery.project_visibility ?? 'listed') === 'listed')
-      .sort(
-        (left, right) =>
-          (left.gallery.project_position ?? 0) - (right.gallery.project_position ?? 0),
+      .filter(({ gallery }) =>
+        gallery.project_id === projectId && gallery.owner_id === ownerId &&
+        (!listedOnly || (gallery.project_visibility ?? 'listed') === 'listed'),
+      )
+      .sort(({ gallery: left }, { gallery: right }) =>
+        (left.project_position ?? 0) - (right.project_position ?? 0) ||
+        Date.parse(left.created_at) - Date.parse(right.created_at) ||
+        compareNames(left.id, right.id),
       );
+  }
+
+  private resolveProjectTab(listed: DemoGalleryState[], galleryId?: string) {
+    if (galleryId === undefined) return listed[0];
+    const tab = listed.find(({ gallery }) => gallery.id === galleryId);
+    if (!tab) throw this.createNotFoundError('Gallery not found');
+    return tab;
   }
 
   private getSelectablePhotosForShareLink(shareId: string): Array<{
@@ -1793,7 +1967,7 @@ class DemoServiceStore {
       }));
     }
 
-    return this.getListedProjectGalleryStates(owner.state.project.id).flatMap((entry) =>
+    return this.getProjectGalleryStates(owner.state.project.id).flatMap((entry) =>
       entry.photos.map((photo) => ({
         photo,
         gallery: entry.gallery,
@@ -2099,36 +2273,40 @@ class DemoServiceStore {
     };
   }
 
-  private sortSharedPhotos(
-    photos: GalleryPhoto[],
-    sortBy: GalleryPhotoSortBy,
-    order: SortOrder,
-  ): GalleryPhoto[] {
-    const direction = order === 'asc' ? 1 : -1;
+  async getPreview(
+    scope: AppearanceScope,
+    id: string,
+    { gallery_id, offset = 0 }: PreviewOptions = {},
+  ): Promise<AppearancePreview> {
+    if (!Number.isInteger(offset) || offset < 0) throw this.createValidationError('Invalid offset');
+    const user = this.account.getUser();
+    const project = scope === 'project'
+      ? this.projects.find(({ project }) => project.id === id && project.owner_id === user.id)?.project
+      : undefined;
+    if (scope === 'project' && !project) throw this.createNotFoundError('Project not found');
 
-    return [...photos].sort((left, right) => {
-      if (sortBy === 'uploaded_at') {
-        const timestampDelta = Date.parse(left.uploaded_at) - Date.parse(right.uploaded_at);
-        if (timestampDelta !== 0) {
-          return timestampDelta * direction;
-        }
-      } else if (sortBy === 'file_size') {
-        const fileSizeDelta = (left.file_size || 0) - (right.file_size || 0);
-        if (fileSizeDelta !== 0) {
-          return fileSizeDelta * direction;
-        }
-      } else {
-        const filenameDelta = left.filename.localeCompare(right.filename, undefined, {
-          sensitivity: 'base',
-          numeric: true,
-        });
-        if (filenameDelta !== 0) {
-          return filenameDelta * direction;
-        }
-      }
+    const listed = project ? this.getProjectGalleryStates(id) : [];
+    const active = project ? this.resolveProjectTab(listed, gallery_id) : this.getGalleryState(id);
+    const source = project ?? active.gallery;
+    if (source.owner_id !== user.id) throw this.createNotFoundError('Gallery not found');
 
-      return left.id.localeCompare(right.id);
-    });
+    const { first, photos, total_photos } = publicGalleryPage(active, { offset, limit: 100 });
+    const automatic = project
+      ? automaticProjectCover(listed[0]) ?? (active && galleryCover(active)) ?? first
+      : first;
+    const saved = project ? projectCover(project, listed) : galleryCover(active);
+    const automatic_cover = automatic ? toPublicPhoto(automatic) : null;
+    return {
+      title: source.name,
+      date: formatShareDate(source),
+      photographer: user.display_name ?? '',
+      cover: saved && saved !== automatic ? toPublicPhoto(saved) : automatic_cover,
+      automatic_cover,
+      galleries: listed.map(publicGallerySummary),
+      active_gallery_id: project ? active?.gallery.id ?? null : null,
+      photos,
+      total_photos,
+    };
   }
 
   private readonly projectViewTimes = new Map<string, number>();
@@ -2137,202 +2315,84 @@ class DemoServiceStore {
     shareId: string,
     options?: SharedGalleryQueryOptions,
   ): Promise<SharedGallery> {
-    const galleryState = this.findByShareId(shareId);
-    if (galleryState) {
-      const shareLink = galleryState.shareLinks.find((link) => link.id === shareId);
-      if (shareLink) {
+    const direct = this.findByShareId(shareId);
+    const photographer = this.account.getUser().display_name ?? '';
+    let active: DemoGalleryState;
+    let navigation: SharedProjectShare | undefined;
+    let activeSize = 0;
+    if (direct) {
+      active = direct;
+      activeSize = publicGalleryStats(active).size;
+      const shareLink = direct.shareLinks.find((link) => link.id === shareId);
+      if (shareLink && !options?.offset) {
         shareLink.views += 1;
         this.persistState();
       }
+    } else {
+      const state = this.findProjectByShareId(shareId);
+      if (!state) throw this.createNotFoundError('Gallery not found or link expired');
+      const { project } = state;
+      const listed = this.getProjectGalleryStates(project.id);
+      if (!listed.length) throw this.createNotFoundError('Gallery not found or link expired');
+      active = this.resolveProjectTab(listed, options?.galleryId);
 
-      const sortBy: GalleryPhotoSortBy = galleryState.gallery.public_sort_by ?? 'original_filename';
-      const sortOrder: SortOrder = galleryState.gallery.public_sort_order ?? 'asc';
-      const sortedPhotos = this.sortSharedPhotos(galleryState.photos, sortBy, sortOrder);
-      const totalSizeBytes = galleryState.photos.reduce(
-        (sum, photo) => sum + (photo.file_size || 0),
-        0,
-      );
+      const shareLink = state.shareLinks.find((link) => link.id === shareId);
+      const now = Date.now();
+      if (shareLink && now - (this.projectViewTimes.get(shareId) ?? -Infinity) >= 120_000) {
+        this.projectViewTimes.set(shareId, now);
+        shareLink.views += 1;
+        this.recalculateProjects();
+        this.persistState();
+      }
 
-      const safeOffset = Math.max(0, options?.offset || 0);
-      const limit = options?.limit ?? sortedPhotos.length;
-      const photos = sortedPhotos.slice(safeOffset, safeOffset + limit);
-
-      return {
-        scope_type: 'gallery',
-        gallery_name: galleryState.gallery.name,
-        photographer: this.account.getPhotographerName(),
-        date: formatShareDate(galleryState.gallery.shooting_date),
+      const cover = projectCover(project, listed) ?? automaticProjectCover(listed[0]);
+      let totalSize = 0;
+      const galleries = listed.map((entry) => {
+        const { size, thumbnail } = publicGalleryStats(entry);
+        totalSize += size;
+        if (entry === active) activeSize = size;
+        return {
+          ...publicGallerySummary(entry),
+          cover_thumbnail_url: thumbnail,
+          route_path: `/share/${shareId}/galleries/${entry.gallery.id}`,
+          direct_share_path: null,
+        };
+      });
+      navigation = {
+        scope_type: 'project',
+        project_id: project.id,
+        project_name: project.name,
+        photographer,
+        date: formatShareDate(project),
         site_url: window.location.origin,
-        total_photos: sortedPhotos.length,
-        total_size_bytes: totalSizeBytes,
-        project_id: galleryState.gallery.project_id ?? null,
-        project_name: galleryState.gallery.project_name ?? null,
-        parent_share_id: null,
-        cover: (() => {
-          const coverPhoto =
-            galleryState.photos.find((photo) => photo.id === galleryState.gallery.cover_photo_id) ||
-            galleryState.photos[0];
-          if (!coverPhoto) return null;
-          return {
-            photo_id: coverPhoto.id,
-            full_url: coverPhoto.url || '',
-            thumbnail_url: coverPhoto.thumbnail_url || '',
-            media_type: coverPhoto.media_type as 'image' | 'video' | undefined,
-            playback_url: coverPhoto.playback_url ?? null,
-          };
-        })(),
-        appearance: {
-          cover_focal_x: galleryState.gallery.cover_focal_x ?? 50,
-          cover_focal_y: galleryState.gallery.cover_focal_y ?? 50,
-          cover_display_option: galleryState.gallery.cover_display_option ?? 'centered_title',
-          photo_spacing: galleryState.gallery.public_photo_spacing ?? 'medium',
-          color_scheme: galleryState.gallery.public_color_scheme ?? 'light',
-        },
-        photos: photos.map((photo) => ({
-          photo_id: photo.id,
-          filename: photo.filename,
-          full_url: photo.url,
-          thumbnail_url: photo.thumbnail_url,
-          media_type: photo.media_type,
-          playback_url: photo.playback_url ?? null,
-          duration_ms: photo.duration_ms ?? null,
-        })),
+        cover: cover ? toPublicPhoto(cover) : null,
+        total_listed_galleries: galleries.length,
+        total_listed_photos: galleries.reduce((sum, item) => sum + item.photo_count, 0),
+        total_size_bytes: totalSize,
+        appearance: publicAppearance(project),
+        galleries,
       };
+      if (options?.galleryId === undefined) return navigation;
     }
 
-    const projectState = this.findProjectByShareId(shareId);
-    if (!projectState) {
-      throw this.createNotFoundError('Gallery not found or link expired');
-    }
-    const nestedGalleryId = options?.galleryId;
-    const listedFolderStates = this.galleries
-      .filter((entry) => entry.gallery.project_id === projectState.project.id)
-      .filter((entry) => (entry.gallery.project_visibility ?? 'listed') === 'listed');
-    const folderState = nestedGalleryId
-      ? listedFolderStates.find((entry) => entry.gallery.id === nestedGalleryId)
-      : undefined;
-    if (nestedGalleryId && !folderState) {
-      throw this.createNotFoundError('Gallery not found');
-    }
-    if (listedFolderStates.length === 0) {
-      throw this.createNotFoundError('Gallery not found or link expired');
-    }
-
-    const shareLink = projectState.shareLinks.find((link) => link.id === shareId);
-    const now = Date.now();
-    if (shareLink && now - (this.projectViewTimes.get(shareId) ?? -Infinity) >= 120_000) {
-      this.projectViewTimes.set(shareId, now);
-      shareLink.views += 1;
-      this.recalculateProjects();
-      this.persistState();
-    }
-    const listedFolders = listedFolderStates
-      .map((entry) => toGalleryWithComputedFields(entry))
-      .sort((left, right) => (left.project_position ?? 0) - (right.project_position ?? 0));
-    const projectTotalSizeBytes = listedFolderStates.reduce(
-      (sum, entry) =>
-        sum + entry.photos.reduce((photoSum, photo) => photoSum + (photo.file_size || 0), 0),
-      0,
-    );
-    const projectCoverPhotoId = projectState.project.cover_photo_id;
-    const projectCoverPhoto = projectCoverPhotoId
-      ? listedFolderStates
-          .flatMap((entry) => entry.photos)
-          .find((photo) => photo.id === projectCoverPhotoId)
-      : null;
-    const leftmostPhoto = listedFolderStates[0]?.photos[0] ?? null;
-    const effectiveCoverPhoto = projectCoverPhoto ?? leftmostPhoto;
-    const projectNavigation = {
-      scope_type: 'project' as const,
-      project_id: projectState.project.id,
-      project_name: projectState.project.name,
-      photographer: this.account.getPhotographerName(),
-      date: formatShareDate(projectState.project.shooting_date),
+    const { first, photos, total_photos } = publicGalleryPage(active, options ?? {});
+    const cover = !navigation?.cover && (galleryCover(active) ?? first);
+    return {
+      scope_type: 'gallery',
+      gallery_name: active.gallery.name,
+      photographer,
+      date: formatShareDate(active.gallery),
       site_url: window.location.origin,
-      cover: effectiveCoverPhoto
-        ? {
-            photo_id: effectiveCoverPhoto.id,
-            full_url: effectiveCoverPhoto.url,
-            thumbnail_url: effectiveCoverPhoto.thumbnail_url,
-            media_type: effectiveCoverPhoto.media_type as 'image' | 'video' | undefined,
-            playback_url: effectiveCoverPhoto.playback_url ?? null,
-          }
-        : null,
-      total_listed_galleries: listedFolders.length,
-      total_listed_photos: listedFolders.reduce(
-        (sum, folder) => sum + (folder.photo_count || 0),
-        0,
-      ),
-      total_size_bytes: projectTotalSizeBytes,
-      appearance: {
-        cover_focal_x: projectState.project.cover_focal_x ?? 50,
-        cover_focal_y: projectState.project.cover_focal_y ?? 50,
-        cover_display_option: projectState.project.cover_display_option ?? 'centered_title',
-        photo_spacing: projectState.project.public_photo_spacing ?? 'medium',
-        color_scheme: projectState.project.public_color_scheme ?? 'light',
-      },
-      galleries: listedFolders.map((folder) => ({
-        gallery_id: folder.id,
-        gallery_name: folder.name,
-        photo_count: folder.photo_count,
-        cover_thumbnail_url: folder.cover_photo_thumbnail_url ?? null,
-        route_path: `/share/${shareId}/galleries/${folder.id}`,
-        direct_share_path: null,
-      })),
+      total_photos,
+      total_size_bytes: activeSize,
+      project_id: active.gallery.project_id ?? null,
+      project_name: active.gallery.project_name ?? null,
+      parent_share_id: navigation ? shareId : null,
+      project_navigation: navigation,
+      cover: navigation?.cover ?? (cover ? toPublicPhoto(cover) : null),
+      appearance: navigation?.appearance ?? publicAppearance(active.gallery),
+      photos,
     };
-
-    if (folderState) {
-      const sortBy: GalleryPhotoSortBy = folderState.gallery.public_sort_by ?? 'original_filename';
-      const sortOrder: SortOrder = folderState.gallery.public_sort_order ?? 'asc';
-      const sortedPhotos = this.sortSharedPhotos(folderState.photos, sortBy, sortOrder);
-      const folderTotalSizeBytes = folderState.photos.reduce(
-        (sum, photo) => sum + (photo.file_size || 0),
-        0,
-      );
-      const safeOffset = Math.max(0, options?.offset || 0);
-      const limit = options?.limit ?? sortedPhotos.length;
-      const photos = sortedPhotos.slice(safeOffset, safeOffset + limit);
-      return {
-        scope_type: 'gallery',
-        gallery_name: folderState.gallery.name,
-        photographer: this.account.getPhotographerName(),
-        date: formatShareDate(folderState.gallery.shooting_date),
-        site_url: window.location.origin,
-        total_photos: sortedPhotos.length,
-        total_size_bytes: folderTotalSizeBytes,
-        project_id: folderState.gallery.project_id ?? null,
-        project_name: folderState.gallery.project_name ?? null,
-        parent_share_id: shareId,
-        project_navigation: projectNavigation,
-        cover: effectiveCoverPhoto
-          ? {
-              photo_id: effectiveCoverPhoto.id,
-              full_url: effectiveCoverPhoto.url,
-              thumbnail_url: effectiveCoverPhoto.thumbnail_url,
-              media_type: effectiveCoverPhoto.media_type as 'image' | 'video' | undefined,
-              playback_url: effectiveCoverPhoto.playback_url ?? null,
-            }
-          : null,
-        appearance: {
-          cover_focal_x: projectState.project.cover_focal_x ?? 50,
-          cover_focal_y: projectState.project.cover_focal_y ?? 50,
-          cover_display_option: projectState.project.cover_display_option ?? 'centered_title',
-          photo_spacing: projectState.project.public_photo_spacing ?? 'medium',
-          color_scheme: projectState.project.public_color_scheme ?? 'light',
-        },
-        photos: photos.map((photo) => ({
-          photo_id: photo.id,
-          filename: photo.filename,
-          full_url: photo.url,
-          thumbnail_url: photo.thumbnail_url,
-          media_type: photo.media_type,
-          playback_url: photo.playback_url ?? null,
-          duration_ms: photo.duration_ms ?? null,
-        })),
-      };
-    }
-
-    return projectNavigation;
   }
 
   async getPublicSelectionConfig(shareId: string): Promise<SelectionConfig> {
@@ -3148,7 +3208,7 @@ class DemoServiceStore {
     const project = this.findProjectByShareId(shareId);
     if (
       (!state || state.gallery.id !== galleryId) &&
-      (!project || !this.getListedProjectGalleryStates(project.project.id).some((entry) => entry.gallery.id === galleryId))
+      (!project || !this.getProjectGalleryStates(project.project.id).some((entry) => entry.gallery.id === galleryId))
     ) {
       throw this.createNotFoundError('Gallery not found for this share link');
     }

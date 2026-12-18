@@ -1,10 +1,5 @@
-import type {
-  CoverDisplayOption,
-  PhotoSpacing,
-  ProjectVisibility,
-  PublicColorScheme,
-  SortOrder,
-} from './gallery';
+import type { ProjectVisibility, SortOrder } from './gallery';
+import type { AppearanceDraft } from './appearance';
 
 export type ProjectListSortBy =
   'manual_order' | 'created_at' | 'shooting_date' | 'name' | 'photo_count' | 'total_size_bytes';
@@ -15,7 +10,7 @@ export interface ProjectListQueryOptions {
   order?: SortOrder;
 }
 
-export interface Project {
+export interface Project extends AppearanceDraft {
   id: string;
   owner_id: string;
   name: string;
@@ -36,12 +31,6 @@ export interface Project {
   last_activity_at: string;
   cover_photo_thumbnail_url: string | null;
   preview_thumbnail_urls: string[];
-  cover_photo_id: string | null;
-  cover_focal_x: number;
-  cover_focal_y: number;
-  cover_display_option: CoverDisplayOption;
-  public_photo_spacing: PhotoSpacing;
-  public_color_scheme: PublicColorScheme;
 }
 
 export interface ProjectGallerySummary {
@@ -76,13 +65,7 @@ export interface CreateProjectRequest {
   shooting_date?: string | null;
 }
 
-export interface UpdateProjectRequest {
+export interface UpdateProjectRequest extends Partial<AppearanceDraft> {
   name?: string;
   shooting_date?: string | null;
-  cover_photo_id?: string | null;
-  cover_focal_x?: number;
-  cover_focal_y?: number;
-  cover_display_option?: CoverDisplayOption;
-  public_photo_spacing?: PhotoSpacing;
-  public_color_scheme?: PublicColorScheme;
 }

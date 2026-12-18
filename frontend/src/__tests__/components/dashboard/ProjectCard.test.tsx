@@ -32,6 +32,8 @@ const project: Project = {
   cover_focal_x: 38,
   cover_focal_y: 62,
   cover_display_option: 'centered_title',
+  title_font: 'pt_sans',
+  title_position: 'auto',
   public_photo_spacing: 'medium',
   public_color_scheme: 'light',
 };

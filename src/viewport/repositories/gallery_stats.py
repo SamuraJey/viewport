@@ -1,9 +1,16 @@
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
-from viewport.models.gallery import Gallery, Photo, PhotoUploadStatus
+from viewport.models.gallery import Gallery, MediaType, Photo, PhotoUploadStatus
+
+
+def public_media_ready():
+    return and_(
+        Photo.thumbnail_object_key != "",
+        or_(Photo.media_type != MediaType.VIDEO.value, Photo.playback_object_key != ""),
+    )
 
 
 @dataclass(frozen=True)
@@ -17,6 +24,8 @@ def gallery_photo_stats_stmt(gallery_id: uuid.UUID, *, status: PhotoUploadStatus
     conditions = [Photo.gallery_id == gallery_id, Gallery.is_deleted.is_(False)]
     if status is not None:
         conditions.append(Photo.status == status)
+    if status == PhotoUploadStatus.SUCCESSFUL:
+        conditions.append(public_media_ready())
     return (
         select(
             func.count(Photo.id),

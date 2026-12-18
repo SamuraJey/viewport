@@ -13,7 +13,7 @@ from viewport.models.sharelink import ShareLink, ShareScopeType
 from viewport.models.sharelink_analytics import ShareLinkDailyStat, ShareLinkDailyVisitor
 from viewport.models.sharelink_selection import ShareLinkSelectionSession
 from viewport.repositories.base_repository import BaseRepository
-from viewport.repositories.gallery_stats import GalleryPhotoStats, gallery_photo_stats_stmt, gallery_photo_total_size_stmt
+from viewport.repositories.gallery_stats import GalleryPhotoStats, gallery_photo_stats_stmt, gallery_photo_total_size_stmt, public_media_ready
 from viewport.repositories.photo_query_helpers import build_photo_order_clauses
 from viewport.repositories.query_utils import LIKE_ESCAPE_CHAR as DEFAULT_LIKE_ESCAPE_CHAR
 from viewport.repositories.query_utils import escape_like_term, literal_like_pattern
@@ -429,10 +429,13 @@ class ShareLinkRepository(BaseRepository):
         order: SortOrder = SortOrder.ASC,
         *,
         status: PhotoUploadStatus | None = None,
+        require_display_ready: bool = True,
     ) -> list[Photo]:
         conditions = [Photo.gallery_id == gallery_id, Gallery.is_deleted.is_(False)]
         if status is not None:
             conditions.append(Photo.status == status)
+        if require_display_ready and status == PhotoUploadStatus.SUCCESSFUL:
+            conditions.append(public_media_ready())
         stmt = select(Photo).join(Photo.gallery).where(*conditions).order_by(*build_photo_order_clauses(sort_by, order, include_uploaded_at_tiebreaker=False)).offset(offset)
         if limit is not None:
             stmt = stmt.limit(limit)

@@ -41,8 +41,10 @@ Project creation, project rename, and gallery creation use centered dialogs
 with smaller mobile padding and wrapping action rows. Project and gallery
 creation place the name and date side by side on wider screens and stack them
 on phones. Share-link save/cancel actions share one row when space allows.
-Appearance previews have narrower mobile gutters and a width-bounded phone
-preview. Popovers are width-bounded and use anchor padding at screen edges.
+In Appearance Studio, select **Design**, **Cover**, **Type** or **Gallery** to
+expand the tools below the preview. Tap again to collapse. **Fit** keeps the
+entire device visible; **100%** allows panning at full size. Popovers are
+width-bounded and use anchor padding at screen edges.
 
 In date fields, tap the month in the calendar header to open a localized
 month grid. Tap the year to browse groups of 12 years or enter a year and

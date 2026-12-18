@@ -93,6 +93,8 @@ const baseGallery: GalleryDetail = {
   cover_focal_x: 50,
   cover_focal_y: 50,
   cover_display_option: 'centered_title',
+  title_font: 'pt_sans',
+  title_position: 'auto',
   public_photo_spacing: 'medium',
   public_color_scheme: 'light',
   photos,
@@ -111,9 +113,9 @@ describe('useGalleryActions', () => {
 
   const renderUseGalleryActions = () =>
     renderHook(
-      () =>
+      (galleryId: string) =>
         useGalleryActions({
-          galleryId: 'gallery-1',
+          galleryId,
           parentProjectId: 'project-1',
           filters: {
             sort_by: 'original_filename',
@@ -126,6 +128,7 @@ describe('useGalleryActions', () => {
           },
         }),
       {
+        initialProps: 'gallery-1',
         wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter>,
       },
     );
@@ -379,7 +382,7 @@ describe('useGalleryActions', () => {
     });
   });
 
-  it('returns the complete gallery detail when saving appearance settings', async () => {
+  it('merges the saved appearance and thumbnail without replacing the current gallery page', async () => {
     const updatedGallery: Gallery = {
       ...baseGallery,
       cover_photo_id: 'photo-2',
@@ -387,77 +390,86 @@ describe('useGalleryActions', () => {
       cover_focal_x: 24,
       cover_focal_y: 76,
       cover_display_option: 'text_block',
+      title_font: 'oswald',
+      title_position: 'bottom_right',
       public_photo_spacing: 'large',
       public_color_scheme: 'dark',
     };
-    delete (updatedGallery as Gallery & Partial<GalleryDetail>).photos;
-    delete (updatedGallery as Gallery & Partial<GalleryDetail>).total_photos;
-    vi.mocked(galleryService.updateGallery).mockResolvedValue(updatedGallery);
-
+    vi.mocked(galleryService.updateGallery).mockResolvedValueOnce(updatedGallery);
     const { result } = renderUseGalleryActions();
-
     await act(async () => {
       await result.current.fetchGalleryDetails(1, true);
     });
 
-    let savedGallery: GalleryDetail | undefined;
     await act(async () => {
-      savedGallery = await result.current.handleSaveAppearanceSettings({
-        cover_photo_id: 'photo-2',
-        cover_focal_x: 24,
-        cover_focal_y: 76,
-        cover_display_option: 'text_block',
-        public_photo_spacing: 'large',
-        public_color_scheme: 'dark',
-      });
+      await result.current.handleSaveAppearanceSettings({ cover_photo_id: 'photo-2' });
     });
 
-    expect(savedGallery).toMatchObject({
-      id: 'gallery-1',
+    expect(galleryService.updateGallery).toHaveBeenCalledWith('gallery-1', { cover_photo_id: 'photo-2' });
+    expect(result.current.gallery).toMatchObject({
       cover_photo_id: 'photo-2',
       cover_focal_x: 24,
       cover_focal_y: 76,
       cover_display_option: 'text_block',
+      title_font: 'oswald',
+      title_position: 'bottom_right',
       public_photo_spacing: 'large',
       public_color_scheme: 'dark',
       cover_photo_thumbnail_url: '/photos/photo-2-thumb-presigned.jpg',
+      photos,
       total_photos: 2,
     });
-    expect(savedGallery?.photos).toEqual(photos);
-    expect(result.current.gallery?.photos).toEqual(photos);
-    expect(result.current.gallery?.total_photos).toBe(2);
   });
 
-  it('returns a complete fallback gallery when appearance cover save finds a deleted photo', async () => {
-    vi.mocked(galleryService.updateGallery).mockRejectedValue(new ApiError(404, 'Photo not found'));
+  it.each([
+    { deleted: 'photo-1', remaining: photos[1], cover: null },
+    { deleted: 'photo-2', remaining: photos[0], cover: photos[0] },
+  ])('removes deleted cover $deleted and rejects the entire patch without publishing a fallback',
+    async ({ deleted, remaining, cover }) => {
+      const error = new ApiError(404, 'Photo not found');
+      vi.mocked(galleryService.updateGallery).mockRejectedValueOnce(error);
+      const { result } = renderUseGalleryActions();
+      await act(async () => {
+        await result.current.fetchGalleryDetails(1, true);
+      });
+      await act(async () => {
+        await expect(result.current.handleSaveAppearanceSettings({
+          cover_photo_id: deleted,
+          cover_focal_x: 42,
+          title_font: 'oswald',
+        })).rejects.toBe(error);
+      });
 
-    const { result } = renderUseGalleryActions();
+      expect(galleryService.updateGallery).toHaveBeenCalledTimes(1);
+      expect(result.current.photoUrls).toEqual([remaining]);
+      expect(result.current.gallery).toMatchObject({
+        cover_photo_id: cover?.id ?? null,
+        cover_focal_x: 50,
+        title_font: 'pt_sans',
+        cover_photo_thumbnail_url: cover?.thumbnail_url ?? null,
+      });
+    },
+  );
 
+  it('does not merge an earlier gallery save into the new gallery', async () => {
+    const save = Promise.withResolvers<Gallery>();
+    vi.mocked(galleryService.updateGallery).mockReturnValueOnce(save.promise);
+    const { result, rerender } = renderUseGalleryActions();
     await act(async () => {
       await result.current.fetchGalleryDetails(1, true);
     });
-
-    let recoveredGallery: GalleryDetail | undefined;
+    const pending = result.current.handleSaveAppearanceSettings({ title_font: 'oswald' });
+    const second = { ...baseGallery, id: 'gallery-2', name: 'Second gallery' };
+    vi.mocked(galleryService.getGallery).mockResolvedValueOnce(second);
+    rerender(second.id);
     await act(async () => {
-      recoveredGallery = await result.current.handleSaveAppearanceSettings({
-        cover_photo_id: 'photo-1',
-        cover_focal_x: 42,
-      });
+      await result.current.fetchGalleryDetails(1, true);
     });
-
-    expect(recoveredGallery).toMatchObject({
-      id: 'gallery-1',
-      name: 'Gallery',
-      project_id: 'project-1',
-      cover_photo_id: null,
-      cover_focal_x: 42,
-      cover_photo_thumbnail_url: '/photos/photo-1-thumb.jpg',
-      total_photos: 2,
+    await act(async () => {
+      save.resolve({ ...baseGallery, title_font: 'oswald' });
+      await pending;
     });
-    expect(recoveredGallery?.photos).toEqual(photos);
-    expect(result.current.gallery?.cover_photo_id).toBeNull();
-    expect(result.current.gallery?.cover_photo_thumbnail_url).toBe('/photos/photo-1-thumb.jpg');
-    expect(result.current.actionInfo).toBe('This photo was already deleted.');
+    expect(result.current.gallery).toEqual(second);
   });
 
   it('shows toast.success on share link creation', async () => {

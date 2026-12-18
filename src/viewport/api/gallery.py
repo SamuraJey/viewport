@@ -99,6 +99,8 @@ async def _build_gallery_response(
         cover_display_option=getattr(gallery, "cover_display_option", "centered_title"),
         public_photo_spacing=getattr(gallery, "public_photo_spacing", "medium"),
         public_color_scheme=getattr(gallery, "public_color_scheme", "light"),
+        title_font=getattr(gallery, "title_font", "pt_sans"),
+        title_position=getattr(gallery, "title_position", "auto"),
     )
 
 
@@ -165,6 +167,8 @@ async def _build_gallery_list_responses(
                 cover_display_option=getattr(gallery, "cover_display_option", "centered_title"),
                 public_photo_spacing=getattr(gallery, "public_photo_spacing", "medium"),
                 public_color_scheme=getattr(gallery, "public_color_scheme", "light"),
+                title_font=getattr(gallery, "title_font", "pt_sans"),
+                title_position=getattr(gallery, "title_position", "auto"),
             )
         )
 
@@ -362,6 +366,8 @@ async def get_gallery_detail(
         cover_display_option=getattr(gallery, "cover_display_option", "centered_title"),
         public_photo_spacing=getattr(gallery, "public_photo_spacing", "medium"),
         public_color_scheme=getattr(gallery, "public_color_scheme", "light"),
+        title_font=getattr(gallery, "title_font", "pt_sans"),
+        title_position=getattr(gallery, "title_position", "auto"),
         photos=photo_responses,
         total_photos=filtered_photo_count,
         total_size_bytes=total_size_bytes,
@@ -550,6 +556,8 @@ async def update_gallery(
             project_visibility=request.project_visibility,
             public_sort_by=request.public_sort_by,
             public_sort_order=request.public_sort_order,
+            title_font=request.title_font,
+            title_position=request.title_position,
         )
         if not compatibility_result:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Gallery not found")
@@ -598,6 +606,8 @@ async def update_gallery(
         cover_display_option=request.cover_display_option,
         public_photo_spacing=request.public_photo_spacing,
         public_color_scheme=request.public_color_scheme,
+        title_font=request.title_font,
+        title_position=request.title_position,
         fields_set=set(request.model_fields_set),
     )
     if not gallery:

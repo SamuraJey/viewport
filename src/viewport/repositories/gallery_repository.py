@@ -11,13 +11,13 @@ from viewport.models.gallery import Gallery, MediaType, Photo, PhotoUploadStatus
 from viewport.models.sharelink import ShareLink, ShareScopeType
 from viewport.photo_rotation import ROTATION_PENDING_STATUSES
 from viewport.repositories.base_repository import BaseRepository
-from viewport.repositories.gallery_stats import GalleryPhotoStats, gallery_photo_stats_stmt, gallery_photo_total_size_stmt
+from viewport.repositories.gallery_stats import GalleryPhotoStats, gallery_photo_stats_stmt, gallery_photo_total_size_stmt, public_media_ready
 from viewport.repositories.photo_query_helpers import build_photo_order_clauses
 from viewport.repositories.query_utils import LIKE_ESCAPE_CHAR as DEFAULT_LIKE_ESCAPE_CHAR
 from viewport.repositories.query_utils import escape_like_term, literal_like_pattern
 from viewport.repositories.user_repository import UserRepository
 from viewport.s3_service import AsyncS3Client
-from viewport.schemas.gallery import CoverDisplayOption, GalleryListSortBy, GalleryPhotoSortBy, PhotoSpacing, PublicColorScheme, SortOrder
+from viewport.schemas.gallery import CoverDisplayOption, GalleryListSortBy, GalleryPhotoSortBy, PhotoSpacing, PublicColorScheme, SortOrder, TitleFont, TitlePosition
 from viewport.schemas.gallery import ProjectVisibility as ProjectVisibilitySchema
 from viewport.schemas.photo import PhotoRotationRequest
 
@@ -293,6 +293,8 @@ class GalleryRepository(BaseRepository):
         public_photo_spacing: PhotoSpacing | None = None,
         public_color_scheme: PublicColorScheme | None = None,
         fields_set: set[str] | None = None,
+        title_font: TitleFont | None = None,
+        title_position: TitlePosition | None = None,
     ) -> Gallery | None:
         gallery = await self.get_gallery_by_id_and_owner(gallery_id, owner_id)
         if not gallery:
@@ -369,6 +371,12 @@ class GalleryRepository(BaseRepository):
             updated = True
         if public_color_scheme is not None:
             gallery.public_color_scheme = public_color_scheme.value
+            updated = True
+        if title_font is not None:
+            gallery.title_font = title_font.value
+            updated = True
+        if title_position is not None:
+            gallery.title_position = title_position.value
             updated = True
 
         if updated:
@@ -586,6 +594,8 @@ class GalleryRepository(BaseRepository):
         ]
         if status is not None:
             photo_stats_conditions.append(Photo.status == status)
+        if status == PhotoUploadStatus.SUCCESSFUL:
+            photo_stats_conditions.append(public_media_ready())
 
         photo_stats_stmt = (
             select(

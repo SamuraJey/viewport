@@ -1,4 +1,5 @@
 import { api } from '../lib/api';
+import type { TitleFont, TitlePosition } from '../types/appearance';
 import { isDemoModeEnabled } from '../lib/demoMode';
 import { getDemoService } from './demoService';
 import type {
@@ -99,6 +100,8 @@ type UpdateGalleryPayload =
       cover_focal_x?: number;
       cover_focal_y?: number;
       cover_display_option?: CoverDisplayOption;
+      title_font?: TitleFont;
+      title_position?: TitlePosition;
       public_photo_spacing?: PhotoSpacing;
       public_color_scheme?: PublicColorScheme;
     };

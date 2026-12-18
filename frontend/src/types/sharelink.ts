@@ -2,6 +2,8 @@
  * Share link and public gallery types
  */
 
+import type { TitleFont, TitlePosition } from './appearance';
+
 export type ShareScopeType = 'gallery' | 'project';
 
 export interface ShareLink {
@@ -124,6 +126,8 @@ export interface SharedGalleryQueryOptions {
 }
 
 export interface PublicGalleryAppearance {
+  title_font: TitleFont;
+  title_position: TitlePosition;
   cover_focal_x: number;
   cover_focal_y: number;
   cover_display_option: 'centered_title' | 'text_block' | 'minimalist';

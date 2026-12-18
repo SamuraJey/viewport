@@ -7,6 +7,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import RedirectResponse
 
 from viewport.admin import AdminAuth, GalleryAdmin, PhotoAdmin, ProjectAdmin, ShareLinkAdmin, UserAdmin, ViewportAdmin
+from viewport.api.appearance import router as appearance_router
 from viewport.api.auth import router as auth_router
 from viewport.api.gallery import router as gallery_router
 from viewport.api.photo import router as photo_router
@@ -127,6 +128,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(appearance_router)
 app.include_router(gallery_router)
 app.include_router(photo_router)
 app.include_router(project_router)

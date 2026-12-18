@@ -5,7 +5,7 @@ from typing import Self
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from viewport.gallery_constants import GALLERY_NAME_MAX_LENGTH
-from viewport.schemas.gallery import CoverDisplayOption, GalleryPhotoResponse, PhotoSpacing, ProjectVisibility, PublicColorScheme, SortOrder
+from viewport.schemas.gallery import CoverDisplayOption, GalleryPhotoResponse, PhotoSpacing, ProjectVisibility, PublicColorScheme, SortOrder, TitleFont, TitlePosition
 
 
 class ProjectListSortBy(StrEnum):
@@ -45,6 +45,8 @@ class ProjectUpdateRequest(BaseModel):
     cover_display_option: CoverDisplayOption | None = Field(None, description="Public cover composition")
     public_photo_spacing: PhotoSpacing | None = Field(None, description="Spacing between public gallery photos")
     public_color_scheme: PublicColorScheme | None = Field(None, description="Public gallery color scheme")
+    title_font: TitleFont | None = Field(None, description="Public cover title font")
+    title_position: TitlePosition | None = Field(None, description="Public cover title position")
 
     @model_validator(mode="after")
     def validate_payload(self) -> Self:
@@ -125,6 +127,8 @@ class ProjectResponse(BaseModel):
     cover_display_option: CoverDisplayOption = Field(CoverDisplayOption.CENTERED_TITLE)
     public_photo_spacing: PhotoSpacing = Field(PhotoSpacing.MEDIUM)
     public_color_scheme: PublicColorScheme = Field(PublicColorScheme.LIGHT)
+    title_font: TitleFont = Field(TitleFont.PT_SANS)
+    title_position: TitlePosition = Field(TitlePosition.AUTO)
 
 
 class ProjectPhotosResponse(BaseModel):
