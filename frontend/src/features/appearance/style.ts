@@ -22,6 +22,7 @@ export const toAppearanceDraft = (entity: Gallery | Project): AppearanceDraft =>
 });
 
 export const APPEARANCE_PRESETS = [
+  { name: 'Default', style: { cover_display_option: 'centered_title', title_font: 'pt_sans', title_position: 'auto', public_color_scheme: 'light', public_photo_spacing: 'medium' } },
   { name: 'Classic', style: { cover_display_option: 'centered_title', title_font: 'pt_sans', title_position: 'middle_center', public_color_scheme: 'light', public_photo_spacing: 'medium' } },
   { name: 'Editorial', style: { cover_display_option: 'minimalist', title_font: 'pt_serif', title_position: 'bottom_left', public_color_scheme: 'light', public_photo_spacing: 'large' } },
   { name: 'Cinema', style: { cover_display_option: 'text_block', title_font: 'oswald', title_position: 'bottom_left', public_color_scheme: 'dark', public_photo_spacing: 'small' } },

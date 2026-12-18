@@ -167,6 +167,7 @@
 
 - **Appearance Studio** opens only on explicit action from project/gallery management. Keep drafts in memory keyed by scope and ID; **Save** sends one changed-fields PATCH. A template snapshots only composition, title font/position, spacing and theme. Applying the saved project style copies those five values once to all active galleries including direct-only, never their cover or focus. See `docs/frontend/gallery-appearance.md`.
 - The owner `/appearance-preview` endpoints share media assembly with public links, without analytics or presence. Only listed galleries participate in project preview and its cover picker. `PublicGalleryPresentation` renders both the page and a single same-origin iframe portal. Keep viewport measurements and scrolling relative to the owning document.
+- Appearance Studio keeps up to 50 undo steps per draft, including picked media. Group each focal drag into one step and reset history on successful save. Compare shows the saved design in the same iframe without publishing. Type owns title placement; Gallery targets the photo section of the preview.
 - The public page wrapper applies scoped theme classes (`pg-theme-light` / `pg-theme-dark`) that override semantic CSS variables so the photographer's chosen scheme always wins over the viewer's system preference.
 - Cover fallback: if the explicit `cover_photo_id` doesn't resolve, the first photo under the public sort order is used; an empty gallery returns `null` cover with a placeholder.
 

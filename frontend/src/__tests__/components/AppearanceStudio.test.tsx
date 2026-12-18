@@ -47,21 +47,19 @@ const props = (): AppearanceEditorProps => ({
   initialDraft,
   onClose: vi.fn(),
   onSaveAppearance: vi.fn(async (patch) => ({ ...initialDraft, ...patch })),
-  onLoadCoverPhotos: vi
-    .fn()
-    .mockResolvedValue({
-      photos: [
-        {
-          id: 'two',
-          url: '/two.jpg',
-          thumbnail_url: '/two-thumb.jpg',
-          filename: 'two.jpg',
-          status: 'successful',
-          media_type: 'image',
-        },
-      ],
-      total: 1,
-    }),
+  onLoadCoverPhotos: vi.fn().mockResolvedValue({
+    photos: [
+      {
+        id: 'two',
+        url: '/two.jpg',
+        thumbnail_url: '/two-thumb.jpg',
+        filename: 'two.jpg',
+        status: 'successful',
+        media_type: 'image',
+      },
+    ],
+    total: 1,
+  }),
 });
 const button = (name: string) => screen.getByRole('button', { name });
 const frame = () => screen.getByTitle('Gallery preview') as HTMLIFrameElement;
@@ -140,6 +138,64 @@ it('keeps the draft after failure, retries, discards to the saved version and co
   await user.click(button('Close'));
   await user.click(button('Discard changes'));
   expect(input.onClose).toHaveBeenCalledOnce();
+});
+
+it('compares without publishing, restores a discarded draft and drops redo on a new edit', async () => {
+  const input = props();
+  const user = userEvent.setup();
+  render(<AppearanceEditor {...input} />);
+  await waitFor(() => expect(title()?.textContent).toBe('First'));
+  await user.click(button('Editorial'));
+  await user.click(button('Compare with saved'));
+  expect(title()).toHaveAttribute('data-title-font', 'pt_sans');
+  expect(button('Save')).toBeDisabled();
+  await user.click(button('Compare with saved'));
+  expect(title()).toHaveAttribute('data-title-font', 'pt_serif');
+  await user.click(button('Discard'));
+  await user.click(button('Undo'));
+  expect(title()).toHaveAttribute('data-title-font', 'pt_serif');
+  await user.click(button('Redo'));
+  expect(button('Save')).toBeDisabled();
+  await user.click(button('Undo'));
+  await user.click(screen.getByRole('tab', { name: 'Type' }));
+  await user.click(button('Top right'));
+  expect(button('Redo')).toBeDisabled();
+  expect(input.onSaveAppearance).not.toHaveBeenCalled();
+  await user.click(button('Save'));
+  expect(input.onSaveAppearance).toHaveBeenCalledWith(
+    expect.objectContaining({ title_position: 'top_right' }),
+  );
+  expect(button('Undo')).toBeDisabled();
+});
+
+it('recognizes the original cover as Default and restores it after Classic', async () => {
+  const user = userEvent.setup();
+  render(<AppearanceEditor {...props()} />);
+  await waitFor(() => expect(title()?.textContent).toBe('First'));
+  expect(button('Default')).toHaveAttribute('aria-pressed', 'true');
+  await user.click(button('Classic'));
+  expect(title()?.closest('[data-title-position]')).toHaveAttribute(
+    'data-title-position',
+    'middle_center',
+  );
+  await user.click(button('Default'));
+  expect(title()?.closest('[data-title-position]')).toHaveAttribute('data-title-position', 'auto');
+  expect(button('Save')).toBeDisabled();
+});
+
+it('undoes a continuous focal adjustment in one step', async () => {
+  const user = userEvent.setup();
+  render(<AppearanceEditor {...props()} />);
+  await user.click(screen.getByRole('tab', { name: 'Cover' }));
+  const slider = await screen.findByRole('slider', { name: 'Horizontal focus' });
+  fireEvent.pointerDown(slider);
+  fireEvent.change(slider, { target: { value: '40' } });
+  fireEvent.change(slider, { target: { value: '70' } });
+  fireEvent.pointerUp(slider);
+  await user.click(button('Undo'));
+  expect(slider).toHaveValue('20');
+  await user.click(button('Redo'));
+  expect(slider).toHaveValue('70');
 });
 
 it('does not carry edits or pending preview responses across route identities', async () => {

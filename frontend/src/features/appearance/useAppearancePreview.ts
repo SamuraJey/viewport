@@ -88,5 +88,15 @@ export function useAppearancePreview(scope: AppearanceScope, id: string) {
     return () => observer.disconnect();
   }, [frame, hasMore, loading, failed, load]);
 
-  return { preview, loading, failed, hasMore, load, setGalleryId, observerTargetRef, setFrame };
+  return {
+    preview,
+    loading,
+    failed,
+    hasMore,
+    load,
+    setGalleryId,
+    observerTargetRef,
+    frame,
+    setFrame,
+  };
 }

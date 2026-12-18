@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Check, Moon, Plus, Sun, Trash2 } from 'lucide-react';
 import { APPEARANCE_PRESETS, getStyleName, sameStyle } from '../../features/appearance/style';
 import { useModal } from '../../hooks/useModal';
 import { appearanceService } from '../../services/appearanceService';
@@ -79,19 +79,25 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
     const { name, style } = item;
     const template = 'id' in item ? item : null;
     const block = style.cover_display_option === 'text_block';
+    const active = sameStyle(draft, style);
+    const isDefault = !template && name === 'Default';
+    const Scheme = style.public_color_scheme === 'dark' ? Moon : Sun;
     return (
-      <li key={template?.id ?? name} className="relative min-w-0">
+      <li
+        key={template?.id ?? name}
+        className={`relative min-w-0 ${isDefault ? 'col-span-2' : ''}`}
+      >
         <button
           type="button"
           aria-label={name}
-          aria-pressed={sameStyle(draft, style)}
+          aria-pressed={active}
           title={name}
           onClick={() => onChange(style)}
-          className="block w-full overflow-hidden rounded-xl border border-border hover:bg-surface-1 aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:text-accent"
+          className="block w-full overflow-hidden rounded-xl border border-border text-left hover:bg-surface-1 aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:ring-1 aria-pressed:ring-accent"
         >
           <span
             aria-hidden="true"
-            className="relative block aspect-3/2 overflow-hidden bg-surface-1 text-text"
+            className={`relative block overflow-hidden bg-surface-1 text-text ${isDefault ? 'aspect-4/1 sm:aspect-3/1' : 'aspect-2/1 sm:aspect-3/2'}`}
           >
             {cover?.thumbnail_url && (
               <img
@@ -120,9 +126,11 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
             </span>
           </span>
           <span
-            className={`block truncate py-3 pl-2 text-sm font-semibold ${template ? 'pr-11 text-left' : 'pr-2'}`}
+            className={`flex min-h-11 items-center gap-2 pl-2 text-sm font-semibold ${template ? 'pr-11' : 'pr-2'}`}
           >
-            {name}
+            <Scheme size={14} className="shrink-0 text-muted" aria-hidden="true" />
+            <span className="truncate">{name}</span>
+            {active && <Check className="ml-auto shrink-0" size={16} aria-hidden="true" />}
           </span>
         </button>
         {template && (
@@ -146,7 +154,7 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
           <h3 className="font-bold">Presets</h3>
           <span className="text-sm text-muted">{getStyleName(draft)}</span>
         </div>
-        <ul className="grid grid-cols-2 gap-2">{APPEARANCE_PRESETS.map(card)}</ul>
+        <ul className="grid grid-cols-2 gap-3">{APPEARANCE_PRESETS.map(card)}</ul>
       </section>
       <section className="space-y-3">
         <h3 className="font-bold">My templates</h3>
@@ -156,6 +164,7 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
           onClick={() => dialog.open()}
           className="min-h-11 w-full rounded-xl border border-border px-3 text-sm font-semibold hover:bg-surface-1"
         >
+          <Plus className="mr-2 inline" size={16} aria-hidden="true" />
           Save as template
         </button>
         {status === 'loading' && (

@@ -1,6 +1,6 @@
 import type { PointerEvent } from 'react';
 import { useModal } from '../../hooks/useModal';
-import type { AppearanceDraft, MediaCover, TitlePosition } from '../../types/appearance';
+import type { AppearanceDraft, MediaCover } from '../../types/appearance';
 import { CoverPicker } from './CoverPicker';
 import { DISPLAY_OPTION_CONFIG, type AppearanceEditorProps } from './constants';
 import { clampFocal } from './utils';
@@ -12,25 +12,13 @@ interface CoverToolsProps extends Pick<AppearanceEditorProps, 'onLoadCoverPhotos
   onSelect: (cover: MediaCover | null) => void;
 }
 
-const positions = [
-  'top_left',
-  'top_center',
-  'top_right',
-  'middle_left',
-  'middle_center',
-  'middle_right',
-  'bottom_left',
-  'bottom_center',
-  'bottom_right',
-] satisfies TitlePosition[];
-
 const axes = [
   ['cover_focal_x', 'Horizontal focus'],
   ['cover_focal_y', 'Vertical focus'],
 ] as const;
 
 const option =
-  'min-h-11 rounded-xl border border-border px-2 text-sm font-semibold hover:bg-surface-1 aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:text-accent focus-visible:ring-2 focus-visible:ring-accent';
+  'min-h-11 rounded-xl border border-border px-2 text-sm font-semibold hover:bg-surface-1 aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:ring-1 aria-pressed:ring-accent focus-visible:ring-2 focus-visible:ring-accent';
 
 export function CoverTools({
   draft,
@@ -78,7 +66,7 @@ export function CoverTools({
             {cover.filename}
           </p>
         ) : (
-          <p className="text-sm text-muted">Choose a cover to adjust focus and title position.</p>
+          <p className="text-sm text-muted">Choose a cover to adjust its focus.</p>
         )}
         {picker.isOpen && (
           <CoverPicker
@@ -105,6 +93,9 @@ export function CoverTools({
               Center
             </button>
           </div>
+          <p className="text-sm text-muted">
+            Drag the marker to keep your subject in view as the screen changes.
+          </p>
           <div className="relative mx-auto w-full" key={cover.photo_id}>
             <img
               src={cover.media_type === 'video' ? cover.thumbnail_url : cover.full_url}
@@ -113,7 +104,7 @@ export function CoverTools({
               className="block h-auto w-full cursor-crosshair touch-none select-none rounded-lg"
               onLoad={({ currentTarget: image }) => {
                 // A viewBox-only SVG has no intrinsic width in a shrink-to-fit wrapper.
-                image.parentElement!.style.maxWidth = `${14 * image.naturalWidth / image.naturalHeight}rem`;
+                image.parentElement!.style.maxWidth = `${(14 * image.naturalWidth) / image.naturalHeight}rem`;
               }}
               onPointerDown={(event) => {
                 if (!event.isPrimary || event.button !== 0) return;
@@ -173,36 +164,6 @@ export function CoverTools({
               {label}
             </button>
           ))}
-        </div>
-      </fieldset>
-
-      <fieldset disabled={!cover} className="disabled:opacity-50">
-        <legend className="mb-2 font-bold">Title position</legend>
-        <button
-          type="button"
-          className={`${option} mb-2 w-full`}
-          aria-pressed={draft.title_position === 'auto'}
-          onClick={() => onChange({ title_position: 'auto' })}
-        >
-          Auto
-        </button>
-        <div className="grid grid-cols-3 gap-2">
-          {positions.map((position) => {
-            const label = position.charAt(0).toUpperCase() + position.slice(1).replace('_', ' ');
-            return (
-              <button
-                key={position}
-                type="button"
-                className={`${option} grid place-items-center text-muted`}
-                aria-label={label}
-                title={label}
-                aria-pressed={draft.title_position === position}
-                onClick={() => onChange({ title_position: position })}
-              >
-                <span aria-hidden="true" className="size-2 rounded-full bg-current" />
-              </button>
-            );
-          })}
         </div>
       </fieldset>
     </div>

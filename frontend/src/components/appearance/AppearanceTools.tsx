@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Grid2X2, Image, Palette, Type } from 'lucide-react';
-import type { AppearanceDraft, MediaCover, TitleFont } from '../../types/appearance';
+import { Check, Grid2X2, Image, Moon, Palette, Sun, Type } from 'lucide-react';
+import type { AppearanceDraft, MediaCover, TitleFont, TitlePosition } from '../../types/appearance';
 import { AppTabs } from '../ui/AppTabs';
 import { ApplyAppearance } from './ApplyAppearance';
 import { CoverTools } from './CoverTools';
@@ -8,15 +8,27 @@ import { DesignLibrary } from './DesignLibrary';
 import type { AppearanceEditorProps } from './constants';
 
 const sections = { Design: Palette, Cover: Image, Type, Gallery: Grid2X2 };
-type Section = keyof typeof sections;
+export type Section = keyof typeof sections;
 const names = Object.keys(sections) as Section[];
 const fontNames: Record<TitleFont, string> = {
   pt_sans: 'PT Sans',
   pt_serif: 'PT Serif',
   oswald: 'Oswald',
 };
+const positions = [
+  'top_left',
+  'top_center',
+  'top_right',
+  'middle_left',
+  'middle_center',
+  'middle_right',
+  'bottom_left',
+  'bottom_center',
+  'bottom_right',
+] satisfies TitlePosition[];
+const spacingGaps = { small: 'gap-0.5', medium: 'gap-1', large: 'gap-2' };
 const option =
-  'min-h-11 rounded-xl border px-2 text-sm font-semibold capitalize transition-colors motion-reduce:transition-none border-border hover:bg-surface-1 aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:text-accent';
+  'min-h-11 rounded-xl border px-2 text-sm font-semibold capitalize transition-colors motion-reduce:transition-none border-border hover:bg-surface-1 aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:ring-1 aria-pressed:ring-accent';
 
 interface ToolsProps extends Pick<
   AppearanceEditorProps,
@@ -26,6 +38,8 @@ interface ToolsProps extends Pick<
   cover: MediaCover | null;
   dirty: boolean;
   desktop: boolean;
+  section: Section;
+  onSectionChange: (section: Section) => void;
   onChange: (patch: Partial<AppearanceDraft>) => void;
   onSelect: (cover: MediaCover | null) => void;
 }
@@ -39,11 +53,13 @@ export function AppearanceTools({
   cover,
   dirty,
   desktop,
+  section,
+  onSectionChange,
   onChange,
   onSelect,
 }: ToolsProps) {
-  const [section, setSection] = useState<Section>('Design');
   const [expanded, setExpanded] = useState(false);
+
   const panels = {
     Design: (
       <>
@@ -61,24 +77,70 @@ export function AppearanceTools({
       />
     ),
     Type: (
-      <section className="space-y-3">
-        <h3 className="font-bold">Title font</h3>
-        {(Object.keys(fontNames) as TitleFont[]).map((font) => (
+      <div className="space-y-5">
+        <fieldset className="space-y-2">
+          <legend className="font-bold">Title font</legend>
+          {(Object.keys(fontNames) as TitleFont[]).map((font) => (
+            <button
+              type="button"
+              key={font}
+              aria-label={fontNames[font]}
+              aria-pressed={draft.title_font === font}
+              className={`${option} flex w-full items-center gap-3 px-3 py-2`}
+              onClick={() => onChange({ title_font: font })}
+            >
+              <span
+                data-title-font={font}
+                className="min-w-0 flex-1 truncate text-left text-xl normal-case text-text"
+              >
+                {name}
+              </span>
+              {fontNames[font]}
+              {draft.title_font === font && <Check size={16} aria-hidden="true" />}
+            </button>
+          ))}
+        </fieldset>
+        <fieldset disabled={!cover} className="disabled:opacity-50">
+          <legend className="mb-2 font-bold">Title position</legend>
+          {!cover && <p className="mb-2 text-sm">Choose a cover to position the title.</p>}
           <button
             type="button"
-            key={font}
-            aria-label={fontNames[font]}
-            aria-pressed={draft.title_font === font}
-            className={`${option} w-full p-4 text-left`}
-            onClick={() => onChange({ title_font: font })}
+            className={`${option} mb-2 w-full normal-case`}
+            aria-pressed={draft.title_position === 'auto'}
+            onClick={() => onChange({ title_position: 'auto' })}
           >
-            {fontNames[font]}
-            <span className="mt-1 block text-2xl normal-case text-text" data-title-font={font}>
-              Портрет · Portrait
-            </span>
+            Auto
           </button>
-        ))}
-      </section>
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface-1 p-1">
+            {positions.map((position) => {
+              const label = position.charAt(0).toUpperCase() + position.slice(1).replace('_', ' ');
+              const selected = draft.title_position === position;
+              return (
+                <button
+                  key={position}
+                  type="button"
+                  aria-label={label}
+                  title={label}
+                  className="grid min-h-11 place-items-center rounded-lg text-muted hover:bg-surface aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+                  aria-pressed={selected}
+                  onClick={() => onChange({ title_position: position })}
+                >
+                  {selected ? (
+                    <Type size={18} aria-hidden="true" />
+                  ) : (
+                    <span className="size-2 rounded-full bg-current" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-center text-sm capitalize text-muted" aria-live="polite">
+            {draft.title_position === 'auto'
+              ? 'Default for this composition'
+              : draft.title_position.replace('_', ' ')}
+          </p>
+        </fieldset>
+      </div>
     ),
     Gallery: (
       <div className="space-y-6">
@@ -93,7 +155,15 @@ export function AppearanceTools({
                 aria-pressed={draft.public_photo_spacing === spacing}
                 onClick={() => onChange({ public_photo_spacing: spacing })}
               >
-                {spacing}
+                <span
+                  aria-hidden="true"
+                  className={`mx-auto mt-3 mb-1 grid h-9 w-14 grid-cols-2 ${spacingGaps[spacing]}`}
+                >
+                  {[0, 1, 2, 3].map((cell) => (
+                    <span key={cell} className="rounded-xs bg-current opacity-70" />
+                  ))}
+                </span>
+                <span className="mb-2 block">{spacing}</span>
               </button>
             ))}
           </div>
@@ -109,6 +179,11 @@ export function AppearanceTools({
                 aria-pressed={draft.public_color_scheme === scheme}
                 onClick={() => onChange({ public_color_scheme: scheme })}
               >
+                {scheme === 'light' ? (
+                  <Sun className="mr-2 inline" size={17} />
+                ) : (
+                  <Moon className="mr-2 inline" size={17} />
+                )}
                 {scheme}
               </button>
             ))}
@@ -122,18 +197,26 @@ export function AppearanceTools({
     return (
       <AppTabs
         selectedKey={section}
-        onChange={setSection}
+        onChange={onSectionChange}
         className="flex h-full min-h-0 flex-col"
         listClassName="grid grid-cols-4 border-b border-border px-2"
-        panelsClassName="min-h-0 overflow-y-auto overscroll-contain"
-        defaultPanelClassName="p-4"
-        items={names.map((key) => ({
-          key,
-          tab: key,
-          panel: panels[key],
-          tabClassName: ({ selected }) =>
-            `min-h-12 border-b-2 text-sm font-semibold ${selected ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-text'}`,
-        }))}
+        panelsClassName="min-h-0 flex-1"
+        defaultPanelClassName="h-full overflow-y-auto overscroll-contain p-4"
+        items={names.map((key) => {
+          const Icon = sections[key];
+          return {
+            key,
+            tab: (
+              <>
+                <Icon size={18} aria-hidden="true" />
+                {key}
+              </>
+            ),
+            panel: panels[key],
+            tabClassName: ({ selected }) =>
+              `flex min-h-16 flex-col items-center justify-center gap-1 border-b-2 text-sm font-semibold ${selected ? 'border-accent bg-accent/10 text-text' : 'border-transparent text-muted hover:text-text'}`,
+          };
+        })}
       />
     );
   return (
@@ -141,7 +224,7 @@ export function AppearanceTools({
       {expanded && (
         <div
           key={section}
-          className="max-h-[42dvh] overflow-y-auto overscroll-contain border-b border-border p-4"
+          className="max-h-[clamp(96px,100dvh-280px,42dvh)] overflow-y-auto overscroll-contain border-b border-border p-3"
         >
           {panels[section]}
         </div>
@@ -153,11 +236,11 @@ export function AppearanceTools({
             <button
               type="button"
               key={key}
-              aria-pressed={expanded && section === key}
-              className="flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-semibold text-muted aria-pressed:text-accent"
+              aria-expanded={expanded && section === key}
+              className="flex min-h-14 flex-col items-center justify-center gap-1 border-t-2 border-transparent text-xs font-semibold text-muted aria-expanded:border-accent aria-expanded:bg-accent/10 aria-expanded:text-text"
               onClick={() => {
                 setExpanded(!expanded || section !== key);
-                setSection(key);
+                onSectionChange(key);
               }}
             >
               <Icon size={18} aria-hidden="true" />
