@@ -312,7 +312,7 @@ export const GalleryHeader = ({
     <div className="contents sm:relative sm:z-20 sm:-mx-2 sm:block" data-gallery-header>
       <section
         ref={titleSectionRef}
-        className="relative z-20 rounded-2xl border border-border/45 bg-surface/96 px-4 py-3 shadow-xs backdrop-blur-md dark:border-border/35 dark:bg-surface-dark/94 sm:sticky sm:top-19 sm:px-5"
+        className="relative z-20 rounded-2xl border border-border/45 bg-surface/96 px-4 py-3 shadow-control backdrop-blur-md dark:border-border/35 dark:bg-surface-dark-1/95 sm:sticky sm:top-19 sm:px-5"
       >
         <div className="flex min-h-14 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0 flex-1">
@@ -325,7 +325,7 @@ export const GalleryHeader = ({
                 <span className="hidden sm:inline">{backLabel}</span>
                 <span className="sr-only sm:hidden">{backLabel}</span>
               </Link>
-              <h1 className="min-w-0 truncate font-oswald text-3xl font-bold uppercase leading-none tracking-wide text-text sm:text-4xl">
+              <h1 className="min-w-0 wrap-anywhere text-2xl font-bold leading-tight tracking-tight text-text sm:text-3xl">
                 {resolvedTitle}
               </h1>
             </div>
@@ -370,11 +370,11 @@ export const GalleryHeader = ({
             ) : null}
 
             {onAddPhotos ? (
-              <div className="inline-flex overflow-hidden rounded-xl border-transparent bg-accent shadow-xs">
+              <div className="inline-flex grow overflow-hidden rounded-xl bg-accent shadow-xs sm:grow-0">
                 <button
                   type="button"
                   onClick={onAddPhotos}
-                  className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 px-4 text-sm font-bold text-accent-foreground transition-all duration-200 hover:brightness-110 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface dark:focus-visible:ring-offset-surface-dark"
+                  className="inline-flex h-11 grow cursor-pointer items-center justify-center gap-2 px-3 text-sm font-bold text-accent-foreground transition-colors hover:bg-accent-foreground/10 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-accent-foreground sm:px-4"
                   aria-label="Add photos"
                 >
                   <Upload className="hidden h-4 w-4 sm:block" />
@@ -386,7 +386,7 @@ export const GalleryHeader = ({
                     buttonRef={uploadSplitButtonRef}
                     buttonAriaLabel="Add photos or folder"
                     buttonClassName={(open) =>
-                      `inline-flex h-11 cursor-pointer items-center justify-center border-l border-accent-foreground/20 min-w-11 px-2.5 text-accent-foreground transition-all duration-200 hover:brightness-110 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface dark:focus-visible:ring-offset-surface-dark ${
+                      `inline-flex h-11 cursor-pointer items-center justify-center border-l border-accent-foreground/20 min-w-11 px-2.5 text-accent-foreground transition-colors hover:bg-accent-foreground/10 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-accent-foreground ${
                         open ? 'bg-accent-foreground/10' : ''
                       }`
                     }

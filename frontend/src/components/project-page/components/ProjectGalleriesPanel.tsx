@@ -106,8 +106,7 @@ export const ProjectGalleriesPanel = ({
       <div className="space-y-5">
         <div className="flex items-start justify-between gap-3">
           <p className="text-sm text-muted">
-            Drag a card by its handle to set the client presentation order. Open a gallery or manage
-            project-share visibility from the other card controls.
+            Open a gallery to add photos. Drag the handle to change the order clients see.
           </p>
           <AppPopover
             className="relative shrink-0"

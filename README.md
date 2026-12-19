@@ -1,298 +1,122 @@
-# 📸 Viewport - Photo Portfolio Sharing Platform
+<h1 align="center">
+  <img src="docs/viewport-cover.webp" alt="Viewport" width="100%">
+</h1>
 
-A modern, full-stack photo portfolio sharing platform that enables photographers to upload, organize, and share their work through secure, expiring share links.
+<p align="center">
+  <strong>Self-hosted client galleries for photographers.</strong><br>
+  Share a shoot, collect favorites and deliver photos and videos through one link.<br>
+  Clients don’t need an account.
+</p>
 
-## 🎯 Project Overview
+<p align="center">
+  <a href="#try-the-demo">Try the demo</a> ·
+  <a href="#from-shoot-to-delivery">How it works</a> ·
+  <a href="#local-development">Local setup</a> ·
+  <a href="#field-guide">Documentation</a>
+</p>
 
-**Viewport** is a web application designed for photographers to:
-- 📤 Upload and organize photos into galleries
-- 🔗 Generate shareable links with customizable expiration dates
-- 👥 Share galleries publicly without requiring authentication
-- ⬇️ Allow guests to download individual photos or entire galleries as ZIP files
-- 📊 Track views and downloads with built-in metrics
+## Try the demo
 
-## 🛠️ Tech Stack
+All you need is **Node.js 24** and npm. The demo runs in your browser without an API server, database or storage account.
 
-### Backend
-- **Runtime:** Python 3.13+
-- **Framework:** FastAPI (async, high-performance)
-- **Database:** PostgreSQL with SQLAlchemy ORM
-- **Migrations:** Alembic
-- **Storage:** S3-compatible (AWS S3 / rustfs)
-- **Queue:** Celery with Redis
-- **Authentication:** JWT (Python-JWT)
-- **API Documentation:** OpenAPI/Swagger
-
-### Frontend
-- **Framework:** React 19+ with TypeScript
-- **Build Tool:** Vite
-- **Routing:** React Router v7
-- **State Management:** Zustand
-- **Styling:** Tailwind CSS v4
-- **HTTP Client:** Axios
-- **Testing:** Vitest + React Testing Library
-
-### Infrastructure
-- **Containerization:** Docker & Docker Compose
-- **Reverse Proxy:** Nginx
-- **Cache:** Redis
-- **Monitoring:** Prometheus (optional)
-
-## 🚀 Quick Start
-
-### Prerequisites
-- Docker & Docker Compose (recommended)
-- Or: Python 3.13+, Node.js 24.x, PostgreSQL, Redis, rustfs
-
-### Option 1: Docker (Recommended)
 ```bash
 git clone https://github.com/SamuraJey/viewport.git
-cd viewport
-docker-compose up -d
-```
-
-The application will be available at:
-- Frontend: http://localhost:3000
-- Backend API: http://localhost:8000
-- API Docs: http://localhost:8000/docs
-
-### Option 2: Local Setup
-
-**Backend:**
-```bash
-cd /viewport
-python -m venv venv
-source venv/bin/activate  # or `venv\Scripts\activate` on Windows
-pip install -e .
-uvicorn viewport.main:app --reload
-```
-
-**Frontend:**
-```bash
-cd frontend
-npm install
+cd viewport/frontend
+npm ci
 npm run dev
 ```
 
-See [Development Setup Guide](./docs/development/local-setup.md) for detailed instructions.
+Open [localhost:5173](http://localhost:5173) and choose **Open demo dashboard**. Open a sample project, then select **Edit presentation** to see how the same cover looks on a phone and a desktop.
 
-## 📚 Documentation
+Demo changes stay in this browser. To send a link to someone on another device, [run the full stack](#local-development).
 
-Complete documentation is organized into the following sections:
+## From shoot to delivery
 
-### 📖 [Getting Started](./docs/README.md)
-- [Local Development Setup](./docs/development/local-setup.md)
-- [Contributing Guide](./docs/development/contributing.md)
-- [Architecture Overview](./docs/ARCHITECTURE.md)
+Imagine a wedding with three galleries: **Ceremony**, **Reception** and **Portraits**. Send guests one project link for the first two. Keep Portraits out of the project link and share it directly with the couple.
 
-### 🔌 [API Documentation](./docs/api/README.md)
-- [API Reference](./docs/api/reference.md) - Complete endpoint documentation
-- [Authentication](./docs/api/authentication.md)
-- [Error Handling](./docs/api/errors.md)
-- [Examples & Workflows](./docs/api/examples.md)
+1. **Organize the shoot.** Create a project, add galleries and drag them into viewing order. Drop in photos, videos or a folder of files. Folder uploads include only the top level.
+2. **Design the gallery.** In Appearance Studio, pick a cover, adjust its focal point and choose the typography, theme and grid. Compare the draft with the saved design before publishing.
+3. **Share and collect favorites.** Set a password or expiry date for each link. Clients can select photos across the galleries on a project link and leave comments. Set a selection limit and export the results as CSV.
+4. **Deliver the files.** Clients can download individual files or a ZIP. Offer full-resolution photos or prepare smaller JPEGs for publication, up to 2048 px on the long edge. Videos download in their original format.
 
-### 🎨 [Frontend Guide](./docs/frontend/README.md)
-- [Component Architecture](./docs/frontend/components.md)
-- [State Management](./docs/frontend/state-management.md)
-- [Styling & Theming](./docs/frontend/styling.md)
-- [Testing](./docs/frontend/testing.md)
+After delivery, check views and downloads for each link. You can disable one link without taking the other galleries offline.
 
-### ⚙️ [Backend Guide](./docs/backend/README.md)
-- [Project Structure](./docs/backend/structure.md)
-- [Database Models](./docs/backend/models.md)
-- [Authentication & Authorization](./docs/backend/auth.md)
-- [File Handling & S3](./docs/backend/storage.md)
-- [Testing](./docs/backend/testing.md)
+## Local development
 
-### 🐳 [Deployment](./docs/deployment/README.md)
-- [Docker Setup](./docs/deployment/docker.md)
-- [Database Configuration](./docs/deployment/database.md)
-- [S3/rustfs Setup](./docs/deployment/s3-setup.md)
-- [Production Checklist](./docs/deployment/production.md)
-- [Environment Variables](./docs/deployment/environments.md)
+Use this setup for real accounts, uploads and background processing. Start from the repository root with **Python 3.14**, **uv**, **just**, **Node.js 24**, **Docker Compose** and **libvips** installed.
 
-### 🔧 [Development](./docs/development/README.md)
-- [Development Workflow](./docs/development/workflow.md)
-- [Testing Guide](./docs/development/testing.md)
-- [Troubleshooting](./docs/development/troubleshooting.md)
-- [Database Migrations](./docs/development/migrations.md)
+> [!IMPORTANT]
+> [Compose](docker-compose.yml) runs PostgreSQL, Valkey, RustFS and two Celery workers. It does **not** start the API or web app. The bundled credentials and exposed ports are for local development only.
 
-## 📋 Project Structure
+### 1. Configure the API and workers
 
-```
-viewport/
-├── docs/                           # Complete project documentation
-│   ├── api/                        # API reference and examples
-│   ├── backend/                    # Backend architecture & guides
-│   ├── frontend/                   # Frontend architecture & guides
-│   ├── deployment/                 # Deployment & infrastructure
-│   ├── development/                # Development guides
-│   └── ARCHITECTURE.md             # Overall system architecture
-│
-├── src/viewport/                   # Backend source code
-│   ├── api/                        # FastAPI route handlers
-│   │   ├── auth.py                 # Authentication endpoints
-│   │   ├── gallery.py              # Gallery management
-│   │   ├── photo.py                # Photo upload & management
-│   │   ├── sharelink.py            # Share link generation
-│   │   └── public.py               # Public gallery access
-│   ├── models/                     # SQLAlchemy ORM models
-│   ├── schemas/                    # Pydantic request/response schemas
-│   ├── repositories/               # Data access layer
-│   ├── alembic/                    # Database migrations
-│   ├── main.py                     # FastAPI application entry point
-│   ├── auth_utils.py               # JWT & password utilities
-│   ├── db.py                       # Database configuration
-│   ├── rustfs_utils.py              # S3/rustfs utilities
-│   ├── cache_utils.py              # Redis caching utilities
-│   ├── metrics.py                  # Prometheus metrics
-│   └── logger.py                   # Logging configuration
-│
-├── frontend/                       # Frontend React application
-│   ├── src/
-│   │   ├── components/             # Reusable React components
-│   │   ├── pages/                  # Page components
-│   │   ├── hooks/                  # Custom React hooks
-│   │   ├── stores/                 # Zustand state stores
-│   │   ├── services/               # API client services
-│   │   ├── styles/                 # Global styles
-│   │   ├── types/                  # TypeScript type definitions
-│   │   ├── utils/                  # Utility functions
-│   │   ├── App.tsx                 # Main App component
-│   │   └── main.tsx                # Application entry point
-│   ├── public/                     # Static assets
-│   ├── package.json                # Frontend dependencies
-│   ├── tsconfig.json               # TypeScript configuration
-│   ├── vite.config.ts              # Vite build configuration
-│   ├── tailwind.config.js          # Tailwind CSS configuration
-│   └── vitest.config.ts            # Vitest testing configuration
-│
-├── tests/                          # Backend test suite
-│   ├── unit/                       # Unit tests
-│   ├── integration/                # Integration tests
-│   ├── fixtures/                   # Test fixtures & mocks
-│   └── conftest.py                 # Pytest configuration
-│
-├── config/                         # Configuration files
-├── scripts/                        # Utility scripts
-├── alembic.ini                     # Alembic configuration
-├── docker-compose.yml              # Docker Compose services
-├── Dockerfile.backend              # Backend Docker image
-├── Dockerfile.frontend             # Frontend Docker image
-├── Makefile                        # Development commands
-└── pyproject.toml                  # Python project configuration
+Run `just init`. Create two untracked files at the repository root. If they already exist, merge the settings instead of replacing them.
+
+**`.env`** — the API runs on the host. Replace the three values in angle brackets. Use two distinct random signing keys of at least 32 characters each. Without `INVITE_CODE`, registration is disabled.
+
+```dotenv
+POSTGRES_HOST=localhost
+POSTGRES_DB=viewport
+POSTGRES_USER=viewport
+POSTGRES_PASSWORD=viewport
+JWT_SECRET_KEY=<random-user-signing-key>
+ADMIN_JWT_SECRET_KEY=<different-random-admin-signing-key>
+INVITE_CODE=<local-registration-code>
 ```
 
-## 🎨 Key Features
+**`.env.prod`** — despite the filename, the local workers read this file. Copy the settings from `.env`, replace `POSTGRES_HOST` and add the two Celery URLs:
 
-### For Photographers
-- ✅ Secure user authentication with JWT
-- ✅ Organize photos into galleries
-- ✅ Generate unique share links with optional expiration
-- ✅ View analytics (views, downloads)
-- ✅ Bulk and individual file downloads
-
-### For Guests
-- ✅ View galleries without authentication
-- ✅ Responsive gallery grid (desktop/tablet/mobile)
-- ✅ Lightbox image viewer
-- ✅ Download individual photos or entire galleries
-- ✅ Auto-expiring links for time-limited access
-
-### For Developers
-- ✅ Well-documented RESTful API
-- ✅ Comprehensive test coverage
-- ✅ Docker containerization for easy deployment
-- ✅ Database migrations with Alembic
-- ✅ Type-safe code with TypeScript/Pydantic
-
-## 📊 Database Schema
-
-The application uses PostgreSQL with the following main entities:
-
-```
-Users
-  ├── Galleries (one-to-many)
-  │   ├── Photos (one-to-many)
-  │   └── ShareLinks (one-to-many)
-  └── Auth tokens (one-to-many)
+```dotenv
+POSTGRES_HOST=postgres
+CELERY_BROKER_URL=redis://redis:6379/0
+CELERY_RESULT_BACKEND=redis://redis:6379/0
 ```
 
-See [Database Models Documentation](./docs/backend/models.md) for detailed schema.
+### 2. Start storage and migrate the database
 
-## 🧪 Testing
-
-### Backend Tests
 ```bash
-pytest                              # Run all tests
-pytest -v                           # Verbose output
-pytest --cov=src/viewport          # With coverage report
-pytest -k "test_upload"             # Run specific tests
+docker compose up -d postgres redis s3-service
 ```
 
-### Frontend Tests
+Open the [RustFS console](http://localhost:9001) and sign in with the local credentials in [docker-compose.yml](docker-compose.yml) under `s3-service`. Create the `viewport` bucket. Once PostgreSQL is ready, run:
+
 ```bash
-npm test                            # Run tests in watch mode
-npm run test:run                    # Run tests once
-npm run test:coverage               # Generate coverage report
-npm run test:ui                     # Open interactive UI
+uv run alembic upgrade head
+docker compose up -d celery_worker celery_video_worker
 ```
 
-See [Testing Guide](./docs/development/testing.md) for details.
+If you changed the database address, check `sqlalchemy.url` in [alembic.ini](alembic.ini) before migrating.
 
-## 🚀 Deployment
+### 3. Start the API and web app
 
-### Quick Deployment
-```bash
-docker-compose -f docker-compose.yml up -d
-```
+Run these in separate terminals from the repository root:
 
-### Production Deployment
-See [Production Deployment Guide](./docs/deployment/production.md) for:
-- Environment configuration
-- SSL/TLS setup
-- Database backups
-- Monitoring & logging
-- Performance optimization
+| Process | Command | Open |
+| --- | --- | --- |
+| API | `uv run uvicorn viewport.main:app --reload` | [Interactive API docs](http://localhost:8000/docs) |
+| Web app | `cd frontend && npm ci && npm run dev` | [Viewport](http://localhost:5173) |
 
-## 🔒 Security
+Register with your invite code, then sign in. If you tried the demo first, signing in with real credentials exits demo mode.
 
-- ✅ JWT-based authentication with refresh tokens
-- ✅ Password hashing with bcrypt
-- ✅ File type validation (magic byte checking)
-- ✅ CORS configuration
-- ✅ Rate limiting (via Nginx)
-- ✅ HTTPS/TLS support
+### Development checks
 
-See [Security Considerations](./docs/deployment/security.md) for details.
+| Area | Working directory | Commands |
+| --- | --- | --- |
+| [FastAPI backend](src/viewport/) | Repository root | `just lint` · `just test` |
+| [React frontend](frontend/src/) | `frontend/` | `npm run check:imports` · `npm run lint` · `npm run test:run` |
 
-## 🤝 Contributing
+Keep Docker running for integration tests. To fail rather than skip when Docker is unavailable, run `uv run pytest --require-docker`.
 
-We welcome contributions! Please see [Contributing Guide](./docs/development/contributing.md) for:
-- Development workflow
-- Code standards
-- Testing requirements
-- Pull request process
+## Field guide
 
-## 📝 License
-
-[Add your license here]
-
-## 💬 Support & Contact
-
-- 📧 Email: [contact info]
-- 🐛 Issues: [GitHub Issues Link]
-- 💡 Discussions: [GitHub Discussions Link]
-
-## 📚 Additional Resources
-
-- [Product Requirements Document - Backend](./product_requirements_document_backend.md)
-- [Product Requirements Document - Frontend](./product_requirements_document_frontend.md)
-- [Backend Overview](./backend_overview.md)
-- [Development Tasks](./tasks_backend.md)
+| I want to… | Read |
+| --- | --- |
+| Control what clients see | [Projects and galleries](docs/projects-and-galleries.md) · [Appearance Studio](docs/frontend/gallery-appearance.md) |
+| Review client feedback | [Selections and analytics](docs/sharelink-detail.md) · [Password-protected links](docs/sharelink-passwords.md) |
+| Understand media processing | [Uploads](docs/photo-upload-ux.md) · [Rotation](docs/photo-rotation.md) · [Download quality](docs/download-quality.md) |
+| Configure a deployment | [Release builds](docs/deployment/release-builds.md) · [S3 credentials](docs/s3-credentials.md) · [Authentication](docs/backend/auth.md) · [Rate limits](docs/auth-abuse-protection.md) |
+| Work on the code | [Frontend structure](docs/frontend/structure.md) · [Demo data](docs/frontend/demo-backend.md) · [Frontend tests](docs/frontend-testing.md) · [Backend CI](docs/backend-ci.md) |
 
 ---
 
-**Last Updated:** November 2025
-**Current Version:** 0.1.0
-**Status:** Active Development
+<sub>Cover adapted from <a href="frontend/public/demo/mountain-credit.txt">Mountain by Andy Betts</a> for KDE Plasma. Cropped, tinted and overlaid with the Viewport wordmark. Cover licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</sub>

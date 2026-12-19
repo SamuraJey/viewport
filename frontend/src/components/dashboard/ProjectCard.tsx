@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import type { Project } from '../../types';
@@ -55,7 +55,6 @@ export const ProjectCard = ({
   onSettings,
   onDelete,
 }: ProjectCardProps) => {
-  const [isPreviewVisible, setIsPreviewVisible] = useState(false);
   const projectPath = `/projects/${project.id}`;
   const activityLabel = useMemo(
     () => formatRelativeActivity(project.last_activity_at),
@@ -70,35 +69,14 @@ export const ProjectCard = ({
   return (
     <CollectionCard
       ariaLabel={articleLabel}
-      onMouseEnter={() => setIsPreviewVisible(true)}
-      onMouseLeave={() => setIsPreviewVisible(false)}
-      onFocusCapture={() => setIsPreviewVisible(true)}
-      onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          setIsPreviewVisible(false);
-        }
-      }}
-      cover={
-        <ProjectCardHeader
-          project={project}
-          isPreviewVisible={isPreviewVisible}
-          linkTo={projectPath}
-          dragHandle={dragHandle}
-          actions={
-            <ProjectCardActions
-              canOpenShare={Boolean(project.latest_share_link_id)}
-              onCopyLink={() => onCopyLink(project)}
-              onOpenShare={() => onOpenShare(project)}
-              onAddGallery={() => onAddGallery(project)}
-            />
-          }
-        />
-      }
+      className="@2xl/project:grid @2xl/project:grid-cols-[minmax(0,1.35fr)_minmax(20rem,1fr)] @2xl/project:grid-rows-[1fr_auto]"
+      bodyClassName="relative flex min-w-0 flex-1 flex-col justify-center gap-3 p-4 @2xl/project:gap-6 @2xl/project:p-7"
+      cover={<ProjectCardHeader project={project} linkTo={projectPath} dragHandle={dragHandle} />}
       body={
         <>
           <div className="flex min-w-0 items-start gap-3 pr-8">
             <Link to={projectPath} className="min-w-0 flex-1 rounded-md focus:outline-none">
-              <CollectionCardTitle as="h2" title={project.name}>
+              <CollectionCardTitle as="h2" title={project.name} className="@2xl/project:text-3xl @2xl/project:leading-tight @5xl/project:text-4xl">
                 {project.name}
               </CollectionCardTitle>
               <p className="mt-1.5 text-sm text-muted">
@@ -108,6 +86,12 @@ export const ProjectCard = ({
               </p>
             </Link>
           </div>
+          <ProjectCardActions
+            canOpenShare={Boolean(project.latest_share_link_id)}
+            onCopyLink={() => onCopyLink(project)}
+            onOpenShare={() => onOpenShare(project)}
+            onAddGallery={() => onAddGallery(project)}
+          />
           <div className="absolute right-3 top-3">
             <ProjectCardContextMenu
               projectName={project.name}

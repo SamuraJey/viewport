@@ -64,9 +64,9 @@ export const ProjectOverview = ({
   return (
     <section
       aria-label="Project overview"
-      className="overflow-hidden rounded-3xl border border-border/50 bg-surface dark:bg-surface-dark"
+      className="overflow-hidden rounded-3xl border border-border/50 bg-surface shadow-card dark:bg-surface-dark-1"
     >
-      <div className="relative isolate flex min-h-80 flex-col justify-between overflow-hidden bg-surface-2 p-5 sm:min-h-96 sm:p-8 dark:bg-surface-dark-2">
+      <div className="relative isolate flex min-h-56 flex-col justify-between overflow-hidden bg-surface-2 p-4 sm:min-h-64 sm:p-6 dark:bg-surface-dark-2">
         {hasCover ? (
           <>
             <img
@@ -77,7 +77,7 @@ export const ProjectOverview = ({
               style={{ objectPosition: `${project.cover_focal_x}% ${project.cover_focal_y}%` }}
               fetchPriority="high"
             />
-            <div className="absolute inset-0 -z-10 bg-linear-to-t from-black/85 via-black/25 to-black/30" />
+            <div className="absolute inset-0 -z-10 bg-linear-to-t from-black/85 via-black/30 to-black/35" />
           </>
         ) : (
           <div
@@ -160,20 +160,15 @@ export const ProjectOverview = ({
             )}
           />
         </div>
-        <div className="mt-12 flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-end">
+        <div className="mt-6 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
           <div className="min-w-0 max-w-3xl">
-            <p
-              className={`mb-3 text-[10px] font-bold uppercase tracking-[0.25em] ${hasCover ? 'text-white/80' : 'text-muted'}`}
-            >
-              The project collection
-            </p>
             <h1
-              className={`wrap-anywhere text-4xl font-bold leading-[1.05] tracking-[-0.045em] sm:text-5xl lg:text-6xl ${hasCover ? 'text-white' : 'text-text'}`}
+              className={`wrap-anywhere text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-5xl ${hasCover ? 'text-white' : 'text-text'}`}
             >
               {project.name}
             </h1>
             <p
-              className={`mt-4 flex items-center gap-2 text-sm ${hasCover ? 'text-white/85' : 'text-muted'}`}
+              className={`mt-1.5 flex items-center gap-2 text-sm ${hasCover ? 'text-white' : 'text-muted'}`}
             >
               <CalendarDays className="h-4 w-4" aria-hidden="true" />
               {formatDateOnly(project.shooting_date)}
@@ -189,8 +184,8 @@ export const ProjectOverview = ({
           </button>
         </div>
       </div>
-      <div className="flex flex-col gap-5 p-5 sm:p-6 xl:flex-row xl:items-center xl:justify-between">
-        <dl className="grid grid-cols-3 gap-5 sm:gap-10">
+      <div className="flex flex-col gap-4 p-4 sm:px-6 xl:flex-row xl:items-center xl:justify-between">
+        <dl className="flex flex-wrap justify-between gap-3 sm:justify-start sm:gap-10">
           {[
             ['Galleries', project.gallery_count, `${visible} visible in project`],
             ['Photos', project.total_photo_count, 'Across all galleries'],
