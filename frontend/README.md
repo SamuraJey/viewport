@@ -4,7 +4,7 @@
 
 The Vite build now picks up settings from `.env` files or runtime environment variables. The defaults live in `.env`, but you can override them per deployment:
 
-- `VITE_API_URL` – backend origin used by the application code.
+- `VITE_API_URL` – API base URL embedded at build time. For production on the same origin, use the full HTTPS site URL including the API prefix, e.g. `https://app.example.com/api` (no trailing slash). See [release builds](../docs/deployment/release-builds.md#production-api-origin).
 - `VITE_APP_BASE` – base path when serving the bundle (defaults to `/`).
 - `VITE_DEV_SERVER_TARGET` – dev proxy target; falls back to `VITE_API_URL`.
 - `VITE_DEV_API_PREFIX` – prefix to strip when proxying API calls (defaults to `/api`).
