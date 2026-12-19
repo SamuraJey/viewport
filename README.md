@@ -116,6 +116,7 @@ Keep Docker running for integration tests. To fail rather than skip when Docker 
 | Understand media processing | [Uploads](docs/photo-upload-ux.md) · [Rotation](docs/photo-rotation.md) · [Download quality](docs/download-quality.md) |
 | Configure a deployment | [Release builds](docs/deployment/release-builds.md) · [S3 credentials](docs/s3-credentials.md) · [Authentication](docs/backend/auth.md) · [Rate limits](docs/auth-abuse-protection.md) |
 | Work on the code | [Frontend structure](docs/frontend/structure.md) · [Demo data](docs/frontend/demo-backend.md) · [Frontend tests](docs/frontend-testing.md) · [Backend CI](docs/backend-ci.md) |
+| Monitor local development | [Grafana and Deckhouse Prom++](docs/local-observability.md) |
 
 ---
 

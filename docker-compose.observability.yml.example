@@ -1,0 +1,92 @@
+# Linux dev overlay: the existing Uvicorn server listens on host loopback only.
+x-worker-metrics: &worker-metrics
+  environment:
+    PROMETHEUS_MULTIPROC_DIR: /tmp/metrics
+  tmpfs:
+    - /tmp/metrics:uid=1001,gid=1001,mode=0700,size=64m
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9808/metrics', timeout=3)"]
+    interval: 15s
+    start_period: 15s
+    timeout: 5s
+
+services:
+  celery_worker:
+    <<: *worker-metrics
+    ports: ["127.0.0.1:9808:9808"]
+  celery_video_worker:
+    <<: *worker-metrics
+    ports: ["127.0.0.1:9809:9808"]
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.18.1
+    networks: [backend]
+    ports: ["127.0.0.1:9187:9187"]
+    environment:
+      DATA_SOURCE_NAME: ${VIEWPORT_EXPORTER_DSN:?Set VIEWPORT_EXPORTER_DSN in .env}
+    depends_on: [postgres]
+    restart: unless-stopped
+
+  valkey-exporter:
+    image: oliver006/redis_exporter:v1.81.0
+    networks: [backend]
+    ports: ["127.0.0.1:9121:9121"]
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_EXPORTER_CHECK_SINGLE_KEYS: db0=celery,db0=video
+    depends_on: [redis]
+    restart: unless-stopped
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.28.0
+    network_mode: host
+    command: ["--web.listen-address=127.0.0.1:9115", "--config.file=/etc/blackbox_exporter/config.yml"]
+    restart: unless-stopped
+
+  prompp:
+    image: prompp/prompp:0.8.20
+    network_mode: host
+    command:
+      - --config.file=/etc/prompp.yml
+      - --web.listen-address=127.0.0.1:9090
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=2GB
+    volumes:
+      - ./observability/prompp.yml:/etc/prompp.yml:ro
+      - prompp_data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.4.3
+    network_mode: host
+    environment:
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/viewport/overview.json
+      GF_TIME_PICKER_QUICK_RANGES: >-
+        [{"from":"now-5m","to":"now","display":"5 минут"},
+         {"from":"now-15m","to":"now","display":"15 минут"},
+         {"from":"now-30m","to":"now","display":"30 минут"},
+         {"from":"now-1h","to":"now","display":"1 час"},
+         {"from":"now-3h","to":"now","display":"3 часа"},
+         {"from":"now-6h","to":"now","display":"6 часов"},
+         {"from":"now-12h","to":"now","display":"12 часов"},
+         {"from":"now-24h","to":"now","display":"24 часа"},
+         {"from":"now-2d","to":"now","display":"2 дня"},
+         {"from":"now-7d","to":"now","display":"7 дней"}]
+    volumes:
+      - ./observability/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./observability/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./observability/dashboards:/etc/viewport:ro
+      - grafana_data:/var/lib/grafana
+    depends_on: [prompp]
+    restart: unless-stopped
+
+volumes:
+  prompp_data:
+  grafana_data:

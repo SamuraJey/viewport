@@ -9,7 +9,7 @@ from viewport.auth_utils import get_current_user, get_current_user_for_download
 from viewport.background_tasks import create_thumbnails_batch_task, delete_photos_batch_task, process_videos_batch_task
 from viewport.dependencies import get_gallery_repository, get_s3_client, get_user_repository
 from viewport.downloads import build_download_estimate, prepare_download_entries
-from viewport.filename_utils import build_content_disposition, sanitize_filename, split_name_and_ext
+from viewport.filename_utils import build_content_disposition, sanitize_filename, split_name_and_ext, video_extension
 from viewport.models.gallery import MediaType, Photo, PhotoUploadStatus
 from viewport.models.user import User
 from viewport.repositories.gallery_repository import GalleryRepository
@@ -36,13 +36,11 @@ from viewport.schemas.photo import (
     PresignedUploadData,
 )
 from viewport.thumbnail_tasks import ThumbnailTaskItem, ThumbnailTaskPayload, chunk_thumbnail_task_payloads, to_thumbnail_task_payloads
-from viewport.video_metrics import VIDEO_QUEUE_DEPTH
 
 MAX_IMAGE_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 MAX_VIDEO_FILE_SIZE = 1500 * 1024 * 1024  # 1500 MB
 VIDEO_PART_SIZE = 16 * 1024 * 1024  # 16 MiB
 VIDEO_PART_PRESIGN_EXPIRY = 3600  # 1 hour — must cover slow uploads of all parts
-VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".mpeg", ".mpg", ".3gp"}
 IMAGE_CONTENT_TYPES = {"image/jpeg", "image/jpg", "image/png"}
 
 # Pre-computed content type mapping for faster lookups
@@ -57,11 +55,7 @@ logger = logging.getLogger(__name__)
 
 def _is_video(filename: str, content_type: str) -> bool:
     """Return True if the file appears to be a video based on extension or MIME type."""
-    if "." in filename:
-        ext = filename.rsplit(".", 1)[-1].lower()
-        if f".{ext}" in VIDEO_EXTENSIONS:
-            return True
-    return content_type.lower().startswith("video/")
+    return video_extension(filename) is not None or content_type.lower().startswith("video/")
 
 
 def _part_count(file_size: int, part_size: int) -> int:
@@ -170,7 +164,6 @@ def _enqueue_media_processing(photo: Photo) -> None:
     """Enqueue the appropriate background task based on media type."""
     if photo.media_type == MediaType.VIDEO.value:
         process_videos_batch_task.delay([{"photo_id": str(photo.id), "object_key": photo.object_key}])
-        VIDEO_QUEUE_DEPTH.inc()
     else:
         create_thumbnails_batch_task.delay([{"photo_id": str(photo.id), "object_key": photo.object_key}])
 

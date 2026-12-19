@@ -11,6 +11,8 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
+from viewport.storage_metrics import PRESIGNED_CACHE_LOOKUPS
+
 if TYPE_CHECKING:
     from viewport.services.redis_service import RedisService
 
@@ -139,11 +141,17 @@ class PresignedUrlCacheService:
 
     async def get_url_by_key(self, cache_key: str) -> str | None:
         """Get cached presigned URL by pre-computed cache key."""
+        if not self._redis.is_available:
+            PRESIGNED_CACHE_LOOKUPS.labels("bypass").inc()
+            return None
         try:
-            return await self._redis.get(cache_key)
+            url = await self._redis.get(cache_key, raise_on_error=True)
         except Exception as exc:
+            PRESIGNED_CACHE_LOOKUPS.labels("error").inc()
             logger.warning("Failed to read presigned URL cache for key %s: %s", cache_key, exc)
             return None
+        PRESIGNED_CACHE_LOOKUPS.labels("hit" if url else "miss").inc()
+        return url
 
     async def set_url(
         self,
@@ -219,11 +227,23 @@ class PresignedUrlCacheService:
         """Get multiple cached presigned URLs by pre-computed cache keys."""
         if not cache_keys:
             return {}
+        if not self._redis.is_available:
+            PRESIGNED_CACHE_LOOKUPS.labels("bypass").inc(len(cache_keys))
+            return {}
         try:
-            return await self._redis.mget(cache_keys)
+            urls = await self._redis.mget(cache_keys, raise_on_error=True)
         except Exception as exc:
+            PRESIGNED_CACHE_LOOKUPS.labels("error").inc(len(cache_keys))
             logger.warning("Failed to read presigned URL batch cache: %s", exc)
             return {}
+
+        # Redis returns a mapping, but repeated input keys each represent a lookup.
+        hits = sum(bool(urls.get(key)) for key in cache_keys)
+        if hits:
+            PRESIGNED_CACHE_LOOKUPS.labels("hit").inc(hits)
+        if hits < len(cache_keys):
+            PRESIGNED_CACHE_LOOKUPS.labels("miss").inc(len(cache_keys) - hits)
+        return urls
 
     async def set_urls_batch(
         self,

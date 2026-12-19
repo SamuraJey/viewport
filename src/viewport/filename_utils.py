@@ -1,6 +1,16 @@
 import re
 from pathlib import Path
 
+_VIDEO_EXTENSIONS = {"mp4", "mov", "m4v", "webm", "mkv", "avi", "mpeg", "mpg", "3gp"}
+
+
+def video_extension(filename: str) -> str | None:
+    """Return a recognized lowercase video extension without the leading dot."""
+    if "." not in filename:
+        return None
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return extension if extension in _VIDEO_EXTENSIONS else None
+
 
 def sanitize_filename(filename: str) -> str:
     """Sanitize filename while preserving readability and Cyrillic characters.

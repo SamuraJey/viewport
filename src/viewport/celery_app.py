@@ -24,7 +24,10 @@ def create_celery_app(settings: CelerySettings | None = None) -> Celery:
     if settings is None:
         settings = CelerySettings()
 
-    app = Celery("viewport", include=["viewport.background_tasks", "viewport.rotation_tasks", "viewport.publication_tasks"])
+    includes = ["viewport.background_tasks", "viewport.rotation_tasks", "viewport.publication_tasks"]
+    if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+        includes.append("viewport.worker_metrics")
+    app = Celery("viewport", include=includes)
 
     app.conf.update(
         broker_url=settings.broker_url,

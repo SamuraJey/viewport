@@ -12,9 +12,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from botocore.exceptions import ClientError
+from prometheus_client import REGISTRY
+from redis.exceptions import RedisError
 
 from viewport.s3_service import AsyncS3Client
 from viewport.services.presigned_cache import PresignedUrlCacheService
+from viewport.services.redis_service import RedisService
 
 
 @pytest.fixture
@@ -40,6 +43,78 @@ def s3_client(mock_settings):
     with patch("viewport.s3_service.S3Settings", return_value=mock_settings):
         client = AsyncS3Client()
         return client
+
+
+def _sample(name: str, **labels: str) -> float:
+    return REGISTRY.get_sample_value(f"viewport_{name}", labels) or 0.0
+
+
+@pytest.mark.asyncio
+async def test_presign_metrics_count_unique_lookups_and_only_sign_misses(s3_client):
+    redis = AsyncMock()
+    redis.mget.return_value = ["https://cached.example", None, None]
+    cache = PresignedUrlCacheService(RedisService(redis, None))
+    signer = MagicMock()
+    signer.generate_presigned_url.side_effect = ["https://new.example", ValueError("private-key")]
+    hits = _sample("presigned_cache_lookups_total", outcome="hit")
+    misses = _sample("presigned_cache_lookups_total", outcome="miss")
+    signed = _sample("s3_operations_total", operation="presign_get", outcome="success")
+    errors = _sample("s3_operations_total", operation="presign_get", outcome="error")
+    timed = _sample("s3_operation_duration_seconds_count", operation="presign_get")
+
+    with (
+        patch("viewport.s3_service.get_presigned_cache_service", return_value=cache),
+        patch.object(s3_client, "_get_presign_client", return_value=signer),
+        patch.object(cache, "set_urls_batch", new_callable=AsyncMock),
+    ):
+        urls = await s3_client.generate_presigned_urls_batch(["cached", "cached", "new", "private-key"])
+
+    assert urls == {"cached": "https://cached.example", "new": "https://new.example"}
+    assert _sample("presigned_cache_lookups_total", outcome="hit") == hits + 1
+    assert _sample("presigned_cache_lookups_total", outcome="miss") == misses + 2
+    assert _sample("s3_operations_total", operation="presign_get", outcome="success") == signed + 1
+    assert _sample("s3_operations_total", operation="presign_get", outcome="error") == errors + 1
+    assert _sample("s3_operation_duration_seconds_count", operation="presign_get") == timed + 2
+
+
+@pytest.mark.asyncio
+async def test_failed_and_bypassed_cache_reads_are_not_misses():
+    redis = AsyncMock()
+    redis.get.side_effect = RedisError("unreachable")
+    redis.mget.side_effect = RedisError("unreachable")
+    cache = PresignedUrlCacheService(RedisService(redis, None))
+    offline = PresignedUrlCacheService(RedisService(None, None, available=False))
+    misses = _sample("presigned_cache_lookups_total", outcome="miss")
+    errors = _sample("presigned_cache_lookups_total", outcome="error")
+    bypassed = _sample("presigned_cache_lookups_total", outcome="bypass")
+    failed = _sample("redis_operations_total", operation="mget", outcome="error")
+    timed = _sample("redis_operation_duration_seconds_count", operation="mget")
+
+    assert await cache.get_url_by_key("one") is None
+    assert await cache.get_urls_batch_by_keys(["two", "three"]) == {}
+    assert await offline.get_urls_batch_by_keys(["one", "two"]) == {}
+    assert await offline.get_url_by_key("three") is None
+
+    assert _sample("presigned_cache_lookups_total", outcome="miss") == misses
+    assert _sample("presigned_cache_lookups_total", outcome="error") == errors + 3
+    assert _sample("presigned_cache_lookups_total", outcome="bypass") == bypassed + 3
+    assert _sample("redis_operations_total", operation="mget", outcome="error") == failed + 1
+    assert _sample("redis_operation_duration_seconds_count", operation="mget") == timed + 1
+
+
+@pytest.mark.asyncio
+async def test_folder_cleanup_counts_partial_delete_error_despite_successful_response(s3_client):
+    s3 = AsyncMock()
+    s3.list_objects_v2.return_value = {"Contents": [{"Key": "private-key"}]}
+    s3.delete_objects.return_value = {"Errors": [{"Key": "private-key", "Message": "denied"}]}
+    errors = _sample("s3_operations_total", operation="delete_objects", outcome="error")
+    success = _sample("s3_operations_total", operation="delete_objects", outcome="success")
+    with patch.object(s3_client, "_get_s3_client") as get_client:
+        get_client.return_value.__aenter__.return_value = s3
+        await s3_client.delete_folder("private-prefix")
+
+    assert _sample("s3_operations_total", operation="delete_objects", outcome="error") == errors + 1
+    assert _sample("s3_operations_total", operation="delete_objects", outcome="success") == success
 
 
 class TestAsyncS3ClientInit:
@@ -585,8 +660,8 @@ class TestPresignedURLCaching:
         store = {}
         redis = MagicMock()
         redis.is_available = True
-        redis.get = AsyncMock(side_effect=lambda key: store.get(key))
-        redis.mget = AsyncMock(side_effect=lambda keys: {key: store[key] for key in keys if key in store})
+        redis.get = AsyncMock(side_effect=lambda key, **kwargs: store.get(key))
+        redis.mget = AsyncMock(side_effect=lambda keys, **kwargs: {key: store[key] for key in keys if key in store})
         pipe = MagicMock()
         pipe.set.side_effect = lambda key, value, **kwargs: store.update({key: value})
         pipe.execute = AsyncMock()

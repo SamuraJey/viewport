@@ -170,7 +170,7 @@ class TestSingleUrlOperations:
         result = await service.get_url_by_key("cache_key")
 
         assert result == "https://cached.example.com"
-        mock_redis.get.assert_called_once_with("cache_key")
+        mock_redis.get.assert_called_once_with("cache_key", raise_on_error=True)
 
     @pytest.mark.asyncio
     async def test_get_url_by_key_handles_exception(self):

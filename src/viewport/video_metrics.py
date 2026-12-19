@@ -1,11 +1,10 @@
 """Prometheus metrics for the video processing pipeline."""
 
-from prometheus_client import Counter, Gauge, Histogram
+from prometheus_client import Counter, Histogram
 
-VIDEO_QUEUE_DEPTH = Gauge(
-    "viewport_video_queue_depth",
-    "Number of video processing tasks currently queued",
-)
+from viewport.filename_utils import video_extension
+
+_PROCESSING_ERRORS = {"ffprobe_validation_failed", "no_video_stream", "invalid_duration", "duration_exceeded", "too_many_streams", "transcode_failed"}
 
 VIDEO_TRANSCODE_DURATION_SECONDS = Histogram(
     "viewport_video_transcode_duration_seconds",
@@ -49,16 +48,8 @@ VIDEO_CLEANUP_FAILURES = Counter(
 )
 
 
-def _format_from_object_key(object_key: str) -> str:
-    """Extract a normalized container extension for metric labels."""
-    if "." not in object_key:
-        return "unknown"
-    ext = object_key.rsplit(".", 1)[-1].lower()
-    return ext if ext else "unknown"
-
-
 def report_processing_error(reason: str, object_key: str) -> None:
-    VIDEO_PROCESSING_ERRORS.labels(reason=reason, format=_format_from_object_key(object_key)).inc()
+    VIDEO_PROCESSING_ERRORS.labels(reason=reason if reason in _PROCESSING_ERRORS else "unknown", format=video_extension(object_key) or "unknown").inc()
 
 
 def report_transcode_duration(seconds: float) -> None:
@@ -79,4 +70,4 @@ def report_derivative_sizes(playback_bytes: int, poster_bytes: int) -> None:
 
 
 def report_cleanup_failure(media_type: str = "video") -> None:
-    VIDEO_CLEANUP_FAILURES.labels(media_type=media_type).inc()
+    VIDEO_CLEANUP_FAILURES.labels(media_type=media_type if media_type in {"image", "video"} else "unknown").inc()

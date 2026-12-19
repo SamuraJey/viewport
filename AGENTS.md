@@ -18,6 +18,7 @@
 - Backend dev server (preferred local dev): `uvicorn viewport.main:app --reload`.
   - Note: Docker commands use `src.viewport.*` module paths (see `Dockerfile.backend`, `docker-compose.yml`).
 - Frontend dev server: `cd frontend && npm install && npm run dev`.
+- Local monitoring only: follow `docs/local-observability.md` to copy the `.example` templates and start the overlay alongside host API/Vite. Never commit the local copies. Keep metric labels bounded at the source, never use resource identifiers, URLs, user data or exception strings. Each prefork worker needs a separate fresh `PROMETHEUS_MULTIPROC_DIR`; keep worker task names in sync with `worker_metrics.py`.
 
 ## Backend conventions (FastAPI)
 
