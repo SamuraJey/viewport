@@ -96,7 +96,9 @@ imported corrupts subclass construction and makes startup tests depend on which
 modules a worker imported first.
 
 The existing 75% coverage gate with branch measurement, pytest-xdist and randomized
-module order are preserved. The combined backend job has a 30-minute timeout
+module order are preserved. The test step logs up to 20 of the slowest pytest
+phases (setup, test body, or teardown) alongside the total test run time.
+The combined backend job has a 30-minute timeout
 for cold builds, integration tests, cache export and report collection. The
 coverage action comments on pull requests and saves baseline data on pushes to
 `main` whenever a coverage report exists, including after test failures.
@@ -121,7 +123,7 @@ docker run --rm --network host \
   -e TESTCONTAINERS_CONNECTION_MODE=docker_host \
   -e COVERAGE_FILE=/reports/.coverage \
   viewport/backend-test:local \
-  pytest -n auto --cov=src --cov-branch --cov-report=xml:/reports/coverage.xml \
+  pytest -n auto --durations=20 --cov=src --cov-branch --cov-report=xml:/reports/coverage.xml \
   --cov-fail-under=75 --random-order-bucket=module --random-order-seed=42 tests/
 ```
 
