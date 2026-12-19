@@ -27,7 +27,7 @@ from viewport.s3_utils import create_thumbnail, create_thumbnail_from_path, gene
 from viewport.services.redis_service import RedisService
 from viewport.task_utils import BatchTaskResult, task_db_session
 from viewport.thumbnail_tasks import ThumbnailTaskItem, ThumbnailTaskPayload, chunk_thumbnail_task_payloads, to_thumbnail_task_payloads
-from viewport.video_metrics import VIDEO_QUEUE_DEPTH, report_cleanup_failure, report_derivative_sizes, report_original_size, report_processing_error, report_retry, report_transcode_duration
+from viewport.video_metrics import report_cleanup_failure, report_derivative_sizes, report_original_size, report_processing_error, report_retry, report_transcode_duration
 
 logger = logging.getLogger(__name__)
 
@@ -1060,9 +1060,7 @@ def _batch_update_video_results(results: list[dict], result_tracker: BatchTaskRe
 )
 def process_videos_batch_task(self, videos: list[VideoTaskPayload]) -> dict:
     """Background task to process videos: validate, transcode, and generate posters."""
-    if self.request.retries == 0:
-        VIDEO_QUEUE_DEPTH.dec(len(videos))
-    else:
+    if self.request.retries:
         report_retry()
     logger.info("Starting batch video processing for %s videos", len(videos))
 

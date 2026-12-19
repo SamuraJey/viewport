@@ -12,8 +12,8 @@ import hmac
 import io
 import json
 import logging
-from collections.abc import Mapping
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncIterator, Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 import aioboto3
@@ -24,6 +24,7 @@ from botocore.exceptions import ClientError
 
 from viewport.s3_utils import S3Settings
 from viewport.services.presigned_cache import get_presigned_cache_service
+from viewport.storage_metrics import PRESIGNED_CACHE_LOOKUPS, S3Operation, s3_operation
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +118,13 @@ class AsyncS3Client:
         """
         return cast(AbstractAsyncContextManager[Any], self.session.client("s3", endpoint_url=self._endpoint_url, config=self._config))
 
+    @asynccontextmanager
+    async def _operation(self, operation: S3Operation) -> AsyncIterator[Any]:
+        """Include opening and closing the client in single-operation timings."""
+        with s3_operation(operation):
+            async with self._get_s3_client() as s3:
+                yield s3
+
     def _get_presign_client(self) -> "S3Client":
         if self._presign_client is None:
             self._presign_client = boto3.client(
@@ -147,7 +155,7 @@ class AsyncS3Client:
             ]
         }
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("put_bucket_cors") as s3:
                 await s3.put_bucket_cors(Bucket=self.settings.bucket, CORSConfiguration=cors_config)
             logger.info("Bucket CORS configured with ETag exposure")
         except ClientError as e:
@@ -172,16 +180,17 @@ class AsyncS3Client:
         expires_in: int = 7200,
         response_content_disposition: str | None = None,
     ) -> str:
-        s3_client = self._get_presign_client()
-        params = {"Bucket": self.settings.bucket, "Key": key}
-        if response_content_disposition:
-            params["ResponseContentDisposition"] = response_content_disposition
-        url = s3_client.generate_presigned_url(
-            "get_object",
-            Params=params,
-            ExpiresIn=expires_in,
-        )
-        return str(url)
+        with s3_operation("presign_get"):
+            s3_client = self._get_presign_client()
+            params = {"Bucket": self.settings.bucket, "Key": key}
+            if response_content_disposition:
+                params["ResponseContentDisposition"] = response_content_disposition
+            url = s3_client.generate_presigned_url(
+                "get_object",
+                Params=params,
+                ExpiresIn=expires_in,
+            )
+            return str(url)
 
     async def upload_fileobj(
         self,
@@ -236,7 +245,7 @@ class AsyncS3Client:
                 if hasattr(file_obj, "seek"):
                     file_obj.seek(0)
 
-                async with self._get_s3_client() as s3:
+                async with self._operation("upload_fileobj") as s3:
                     await s3.upload_fileobj(
                         file_obj,
                         self.settings.bucket,
@@ -305,7 +314,7 @@ class AsyncS3Client:
                 extra_args["Metadata"] = metadata
 
             try:
-                async with self._get_s3_client() as s3:
+                async with self._operation("put_object") as s3:
                     await s3.put_object(
                         Bucket=self.settings.bucket,
                         Key=key,
@@ -334,7 +343,7 @@ class AsyncS3Client:
             Exception: If download fails
         """
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("download_fileobj") as s3:
                 response = await s3.get_object(Bucket=self.settings.bucket, Key=key)
                 # Read the body stream
                 body = response.get("Body")
@@ -357,7 +366,7 @@ class AsyncS3Client:
             Exception: If deletion fails
         """
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("delete_object") as s3:
                 await s3.delete_object(Bucket=self.settings.bucket, Key=key)
             logger.info("Successfully deleted object: %s", key)
         except Exception as e:
@@ -373,17 +382,18 @@ class AsyncS3Client:
         Returns:
             True if file exists, False otherwise
         """
-        try:
-            async with self._get_s3_client() as s3:
-                await s3.head_object(Bucket=self.settings.bucket, Key=key)
-            return True
-        except ClientError as e:
-            # Check if it's a NoSuchKey error by checking the exception code
-            error_code = e.response.get("Error", {}).get("Code") if isinstance(getattr(e, "response", None), dict) else None
-            if error_code in {"404", "NoSuchKey", "NotFound"}:
-                return False
-            logger.error("Failed to check if object exists %s: %s", key, e)
-            raise
+        with s3_operation("file_exists") as attempt:
+            try:
+                async with self._get_s3_client() as s3:
+                    await s3.head_object(Bucket=self.settings.bucket, Key=key)
+                return True
+            except ClientError as e:
+                error_code = e.response.get("Error", {}).get("Code") if isinstance(getattr(e, "response", None), dict) else None
+                if error_code in {"404", "NoSuchKey", "NotFound"}:
+                    attempt.outcome = "not_found"
+                    return False
+                logger.error("Failed to check if object exists %s: %s", key, e)
+                raise
 
     async def head_object(self, key: str) -> dict:
         """Get object metadata without downloading the file
@@ -398,7 +408,7 @@ class AsyncS3Client:
             ClientError: If object doesn't exist or other S3 error
         """
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("head_object") as s3:
                 response = await s3.head_object(Bucket=self.settings.bucket, Key=key)
             return cast(dict[str, Any], response)
         except ClientError as e:
@@ -419,13 +429,14 @@ class AsyncS3Client:
             async with self._get_s3_client() as s3:
                 # Copy object to new key
                 copy_source = {"Bucket": self.settings.bucket, "Key": old_key}
-                await s3.copy_object(
-                    CopySource=copy_source,
-                    Bucket=self.settings.bucket,
-                    Key=new_key,
-                )
-                # Delete old object
-                await s3.delete_object(Bucket=self.settings.bucket, Key=old_key)
+                with s3_operation("copy_object"):
+                    await s3.copy_object(
+                        CopySource=copy_source,
+                        Bucket=self.settings.bucket,
+                        Key=new_key,
+                    )
+                with s3_operation("delete_object"):
+                    await s3.delete_object(Bucket=self.settings.bucket, Key=old_key)
             logger.info("Successfully renamed object from %s to %s", old_key, new_key)
         except Exception as e:
             logger.error("Failed to rename object from %s to %s: %s", old_key, new_key, e)
@@ -456,7 +467,8 @@ class AsyncS3Client:
                         list_params["ContinuationToken"] = continuation_token
 
                     # List objects
-                    response = await s3.list_objects_v2(**list_params)
+                    with s3_operation("list_objects_v2"):
+                        response = await s3.list_objects_v2(**list_params)
 
                     # Collect objects
                     if "Contents" in response:
@@ -478,7 +490,10 @@ class AsyncS3Client:
                         try:
                             # Prepare delete request for batch
                             delete_request = {"Objects": [{"Key": key} for key in batch]}
-                            response = await s3.delete_objects(Bucket=self.settings.bucket, Delete=delete_request)
+                            with s3_operation("delete_objects") as attempt:
+                                response = await s3.delete_objects(Bucket=self.settings.bucket, Delete=delete_request)
+                                if response.get("Errors"):
+                                    attempt.outcome = "error"
 
                             # Count successfully deleted objects
                             if "Deleted" in response:
@@ -531,6 +546,7 @@ class AsyncS3Client:
                 logger.debug("Using cached presigned URL for: %s", key)
                 return cached
         else:
+            PRESIGNED_CACHE_LOOKUPS.labels("bypass").inc()
             cache_key = None
 
         try:
@@ -623,6 +639,7 @@ class AsyncS3Client:
                 else:
                     to_generate.append(key)
         else:
+            PRESIGNED_CACHE_LOOKUPS.labels("bypass").inc(len(unique_keys))
             cache_key_by_object_key = {}
             to_generate = unique_keys
 
@@ -672,6 +689,7 @@ class AsyncS3Client:
                 else:
                     to_generate.append((key, disposition))
         else:
+            PRESIGNED_CACHE_LOOKUPS.labels("bypass").inc(len(key_dispositions))
             cache_key_by_object_key = {}
             to_generate = list(key_dispositions.items())
 
@@ -711,7 +729,8 @@ class AsyncS3Client:
                 if continuation_token:
                     list_params["ContinuationToken"] = continuation_token
 
-                response = await s3.list_objects_v2(**list_params)
+                with s3_operation("list_objects_v2"):
+                    response = await s3.list_objects_v2(**list_params)
                 object_keys.extend(obj["Key"] for obj in response.get("Contents", []))
 
                 if not response.get("IsTruncated"):
@@ -730,11 +749,12 @@ class AsyncS3Client:
             for i in range(0, len(keys), 1000):
                 batch = keys[i : i + 1000]
                 delete_request = {"Objects": [{"Key": key} for key in batch]}
-                response = await s3.delete_objects(Bucket=self.settings.bucket, Delete=delete_request)
-                errors = response.get("Errors") or []
-                if errors:
-                    logger.error("Partial delete errors from S3: %s", errors)
-                    raise RuntimeError(f"S3 partial delete errors: {errors}")
+                with s3_operation("delete_objects"):
+                    response = await s3.delete_objects(Bucket=self.settings.bucket, Delete=delete_request)
+                    errors = response.get("Errors") or []
+                    if errors:
+                        logger.error("Partial delete errors from S3: %s", errors)
+                        raise RuntimeError(f"S3 partial delete errors: {errors}")
                 deleted_count += len(response.get("Deleted") or [])
 
         return deleted_count
@@ -761,7 +781,6 @@ class AsyncS3Client:
             Exception: If URL generation fails
         """
         try:
-            presign_client = self._get_presign_client()
             tagging = "upload-status=pending"
 
             params = {
@@ -772,12 +791,13 @@ class AsyncS3Client:
                 "Tagging": tagging,
             }
 
-            url = presign_client.generate_presigned_url(
-                "put_object",
-                Params=params,
-                ExpiresIn=expires_in,
-                HttpMethod="PUT",
-            )
+            with s3_operation("presign_put"):
+                url = self._get_presign_client().generate_presigned_url(
+                    "put_object",
+                    Params=params,
+                    ExpiresIn=expires_in,
+                    HttpMethod="PUT",
+                )
 
             headers = {
                 "Content-Type": content_type,
@@ -805,7 +825,7 @@ class AsyncS3Client:
             # Convert tags dict to S3 TagSet format
             tag_set = [{"Key": k, "Value": v} for k, v in tags.items()]
 
-            async with self._get_s3_client() as s3:
+            async with self._operation("put_object_tagging") as s3:
                 await s3.put_object_tagging(
                     Bucket=self.settings.bucket,
                     Key=key,
@@ -826,7 +846,7 @@ class AsyncS3Client:
             Exception: If tagging deletion fails
         """
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("delete_object_tagging") as s3:
                 await s3.delete_object_tagging(
                     Bucket=self.settings.bucket,
                     Key=key,
@@ -849,7 +869,7 @@ class AsyncS3Client:
             Exception: If getting tags fails
         """
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("get_object_tagging") as s3:
                 response = await s3.get_object_tagging(
                     Bucket=self.settings.bucket,
                     Key=key,
@@ -873,7 +893,7 @@ class AsyncS3Client:
             Exception: If copy fails
         """
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("copy_object") as s3:
                 # Convert tags to URL-encoded format
                 tag_string = "&".join(f"{k}={v}" for k, v in new_tags.items())
 
@@ -904,7 +924,7 @@ class AsyncS3Client:
             Exception: If get fails
         """
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("get_object") as s3:
                 response = await s3.get_object(Bucket=self.settings.bucket, Key=key)
             logger.info("Successfully got object: %s", key)
             return cast(dict[str, Any], response)
@@ -928,13 +948,13 @@ class AsyncS3Client:
             RuntimeError: If S3 call fails
         """
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("create_multipart_upload") as s3:
                 response = await s3.create_multipart_upload(
                     Bucket=self.settings.bucket,
                     Key=object_key,
                     ContentType=content_type,
                 )
-            upload_id = response["UploadId"]
+                upload_id = response["UploadId"]
             logger.info("Created multipart upload: key=%s, upload_id=%s", object_key, upload_id)
             return cast(str, upload_id)
         except Exception as e:
@@ -965,18 +985,18 @@ class AsyncS3Client:
             RuntimeError: If URL generation fails
         """
         try:
-            s3_client = self._get_presign_client()
-            url = s3_client.generate_presigned_url(
-                "upload_part",
-                Params={
-                    "Bucket": self.settings.bucket,
-                    "Key": object_key,
-                    "UploadId": upload_id,
-                    "PartNumber": part_number,
-                    "ContentLength": part_size,
-                },
-                ExpiresIn=expires_in,
-            )
+            with s3_operation("presign_upload_part"):
+                url = self._get_presign_client().generate_presigned_url(
+                    "upload_part",
+                    Params={
+                        "Bucket": self.settings.bucket,
+                        "Key": object_key,
+                        "UploadId": upload_id,
+                        "PartNumber": part_number,
+                        "ContentLength": part_size,
+                    },
+                    ExpiresIn=expires_in,
+                )
             logger.debug(
                 "Generated presigned upload_part URL: key=%s, upload_id=%s, part=%s",
                 object_key,
@@ -1055,7 +1075,7 @@ class AsyncS3Client:
             RuntimeError: If S3 call fails
         """
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("complete_multipart_upload") as s3:
                 response = await s3.complete_multipart_upload(
                     Bucket=self.settings.bucket,
                     Key=object_key,
@@ -1084,7 +1104,7 @@ class AsyncS3Client:
             RuntimeError: If S3 call fails
         """
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("abort_multipart_upload") as s3:
                 await s3.abort_multipart_upload(
                     Bucket=self.settings.bucket,
                     Key=object_key,
@@ -1113,7 +1133,7 @@ class AsyncS3Client:
             RuntimeError: If S3 call fails
         """
         try:
-            async with self._get_s3_client() as s3:
+            async with self._operation("list_multipart_uploads") as s3:
                 uploads: list[dict[str, Any]] = []
                 paginator = s3.get_paginator("list_multipart_uploads")
                 async for page in paginator.paginate(

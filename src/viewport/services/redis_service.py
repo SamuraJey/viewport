@@ -22,6 +22,8 @@ from redis.asyncio import ConnectionPool, Redis
 from redis.commands.core import AsyncScript
 from redis.exceptions import MaxConnectionsError, RedisError
 
+from viewport.storage_metrics import redis_operation
+
 logger = logging.getLogger(__name__)
 
 
@@ -140,7 +142,8 @@ class PipelineContext:
 
     async def execute(self) -> list[Any]:
         """Execute all queued commands."""
-        result = await self.pipeline.execute()
+        with redis_operation("pipeline"):
+            result = await self.pipeline.execute()
         return list(result) if result else []
 
 
@@ -224,7 +227,8 @@ class RedisService:
             client = Redis(connection_pool=pool)
 
             # Test connection
-            await client.ping()  # type: ignore[misc]
+            with redis_operation("ping"):
+                await client.ping()  # type: ignore[misc]
             logger.info("Redis connection established successfully")
 
             return cls(client, pool, available=True, settings=resolved_settings)
@@ -275,22 +279,23 @@ class RedisService:
         if not self.is_available:
             return False
         try:
-            await self._client.ping()  # type: ignore[union-attr, misc]
+            with redis_operation("ping"):
+                await self._client.ping()  # type: ignore[union-attr, misc]
             return True
         except RedisError:
             return False
 
-    async def get(self, key: str) -> str | None:
-        """Get a value from Redis.
-
-        Returns None if Redis is unavailable or key doesn't exist.
-        """
+    async def get(self, key: str, *, raise_on_error: bool = False) -> str | None:
+        """Return None for absent keys or unavailable Redis; optionally propagate command failures."""
         if not self.is_available:
             return None
         try:
-            value = await self._client.get(key)  # type: ignore[union-attr]
-            return self._coerce_text(value)
+            with redis_operation("get"):
+                value = await self._client.get(key)  # type: ignore[union-attr]
+                return self._coerce_text(value)
         except RedisError as e:
+            if raise_on_error:
+                raise
             logger.warning("Redis GET failed for key %s: %s", key, e)
             return None
 
@@ -313,7 +318,8 @@ class RedisService:
         if not self.is_available:
             return False
         try:
-            await self._client.set(key, value, ex=ex)  # type: ignore[union-attr]
+            with redis_operation("set"):
+                await self._client.set(key, value, ex=ex)  # type: ignore[union-attr]
             return True
         except RedisError as e:
             logger.warning("Redis SET failed for key %s: %s", key, e)
@@ -331,7 +337,8 @@ class RedisService:
             if script is None:
                 script = client.register_script(SET_IF_ABSENT_OR_MATCH_SCRIPT)
                 self._set_if_absent_script = script
-            return bool(await script(keys=(key,), args=(value, ex), client=client))
+            with redis_operation("set_if_absent"):
+                return bool(await script(keys=(key,), args=(value, ex), client=client))
         except MaxConnectionsError:
             return None
         except RedisError as exc:
@@ -350,7 +357,8 @@ class RedisService:
             if script is None:
                 script = client.register_script(SET_IF_VALUE_SCRIPT)
                 self._set_if_value_script = script
-            return bool(await script(keys=(key,), args=(expected_value, value, ex), client=client))
+            with redis_operation("set_if_value"):
+                return bool(await script(keys=(key,), args=(expected_value, value, ex), client=client))
         except RedisError as exc:
             logger.warning("Redis conditional set failed for key %s: %s", key, exc)
             return False
@@ -362,16 +370,18 @@ class RedisService:
             return False
         try:
             script = client.register_script(DELETE_IF_VALUE_SCRIPT)
-            return bool(await script(keys=(key,), args=(expected_value,), client=client))
+            with redis_operation("delete_if_value"):
+                return bool(await script(keys=(key,), args=(expected_value,), client=client))
         except RedisError as exc:
             logger.warning("Redis conditional delete failed for key %s: %s", key, exc)
             return False
 
-    async def mget(self, keys: list[str]) -> dict[str, str]:
+    async def mget(self, keys: list[str], *, raise_on_error: bool = False) -> dict[str, str]:
         """Get multiple values from Redis.
 
         Args:
             keys: List of keys to retrieve
+            raise_on_error: Propagate command failures instead of returning an empty mapping.
 
         Returns:
             Dictionary mapping keys to values (only includes keys that exist).
@@ -379,14 +389,17 @@ class RedisService:
         if not self.is_available or not keys:
             return {}
         try:
-            values = await self._client.mget(keys)  # type: ignore[union-attr]
-            result: dict[str, str] = {}
-            for key, value in zip(keys, values, strict=False):
-                decoded = self._coerce_text(value)
-                if decoded is not None:
-                    result[key] = decoded
-            return result
+            with redis_operation("mget"):
+                values = await self._client.mget(keys)  # type: ignore[union-attr]
+                result: dict[str, str] = {}
+                for key, value in zip(keys, values, strict=False):
+                    decoded = self._coerce_text(value)
+                    if decoded is not None:
+                        result[key] = decoded
+                return result
         except RedisError as e:
+            if raise_on_error:
+                raise
             logger.warning("Redis MGET failed: %s", e)
             return {}
 
@@ -399,7 +412,8 @@ class RedisService:
         if not self.is_available or not keys:
             return 0
         try:
-            result = await self._client.delete(*keys)  # type: ignore[union-attr]
+            with redis_operation("delete"):
+                result = await self._client.delete(*keys)  # type: ignore[union-attr]
             return int(result)
         except RedisError as e:
             logger.warning("Redis DELETE failed: %s", e)
@@ -428,11 +442,13 @@ class RedisService:
             if script is None:
                 script = client.register_script(FIXED_WINDOW_INCREMENT_SCRIPT)
                 self._fixed_window_script = script
-            result = await script(keys=(key,), args=(window_seconds,), client=client)
-            if not isinstance(result, (list, tuple)) or len(result) != 2:
-                logger.warning("Redis fixed-window script returned an invalid result for key %s", key)
-                return None
-            return FixedWindowIncrement(count=int(result[0]), retry_after=max(int(result[1]), 1))
+            with redis_operation("fixed_window_increment") as attempt:
+                result = await script(keys=(key,), args=(window_seconds,), client=client)
+                if not isinstance(result, (list, tuple)) or len(result) != 2:
+                    attempt.outcome = "error"
+                    logger.warning("Redis fixed-window script returned an invalid result for key %s", key)
+                    return None
+                return FixedWindowIncrement(count=int(result[0]), retry_after=max(int(result[1]), 1))
         except MaxConnectionsError:
             return None
         except (RedisError, TypeError, ValueError) as e:
@@ -482,7 +498,8 @@ class RedisService:
         if not self.is_available or not members:
             return 0
         try:
-            result = await self._client.sadd(key, *members)  # type: ignore[union-attr, misc]
+            with redis_operation("sadd"):
+                result = await self._client.sadd(key, *members)  # type: ignore[union-attr, misc]
             return int(result)
         except RedisError as e:
             logger.warning("Redis SADD failed for key %s: %s", key, e)
@@ -497,7 +514,8 @@ class RedisService:
         if not self.is_available or not keys:
             return builtins.set()
         try:
-            result = await self._client.sunion(list(keys))  # type: ignore[union-attr, misc]
+            with redis_operation("sunion"):
+                result = await self._client.sunion(list(keys))  # type: ignore[union-attr, misc]
             coerced: builtins.set[str] = builtins.set()
             for m in result:
                 text = self._coerce_text(m)

@@ -26,6 +26,12 @@ nginx.conf.2
 DOCUMENTATION*.md
 temporary/
 docker-compose-true-nas-deploy.yml
+
+# Local monitoring targets and credentials; publish only the .example templates.
+/docker-compose.observability.yml
+/observability/prompp.yml
+/observability/data/
+
 .idea
 frontend/coverage
 

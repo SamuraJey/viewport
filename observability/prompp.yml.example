@@ -1,0 +1,61 @@
+global:
+  scrape_interval: 10s
+  scrape_timeout: 5s
+  sample_limit: 5000
+  label_limit: 20
+  label_value_length_limit: 256
+
+scrape_configs:
+  - job_name: api
+    static_configs:
+      - targets: ['127.0.0.1:8000']
+    metric_relabel_configs: &application
+      - source_labels: [__name__]
+        regex: '.*_created'
+        action: drop
+
+  - job_name: celery
+    static_configs:
+      - targets: ['127.0.0.1:9808']
+        labels: {worker: main}
+      - targets: ['127.0.0.1:9809']
+        labels: {worker: video}
+    metric_relabel_configs: *application
+
+  - job_name: postgres
+    static_configs:
+      - targets: ['127.0.0.1:9187']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'pg_up|pg_stat_database_(numbackends|xact_commit|xact_rollback|stats_reset|deadlocks|blks_hit|blks_read|temp_bytes)|pg_settings_max_connections|pg_database_size_bytes|pg_locks_count'
+        action: keep
+
+  - job_name: valkey
+    static_configs:
+      - targets: ['127.0.0.1:9121']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'redis_(up|start_time_seconds|connected_clients|blocked_clients|memory_used_bytes|memory_used_rss_bytes|commands_processed_total|evicted_keys_total|expired_keys_total|keyspace_hits_total|keyspace_misses_total|db_keys|key_size|rejected_connections_total)'
+        action: keep
+
+  - job_name: probe
+    metrics_path: /probe
+    params: {module: [http_2xx]}
+    static_configs:
+      - targets: ['http://127.0.0.1:5173/']
+        labels: {instance: frontend}
+      - targets: ['http://127.0.0.1:9000/health/live']
+        labels: {instance: rustfs}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - target_label: __address__
+        replacement: 127.0.0.1:9115
+
+  - job_name: prompp
+    static_configs:
+      - targets: ['127.0.0.1:9090']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'process_.*|prometheus_tsdb_head_series|prometheus_tsdb_storage_blocks_bytes|prometheus_config_last_reload_successful|prometheus_target_scrapes_exceeded_sample_limit_total'
+        action: keep

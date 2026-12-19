@@ -1,0 +1,2417 @@
+{
+  "uid": "viewport-local",
+  "title": "Viewport · Local",
+  "schemaVersion": 41,
+  "version": 4,
+  "refresh": "30s",
+  "time": {
+    "from": "now-12h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "title": "",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 2
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prompp"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Сбой"
+                },
+                "1": {
+                  "text": "ОК"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"api\"}",
+          "legendFormat": "API",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "expr": "probe_success{instance=\"frontend\"} or up{instance=\"frontend\"} * 0",
+          "legendFormat": "Сайт",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "expr": "probe_success{instance=\"rustfs\"} or up{instance=\"rustfs\"} * 0",
+          "legendFormat": "RustFS",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "expr": "pg_up or up{job=\"postgres\"} * 0",
+          "legendFormat": "PostgreSQL",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "expr": "redis_up or up{job=\"valkey\"} * 0",
+          "legendFormat": "Valkey",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "F",
+          "expr": "up{job=\"celery\"}",
+          "legendFormat": "Celery · {{worker}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "G",
+          "expr": "up{job=\"prompp\"}",
+          "legendFormat": "Prom++",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        }
+      ],
+      "options": {
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "orientation": "vertical",
+        "wideLayout": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 15
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 34,
+      "type": "stat",
+      "title": "За выбранный период · время ответа ${percentile:text}",
+      "gridPos": {
+        "x": 0,
+        "y": 2,
+        "w": 24,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prompp"
+      },
+      "description": "Изменение счётчиков между сборами. При перезапуске API используется оценка по доступным данным. Время ответа включает передачу тела.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum (((((last_over_time(http_requests_total[$__range]) - http_requests_total offset $__range >= 0) unless (http_requests_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__range))) or (last_over_time(http_requests_total[$__range]) and http_requests_total offset $__range)) and (resets(http_requests_total[$__range]) == 0)) or (last_over_time(http_requests_total[$__range]) unless http_requests_total offset $__range) and ((count_over_time(http_requests_total[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total[$__range]))) or (sum(up{job=\"api\"} == 1) * 0)",
+          "legendFormat": "Запросы",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "expr": "sum (((((last_over_time(http_requests_total{status=\"4xx\"}[$__range]) - http_requests_total{status=\"4xx\"} offset $__range >= 0) unless (http_requests_total{status=\"4xx\"} and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__range))) or (last_over_time(http_requests_total{status=\"4xx\"}[$__range]) and http_requests_total{status=\"4xx\"} offset $__range)) and (resets(http_requests_total{status=\"4xx\"}[$__range]) == 0)) or (last_over_time(http_requests_total{status=\"4xx\"}[$__range]) unless http_requests_total{status=\"4xx\"} offset $__range) and ((count_over_time(http_requests_total{status=\"4xx\"}[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total{status=\"4xx\"}[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total{status=\"4xx\"}[$__range]))) or (sum(up{job=\"api\"} == 1) * 0)",
+          "legendFormat": "Ответы 4xx",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "expr": "sum (((((last_over_time(http_requests_total{status=\"5xx\"}[$__range]) - http_requests_total{status=\"5xx\"} offset $__range >= 0) unless (http_requests_total{status=\"5xx\"} and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__range))) or (last_over_time(http_requests_total{status=\"5xx\"}[$__range]) and http_requests_total{status=\"5xx\"} offset $__range)) and (resets(http_requests_total{status=\"5xx\"}[$__range]) == 0)) or (last_over_time(http_requests_total{status=\"5xx\"}[$__range]) unless http_requests_total{status=\"5xx\"} offset $__range) and ((count_over_time(http_requests_total{status=\"5xx\"}[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total{status=\"5xx\"}[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total{status=\"5xx\"}[$__range]))) or (sum(up{job=\"api\"} == 1) * 0)",
+          "legendFormat": "Ошибки сервера 5xx",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile($percentile, sum by (le) (increase(http_request_duration_highr_seconds_bucket{job=\"api\"}[$__range])))",
+          "legendFormat": "Время ответа",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "blue",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "—",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "—"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ответы 4xx"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ошибки сервера 5xx"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Время ответа"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Время ответа"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Время ответа"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "vertical",
+        "wideLayout": false,
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value_and_name",
+        "text": {
+          "titleSize": 14,
+          "valueSize": 30
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Запросы за $__interval",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 13,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prompp"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "barWidthFactor": 0.85,
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisSoftMax": 1
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "2xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "3xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "light-blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "4xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "5xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "2xx"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Успех"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "3xx"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Перенаправление"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "4xx"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "4xx · Запрос"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "5xx"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "5xx · Сервер"
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (((((last_over_time(http_requests_total[$__interval]) - http_requests_total offset $__interval >= 0) unless (http_requests_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(http_requests_total[$__interval]) and http_requests_total offset $__interval)) and (resets(http_requests_total[$__interval]) == 0)) or (http_requests_total unless http_requests_total offset $__interval) and ((count_over_time(http_requests_total[$__interval]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__interval])) or http_requests_total and on(job,instance) ((up{job=\"api\"} offset $__interval == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__interval_ms / 1000))) or round(increase(http_requests_total[$__interval])))",
+          "legendFormat": "{{status}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": false,
+          "range": true
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "description": "Число запросов за интервал, минимум $bucket. Последний неполный интервал попадёт на график после завершения. 2xx — успех, 3xx — перенаправление, 4xx — ошибка запроса, 5xx — ошибка сервера.",
+      "interval": "$bucket",
+      "maxDataPoints": 500
+    },
+    {
+      "id": 5,
+      "title": "Частые запросы",
+      "type": "bargauge",
+      "gridPos": {
+        "x": 13,
+        "y": 6,
+        "w": 11,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prompp"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "noValue": "Нет запросов за период"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(6, sum by (method,handler) (((((last_over_time(http_requests_total[$__range]) - http_requests_total offset $__range >= 0) unless (http_requests_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__range))) or (last_over_time(http_requests_total[$__range]) and http_requests_total offset $__range)) and (resets(http_requests_total[$__range]) == 0)) or (last_over_time(http_requests_total[$__range]) unless http_requests_total offset $__range) and ((count_over_time(http_requests_total[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total[$__range]))) > 0)",
+          "legendFormat": "{{method}} {{handler}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "instant": true,
+          "range": false
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": false,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "text": {
+          "titleSize": 13,
+          "valueSize": 14
+        },
+        "namePlacement": "top",
+        "valueMode": "text"
+      },
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "/\\{[^}]+\\}/g",
+            "renamePattern": ":id"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "API · RPS, время ответа и ошибки",
+      "type": "row",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 35,
+          "title": "Запросы в секунду · RPS",
+          "description": "Средняя частота всех ответов API, включая ошибки. Сбор /metrics исключён. Окно усреднения: $window.",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 16,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "custom": {
+                "axisSoftMax": 0.001,
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "auto"
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(rate(http_request_duration_highr_seconds_count{job=\"api\"}[$window]))",
+              "legendFormat": "Все запросы",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "calcs": [
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "hideZeros": true
+            }
+          }
+        },
+        {
+          "id": 36,
+          "title": "RPS по маршрутам",
+          "description": "До пяти самых активных маршрутов в каждой точке. Первый запрос к новому маршруту может предшествовать первому сбору. Окно усреднения: $window.",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 16,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "custom": {
+                "axisSoftMax": 0.001,
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "auto"
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "topk(5, sum by (method, handler) (rate(http_requests_total{job=\"api\"}[$window])))",
+              "legendFormat": "{{method}} {{handler}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "calcs": [
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "hideZeros": true
+            }
+          }
+        },
+        {
+          "id": 4,
+          "title": "Время ответа API · ${percentile:text}",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 24,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0,
+              "custom": {
+                "showPoints": "always",
+                "pointSize": 4,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile($percentile, sum by (le)(rate(http_request_duration_highr_seconds_bucket[$window])))",
+              "legendFormat": "API",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "interval": "1m",
+          "maxDataPoints": 160
+        },
+        {
+          "id": 6,
+          "title": "Где возникали ошибки",
+          "type": "bargauge",
+          "gridPos": {
+            "x": 12,
+            "y": 24,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "decimals": 0,
+              "min": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "orange"
+              },
+              "noValue": "Нет ошибок за период"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "topk(8, sum by (status,handler) (((((last_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) - http_requests_total{status=~\"4xx|5xx\"} offset $__range >= 0) unless (http_requests_total{status=~\"4xx|5xx\"} and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__range))) or (last_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) and http_requests_total{status=~\"4xx|5xx\"} offset $__range)) and (resets(http_requests_total{status=~\"4xx|5xx\"}[$__range]) == 0)) or (last_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) unless http_requests_total{status=~\"4xx|5xx\"} offset $__range) and ((count_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total{status=~\"4xx|5xx\"}[$__range]))) > 0)",
+              "legendFormat": "{{status}} {{handler}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": true,
+              "range": false
+            }
+          ],
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "showUnfilled": false,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false
+            },
+            "text": {
+              "titleSize": 13,
+              "valueSize": 14
+            },
+            "namePlacement": "top",
+            "valueMode": "text"
+          },
+          "transformations": [
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "/\\{[^}]+\\}/g",
+                "renamePattern": ":id"
+              }
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "title": "Запросы в работе",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 32,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "viewport_http_requests_in_progress",
+              "legendFormat": "API",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 8,
+          "title": "Проверки сайта и хранилища",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 32,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "probe_duration_seconds",
+              "legendFormat": "{{instance}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 21,
+      "title": "Celery · задачи в секунду и очереди фото и видео",
+      "type": "row",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 37,
+          "title": "Успешные задачи в секунду",
+          "description": "Фото: миниатюры, повороты и подготовка к публикации. Видео: обработка видеопакетов. Пакет считается одной задачей независимо от числа файлов. Без повторов, ошибок и служебных задач. Окно усреднения: $window.",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 17,
+            "w": 24,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "custom": {
+                "axisSoftMax": 0.001,
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "auto"
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(rate(viewport_celery_tasks_total{job=\"celery\",worker=\"main\",task=~\"create_thumbnails_batch|rotate_photo|create_publication_images_batch\",outcome=\"success\"}[$window]))",
+              "legendFormat": "Фото",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "B",
+              "expr": "sum(rate(viewport_celery_tasks_total{job=\"celery\",worker=\"video\",task=\"process_videos_batch\",outcome=\"success\"}[$window]))",
+              "legendFormat": "Видео",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "calcs": [
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "hideZeros": true
+            }
+          }
+        },
+        {
+          "id": 22,
+          "title": "В очереди · без взятых в работу",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 25,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "(sum by (job,instance) (redis_key_size{job=\"valkey\",db=\"db0\",key=\"celery\"}) or (redis_up{job=\"valkey\"} * 0)) and (redis_up{job=\"valkey\"} == 1)",
+              "legendFormat": "celery",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "B",
+              "expr": "(sum by (job,instance) (redis_key_size{job=\"valkey\",db=\"db0\",key=\"video\"}) or (redis_up{job=\"valkey\"} * 0)) and (redis_up{job=\"valkey\"} == 1)",
+              "legendFormat": "video",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 23,
+          "title": "Завершённые задачи за $__interval",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 25,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1,
+                "barWidthFactor": 0.85,
+                "fillOpacity": 85,
+                "lineWidth": 0,
+                "showPoints": "never",
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                },
+                "axisSoftMax": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "round(sum by (task,outcome)(((((last_over_time(viewport_celery_tasks_total[$__interval]) - viewport_celery_tasks_total offset $__interval >= 0) unless (viewport_celery_tasks_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_celery_tasks_total[$__interval]) and viewport_celery_tasks_total offset $__interval)) and (resets(viewport_celery_tasks_total[$__interval]) == 0)) or increase(viewport_celery_tasks_total[$__interval])))",
+              "legendFormat": "{{task}} · {{outcome}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "hideZeros": true
+            }
+          },
+          "interval": "$bucket",
+          "maxDataPoints": 500
+        },
+        {
+          "id": 24,
+          "title": "Длительность задач · ${percentile:text}",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 33,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0,
+              "custom": {
+                "showPoints": "always",
+                "pointSize": 4,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile($percentile, sum by (le,task)(rate(viewport_celery_task_duration_seconds_bucket[$window])))",
+              "legendFormat": "{{task}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "interval": "1m",
+          "maxDataPoints": 160
+        },
+        {
+          "id": 25,
+          "title": "Видео · ошибки и повторы за $__interval",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 33,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1,
+                "barWidthFactor": 0.85,
+                "fillOpacity": 85,
+                "lineWidth": 0,
+                "showPoints": "never",
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                },
+                "axisSoftMax": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "round(sum(((((last_over_time(viewport_video_processing_errors_total[$__interval]) - viewport_video_processing_errors_total offset $__interval >= 0) unless (viewport_video_processing_errors_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_video_processing_errors_total[$__interval]) and viewport_video_processing_errors_total offset $__interval)) and (resets(viewport_video_processing_errors_total[$__interval]) == 0)) or increase(viewport_video_processing_errors_total[$__interval])))",
+              "legendFormat": "Ошибки",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "B",
+              "expr": "round(sum(((((last_over_time(viewport_video_processing_retries_total[$__interval]) - viewport_video_processing_retries_total offset $__interval >= 0) unless (viewport_video_processing_retries_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_video_processing_retries_total[$__interval]) and viewport_video_processing_retries_total offset $__interval)) and (resets(viewport_video_processing_retries_total[$__interval]) == 0)) or increase(viewport_video_processing_retries_total[$__interval])))",
+              "legendFormat": "Повторы",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "hideZeros": true
+            }
+          },
+          "interval": "$bucket",
+          "maxDataPoints": 500
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 9,
+      "title": "База данных · PostgreSQL",
+      "type": "row",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 10,
+          "title": "Подключения",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 18,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(pg_stat_database_numbackends)",
+              "legendFormat": "Все БД",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "C",
+              "expr": "sum by(pool) (viewport_db_connections_checked_out)",
+              "legendFormat": "{{pool}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "Число подключений ко всем БД и занятых соединений приложения. Лимит PostgreSQL доступен в pg_settings_max_connections."
+        },
+        {
+          "id": 11,
+          "title": "Удержание соединения · ${percentile:text}",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 18,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0,
+              "custom": {
+                "showPoints": "always",
+                "pointSize": 4,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile($percentile, sum by (le,pool)(rate(viewport_db_connection_checkout_duration_seconds_bucket[$window])))",
+              "legendFormat": "{{pool}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "interval": "1m",
+          "maxDataPoints": 160
+        },
+        {
+          "id": 12,
+          "title": "Транзакции Viewport за $__interval",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 26,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1,
+                "barWidthFactor": 0.85,
+                "fillOpacity": 85,
+                "lineWidth": 0,
+                "showPoints": "never",
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                },
+                "axisSoftMax": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "round(sum(((((last_over_time(pg_stat_database_xact_commit{datname=\"viewport\"}[$__interval]) - pg_stat_database_xact_commit{datname=\"viewport\"} offset $__interval >= 0) unless (pg_stat_database_xact_commit{datname=\"viewport\"} and on(job,instance,datid,datname) (pg_stat_database_stats_reset != pg_stat_database_stats_reset offset $__interval))) or (last_over_time(pg_stat_database_xact_commit{datname=\"viewport\"}[$__interval]) and pg_stat_database_xact_commit{datname=\"viewport\"} offset $__interval)) and (resets(pg_stat_database_xact_commit{datname=\"viewport\"}[$__interval]) == 0)) or increase(pg_stat_database_xact_commit{datname=\"viewport\"}[$__interval])))",
+              "legendFormat": "commit",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "B",
+              "expr": "round(sum(((((last_over_time(pg_stat_database_xact_rollback{datname=\"viewport\"}[$__interval]) - pg_stat_database_xact_rollback{datname=\"viewport\"} offset $__interval >= 0) unless (pg_stat_database_xact_rollback{datname=\"viewport\"} and on(job,instance,datid,datname) (pg_stat_database_stats_reset != pg_stat_database_stats_reset offset $__interval))) or (last_over_time(pg_stat_database_xact_rollback{datname=\"viewport\"}[$__interval]) and pg_stat_database_xact_rollback{datname=\"viewport\"} offset $__interval)) and (resets(pg_stat_database_xact_rollback{datname=\"viewport\"}[$__interval]) == 0)) or increase(pg_stat_database_xact_rollback{datname=\"viewport\"}[$__interval])))",
+              "legendFormat": "rollback",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "hideZeros": true
+            }
+          },
+          "interval": "$bucket",
+          "maxDataPoints": 500
+        },
+        {
+          "id": 13,
+          "title": "Блокировки Viewport",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 26,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (mode) (pg_locks_count{datname=\"viewport\"})",
+              "legendFormat": "{{mode}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 14,
+      "title": "Хранилище и кэш · S3 и Valkey",
+      "type": "row",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 15,
+          "title": "Память Valkey",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 19,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "redis_memory_used_bytes",
+              "legendFormat": "Выделено",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "B",
+              "expr": "redis_memory_used_rss_bytes",
+              "legendFormat": "RSS",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 16,
+          "title": "Команды Valkey за $__interval",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 19,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1,
+                "barWidthFactor": 0.85,
+                "fillOpacity": 85,
+                "lineWidth": 0,
+                "showPoints": "never",
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                },
+                "axisSoftMax": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "round(sum(((((last_over_time(redis_commands_processed_total[$__interval]) - redis_commands_processed_total offset $__interval >= 0) unless (redis_commands_processed_total and on(job,instance) (abs(redis_start_time_seconds - redis_start_time_seconds offset $__interval) > 2))) or (last_over_time(redis_commands_processed_total[$__interval]) and redis_commands_processed_total offset $__interval)) and (resets(redis_commands_processed_total[$__interval]) == 0)) or increase(redis_commands_processed_total[$__interval])))",
+              "legendFormat": "Команды",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "B",
+              "expr": "round(sum(((((last_over_time(redis_evicted_keys_total[$__interval]) - redis_evicted_keys_total offset $__interval >= 0) unless (redis_evicted_keys_total and on(job,instance) (abs(redis_start_time_seconds - redis_start_time_seconds offset $__interval) > 2))) or (last_over_time(redis_evicted_keys_total[$__interval]) and redis_evicted_keys_total offset $__interval)) and (resets(redis_evicted_keys_total[$__interval]) == 0)) or increase(redis_evicted_keys_total[$__interval])))",
+              "legendFormat": "Вытеснения",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "hideZeros": true
+            }
+          },
+          "interval": "$bucket",
+          "maxDataPoints": 500
+        },
+        {
+          "id": 17,
+          "title": "Подписанные URL · результат поиска за $__interval",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 27,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1,
+                "barWidthFactor": 0.85,
+                "fillOpacity": 85,
+                "lineWidth": 0,
+                "showPoints": "never",
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                },
+                "axisSoftMax": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "round(sum by (outcome)(((((last_over_time(viewport_presigned_cache_lookups_total[$__interval]) - viewport_presigned_cache_lookups_total offset $__interval >= 0) unless (viewport_presigned_cache_lookups_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_presigned_cache_lookups_total[$__interval]) and viewport_presigned_cache_lookups_total offset $__interval)) and (resets(viewport_presigned_cache_lookups_total[$__interval]) == 0)) or increase(viewport_presigned_cache_lookups_total[$__interval])))",
+              "legendFormat": "{{outcome}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "hideZeros": true
+            }
+          },
+          "interval": "$bucket",
+          "maxDataPoints": 500
+        },
+        {
+          "id": 18,
+          "title": "Операции приложения за $__interval",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 27,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1,
+                "barWidthFactor": 0.85,
+                "fillOpacity": 85,
+                "lineWidth": 0,
+                "showPoints": "never",
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                },
+                "axisSoftMax": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "round(sum by (outcome)(((((last_over_time(viewport_redis_operations_total[$__interval]) - viewport_redis_operations_total offset $__interval >= 0) unless (viewport_redis_operations_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_redis_operations_total[$__interval]) and viewport_redis_operations_total offset $__interval)) and (resets(viewport_redis_operations_total[$__interval]) == 0)) or increase(viewport_redis_operations_total[$__interval])))",
+              "legendFormat": "redis · {{outcome}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "B",
+              "expr": "round(sum by (outcome)(((((last_over_time(viewport_s3_operations_total[$__interval]) - viewport_s3_operations_total offset $__interval >= 0) unless (viewport_s3_operations_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_s3_operations_total[$__interval]) and viewport_s3_operations_total offset $__interval)) and (resets(viewport_s3_operations_total[$__interval]) == 0)) or increase(viewport_s3_operations_total[$__interval])))",
+              "legendFormat": "s3 · {{outcome}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "hideZeros": true
+            }
+          },
+          "interval": "$bucket",
+          "maxDataPoints": 500
+        },
+        {
+          "id": 19,
+          "title": "redis · ${percentile:text}",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 35,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0,
+              "custom": {
+                "showPoints": "always",
+                "pointSize": 4,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile($percentile, sum by (le,operation)(rate(viewport_redis_operation_duration_seconds_bucket[$window])))",
+              "legendFormat": "{{operation}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "interval": "1m",
+          "maxDataPoints": 160
+        },
+        {
+          "id": 20,
+          "title": "s3 · ${percentile:text}",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 35,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0,
+              "custom": {
+                "showPoints": "always",
+                "pointSize": 4,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile($percentile, sum by (le,operation)(rate(viewport_s3_operation_duration_seconds_bucket[$window])))",
+              "legendFormat": "{{operation}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "interval": "1m",
+          "maxDataPoints": 160
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 26,
+      "title": "Вход и обновление сессий",
+      "type": "row",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 27,
+          "title": "Ограничение частоты за $__interval",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 20,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1,
+                "barWidthFactor": 0.85,
+                "fillOpacity": 85,
+                "lineWidth": 0,
+                "showPoints": "never",
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                },
+                "axisSoftMax": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "round(sum by (route,decision,backend)(((((last_over_time(viewport_auth_rate_limit_decisions_total[$__interval]) - viewport_auth_rate_limit_decisions_total offset $__interval >= 0) unless (viewport_auth_rate_limit_decisions_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_auth_rate_limit_decisions_total[$__interval]) and viewport_auth_rate_limit_decisions_total offset $__interval)) and (resets(viewport_auth_rate_limit_decisions_total[$__interval]) == 0)) or increase(viewport_auth_rate_limit_decisions_total[$__interval])))",
+              "legendFormat": "{{route}} · {{decision}} · {{backend}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "hideZeros": true
+            }
+          },
+          "interval": "$bucket",
+          "maxDataPoints": 500
+        },
+        {
+          "id": 28,
+          "title": "Обновление сессий за $__interval",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 20,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1,
+                "barWidthFactor": 0.85,
+                "fillOpacity": 85,
+                "lineWidth": 0,
+                "showPoints": "never",
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                },
+                "axisSoftMax": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "round(sum(((((last_over_time(viewport_auth_refresh_rotations_total[$__interval]) - viewport_auth_refresh_rotations_total offset $__interval >= 0) unless (viewport_auth_refresh_rotations_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_auth_refresh_rotations_total[$__interval]) and viewport_auth_refresh_rotations_total offset $__interval)) and (resets(viewport_auth_refresh_rotations_total[$__interval]) == 0)) or increase(viewport_auth_refresh_rotations_total[$__interval])))",
+              "legendFormat": "Успех",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "B",
+              "expr": "round(sum by (reason)(((((last_over_time(viewport_auth_refresh_rejects_total[$__interval]) - viewport_auth_refresh_rejects_total offset $__interval >= 0) unless (viewport_auth_refresh_rejects_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_auth_refresh_rejects_total[$__interval]) and viewport_auth_refresh_rejects_total offset $__interval)) and (resets(viewport_auth_refresh_rejects_total[$__interval]) == 0)) or increase(viewport_auth_refresh_rejects_total[$__interval])))",
+              "legendFormat": "Отказ · {{reason}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "C",
+              "expr": "round(sum by (reason)(((((last_over_time(viewport_auth_refresh_families_revoked_total[$__interval]) - viewport_auth_refresh_families_revoked_total offset $__interval >= 0) unless (viewport_auth_refresh_families_revoked_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_auth_refresh_families_revoked_total[$__interval]) and viewport_auth_refresh_families_revoked_total offset $__interval)) and (resets(viewport_auth_refresh_families_revoked_total[$__interval]) == 0)) or increase(viewport_auth_refresh_families_revoked_total[$__interval])))",
+              "legendFormat": "Отзыв · {{reason}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc",
+              "hideZeros": true
+            }
+          },
+          "interval": "$bucket",
+          "maxDataPoints": 500
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 29,
+      "title": "Ресурсы и сбор метрик",
+      "type": "row",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 30,
+          "title": "Память процессов · RSS",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 21,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "process_resident_memory_bytes",
+              "legendFormat": "{{job}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 31,
+          "title": "CPU · занятые ядра",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 21,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (job)(rate(process_cpu_seconds_total[$__rate_interval]))",
+              "legendFormat": "{{job}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 32,
+          "title": "Серии за сбор после фильтрации",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 29,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "scrape_samples_post_metric_relabeling",
+              "legendFormat": "{{job}} · {{instance}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 33,
+          "title": "Новые серии за сбор",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 29,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prompp"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "scrape_series_added",
+              "legendFormat": "{{job}} · {{instance}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prompp"
+              },
+              "instant": false,
+              "range": true
+            }
+          ],
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 24,
+        "h": 1
+      }
+    }
+  ],
+  "editable": false,
+  "timepicker": {
+    "refresh_intervals": [
+      "10s",
+      "30s",
+      "1m",
+      "2m",
+      "5m",
+      "15m",
+      "30m",
+      "1h"
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "custom",
+        "name": "bucket",
+        "label": "Столбцы",
+        "description": "Минимальный интервал одного столбца. На длинных периодах Grafana увеличит шаг.",
+        "query": "1m, 2m, 5m, 10m, 15m, 30m, 1h, 3h, 6h",
+        "options": [
+          {
+            "text": "1m",
+            "value": "1m",
+            "selected": false
+          },
+          {
+            "text": "2m",
+            "value": "2m",
+            "selected": false
+          },
+          {
+            "text": "5m",
+            "value": "5m",
+            "selected": true
+          },
+          {
+            "text": "10m",
+            "value": "10m",
+            "selected": false
+          },
+          {
+            "text": "15m",
+            "value": "15m",
+            "selected": false
+          },
+          {
+            "text": "30m",
+            "value": "30m",
+            "selected": false
+          },
+          {
+            "text": "1h",
+            "value": "1h",
+            "selected": false
+          },
+          {
+            "text": "3h",
+            "value": "3h",
+            "selected": false
+          },
+          {
+            "text": "6h",
+            "value": "6h",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "5m",
+          "value": "5m",
+          "selected": true
+        },
+        "multi": false,
+        "includeAll": false,
+        "allowCustomValue": false
+      },
+      {
+        "type": "custom",
+        "name": "window",
+        "label": "Усреднение",
+        "description": "Окно для RPS, частоты задач и графиков длительности.",
+        "query": "1m, 2m, 5m, 10m, 15m, 30m, 1h",
+        "options": [
+          {
+            "text": "1m",
+            "value": "1m",
+            "selected": false
+          },
+          {
+            "text": "2m",
+            "value": "2m",
+            "selected": false
+          },
+          {
+            "text": "5m",
+            "value": "5m",
+            "selected": true
+          },
+          {
+            "text": "10m",
+            "value": "10m",
+            "selected": false
+          },
+          {
+            "text": "15m",
+            "value": "15m",
+            "selected": false
+          },
+          {
+            "text": "30m",
+            "value": "30m",
+            "selected": false
+          },
+          {
+            "text": "1h",
+            "value": "1h",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "5m",
+          "value": "5m",
+          "selected": true
+        },
+        "multi": false,
+        "includeAll": false,
+        "allowCustomValue": false
+      },
+      {
+        "type": "custom",
+        "name": "percentile",
+        "label": "Перцентиль",
+        "description": "Доля запросов или задач, которые укладываются в показанное время.",
+        "query": "p50 : 0.50, p75 : 0.75, p90 : 0.90, p95 : 0.95, p99 : 0.99, p99.9 : 0.999",
+        "options": [
+          {
+            "text": "p50",
+            "value": "0.50",
+            "selected": false
+          },
+          {
+            "text": "p75",
+            "value": "0.75",
+            "selected": false
+          },
+          {
+            "text": "p90",
+            "value": "0.90",
+            "selected": false
+          },
+          {
+            "text": "p95",
+            "value": "0.95",
+            "selected": true
+          },
+          {
+            "text": "p99",
+            "value": "0.99",
+            "selected": false
+          },
+          {
+            "text": "p99.9",
+            "value": "0.999",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "p95",
+          "value": "0.95",
+          "selected": true
+        },
+        "multi": false,
+        "includeAll": false,
+        "allowCustomValue": false
+      }
+    ]
+  }
+}

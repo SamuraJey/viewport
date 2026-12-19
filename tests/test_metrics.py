@@ -1,4 +1,14 @@
 class TestMetrics:
+    def test_http_labels_bound_untrusted_paths_and_methods(self, client):
+        for suffix in ("alpha", "beta"):
+            client.request(f"CUSTOM{suffix}", f"/missing-{suffix}?token=private-{suffix}")
+        client.get("/metrics")
+        samples = client.get("/metrics").text
+        assert 'handler="none",method="OTHER",status="4xx"' in samples
+        assert 'handler="/metrics"' not in samples
+        for value in ("CUSTOM", "missing-alpha", "missing-beta", "private-alpha", "private-beta"):
+            assert value not in samples
+
     def test_metrics_endpoint_exists(self, client):
         resp = client.get("/metrics")
         assert resp.status_code == 200

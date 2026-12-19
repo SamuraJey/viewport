@@ -16,6 +16,7 @@ DB_CONNECTIONS_CHECKED_OUT = Gauge(
     "viewport_db_connections_checked_out",
     "Database connections currently checked out from a SQLAlchemy pool.",
     labelnames=("pool",),
+    multiprocess_mode="livesum",
 )
 
 DB_CONNECTION_CHECKOUT_DURATION_SECONDS = Histogram(
