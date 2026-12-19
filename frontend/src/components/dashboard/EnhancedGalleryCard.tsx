@@ -133,6 +133,13 @@ export const EnhancedGalleryCard = ({
             ) : null
           }
         >
+          {!isRenamingThis && (
+            <Link
+              to={resolveGalleryPath(gallery)}
+              aria-label={`Open gallery ${galleryTitle}`}
+              className="absolute inset-0 z-10 focus-visible:outline-3 focus-visible:-outline-offset-4 focus-visible:outline-accent"
+            />
+          )}
           {coverUrl ? (
             <>
               <img

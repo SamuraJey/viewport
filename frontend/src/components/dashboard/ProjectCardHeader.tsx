@@ -41,7 +41,7 @@ export const ProjectCardHeader = ({
           }}
         />
       ) : (
-        <div className="absolute inset-0 flex items-center justify-center bg-linear-to-br from-accent/18 via-surface-2 to-surface dark:from-accent/22 dark:via-surface-dark-2 dark:to-surface-dark">
+        <div className="absolute inset-0 flex items-center justify-center bg-surface-2 pb-4 dark:bg-surface-dark-2">
           <div className="flex flex-col items-center gap-3 text-muted">
             <ImageIcon className="h-9 w-9" aria-hidden="true" />
             <span className="text-sm font-semibold">
@@ -55,21 +55,19 @@ export const ProjectCardHeader = ({
         <div className="absolute inset-0 bg-linear-to-b from-black/5 via-black/5 to-black/65" />
       ) : null}
 
-      {previewUrls.length > 0 ? (
+      {coverUrl && coverUrl !== failedCoverUrl && previewUrls.length > 0 ? (
         <div
           className={cn(
-            'absolute inset-x-0 bottom-0 p-3 transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none',
-            isPreviewVisible
-              ? 'translate-y-0 opacity-100'
-              : 'pointer-events-none translate-y-2 opacity-0',
+            'pointer-events-none absolute inset-x-3 bottom-16 mx-auto max-w-64 transition-opacity duration-200 motion-reduce:transition-none',
+            isPreviewVisible ? 'opacity-100' : 'opacity-0',
           )}
           aria-hidden={!isPreviewVisible}
         >
-          <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-black/35 p-1.5 shadow-lg backdrop-blur-sm">
+          <div className="flex justify-center gap-1.5">
             {previewUrls.map((url, index) => (
               <div
                 key={`${url}-${index}`}
-                className="aspect-[4/3] overflow-hidden rounded-lg bg-black/20 ring-1 ring-white/20"
+                className="aspect-[4/3] w-14 min-w-0 overflow-hidden rounded-lg bg-black/20 shadow-sm ring-1 ring-white/60"
               >
                 <img
                   src={url}
@@ -118,10 +116,8 @@ export const ProjectCardHeader = ({
       {actions ? (
         <div
           className={cn(
-            'absolute bottom-3 left-1/2 z-30 -translate-x-1/2 transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none',
-            isPreviewVisible
-              ? '-translate-y-16 opacity-100'
-              : 'pointer-events-none translate-y-2 opacity-0',
+            'absolute bottom-2 left-1/2 z-30 -translate-x-1/2 transition-opacity duration-200 motion-reduce:transition-none',
+            !isPreviewVisible && 'can-hover:pointer-events-none can-hover:opacity-0',
           )}
         >
           {actions}

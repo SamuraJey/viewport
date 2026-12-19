@@ -124,10 +124,12 @@ describe('EnhancedGalleryCard', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('link')).toHaveAttribute(
+    const galleryPath = '/projects/project-card-test/galleries/gallery-card-test';
+    expect(screen.getByRole('link', { name: 'Open gallery Ceremony' })).toHaveAttribute(
       'href',
-      '/projects/project-card-test/galleries/gallery-card-test',
+      galleryPath,
     );
+    expect(screen.getByRole('link', { name: /^Ceremony/ })).toHaveAttribute('href', galleryPath);
     expect(screen.getByRole('heading', { name: 'Ceremony' })).toBeInTheDocument();
     expect(screen.getByText('42')).toBeInTheDocument();
     expect(screen.getByText('1.08 GB')).toBeInTheDocument();

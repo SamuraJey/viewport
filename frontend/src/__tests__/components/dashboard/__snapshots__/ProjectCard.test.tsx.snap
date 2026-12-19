@@ -27,13 +27,13 @@ exports[`ProjectCard > renders the complete visual and accessibility contract 1`
       />
       <div
         aria-hidden="false"
-        class="absolute inset-x-0 bottom-0 p-3 transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none translate-y-0 opacity-100"
+        class="pointer-events-none absolute inset-x-3 bottom-16 mx-auto max-w-64 transition-opacity duration-200 motion-reduce:transition-none opacity-100"
       >
         <div
-          class="grid grid-cols-4 gap-1.5 rounded-xl bg-black/35 p-1.5 shadow-lg backdrop-blur-sm"
+          class="flex justify-center gap-1.5"
         >
           <div
-            class="aspect-[4/3] overflow-hidden rounded-lg bg-black/20 ring-1 ring-white/20"
+            class="aspect-[4/3] w-14 min-w-0 overflow-hidden rounded-lg bg-black/20 shadow-sm ring-1 ring-white/60"
           >
             <img
               alt=""
@@ -44,7 +44,7 @@ exports[`ProjectCard > renders the complete visual and accessibility contract 1`
             />
           </div>
           <div
-            class="aspect-[4/3] overflow-hidden rounded-lg bg-black/20 ring-1 ring-white/20"
+            class="aspect-[4/3] w-14 min-w-0 overflow-hidden rounded-lg bg-black/20 shadow-sm ring-1 ring-white/60"
           >
             <img
               alt=""
@@ -55,7 +55,7 @@ exports[`ProjectCard > renders the complete visual and accessibility contract 1`
             />
           </div>
           <div
-            class="aspect-[4/3] overflow-hidden rounded-lg bg-black/20 ring-1 ring-white/20"
+            class="aspect-[4/3] w-14 min-w-0 overflow-hidden rounded-lg bg-black/20 shadow-sm ring-1 ring-white/60"
           >
             <img
               alt=""
@@ -66,7 +66,7 @@ exports[`ProjectCard > renders the complete visual and accessibility contract 1`
             />
           </div>
           <div
-            class="aspect-[4/3] overflow-hidden rounded-lg bg-black/20 ring-1 ring-white/20"
+            class="aspect-[4/3] w-14 min-w-0 overflow-hidden rounded-lg bg-black/20 shadow-sm ring-1 ring-white/60"
           >
             <img
               alt=""
@@ -80,14 +80,14 @@ exports[`ProjectCard > renders the complete visual and accessibility contract 1`
       </div>
     </a>
     <div
-      class="absolute bottom-3 left-1/2 z-30 -translate-x-1/2 transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none -translate-y-16 opacity-100"
+      class="absolute bottom-2 left-1/2 z-30 -translate-x-1/2 transition-opacity duration-200 motion-reduce:transition-none"
     >
       <div
         class="flex items-center rounded-xl bg-black/72 p-1 shadow-lg backdrop-blur-sm"
       >
         <button
           aria-label="Copy latest project share link"
-          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-bold text-white transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-45"
+          class="inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-bold text-white transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-45 can-hover:h-9"
           type="button"
         >
           <svg
@@ -119,8 +119,8 @@ exports[`ProjectCard > renders the complete visual and accessibility contract 1`
           Copy
         </button>
         <button
-          aria-label="Open latest project share page"
-          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-bold text-white transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-45"
+          aria-label="Client view using the latest project share link"
+          class="inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-bold text-white transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-45 can-hover:h-9"
           type="button"
         >
           <svg
@@ -146,11 +146,11 @@ exports[`ProjectCard > renders the complete visual and accessibility contract 1`
               d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
             />
           </svg>
-          View
+          Client view
         </button>
         <button
           aria-label="Add gallery to project"
-          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-bold text-white transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-45"
+          class="inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-bold text-white transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-45 can-hover:h-9"
           type="button"
         >
           <svg

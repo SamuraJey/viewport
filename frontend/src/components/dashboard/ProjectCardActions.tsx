@@ -8,7 +8,7 @@ interface ProjectCardActionsProps {
 }
 
 const actionClassName =
-  'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-bold text-white transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-45';
+  'inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-bold text-white transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-45 can-hover:h-9';
 
 export const ProjectCardActions = ({
   canOpenShare,
@@ -32,10 +32,10 @@ export const ProjectCardActions = ({
       className={actionClassName}
       onClick={onOpenShare}
       disabled={!canOpenShare}
-      aria-label="Open latest project share page"
+      aria-label="Client view using the latest project share link"
     >
       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-      View
+      Client view
     </button>
     <button
       type="button"

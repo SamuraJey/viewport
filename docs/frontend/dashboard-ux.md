@@ -35,6 +35,12 @@ composition intact and avoiding white glows in dark mode. Collection cards use
 restrained hover movement and respect reduced motion. Project covers fall back
 to a neutral placeholder when unavailable.
 
+Open a project or gallery from its cover or title. Project shortcuts sit along
+the bottom edge of the cover, separate from the preview thumbnails. **Client
+view** opens the shared presentation, not the owner workspace. In a gallery,
+**Add photos** opens the file picker; its adjacent arrow offers folder upload
+when supported.
+
 These choices apply the principles of clear system status and minimal visual
 noise described in [NN/g's usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/).
 
