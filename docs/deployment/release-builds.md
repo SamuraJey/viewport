@@ -1,19 +1,21 @@
-# TrueNAS release builds
+# Release builds
 
-Woodpecker runs `ci/build.sh` from `main`. The release poller supplies
-`RELEASE_SHA`, `RELEASE_TAG` and `RELEASE_ID`; the script clones the Forgejo mirror
-and verifies the commit and tag before building.
+Push a new Docker-compatible Git tag to trigger a build. A GitHub Release
+is optional. Use at most 128 characters and no slashes. `latest`,
+`release-<digits>` and full lowercase commit hashes are reserved.
+Use a new version rather than moving an existing tag.
 
-Both builds use `docker buildx build --builder default --progress plain --push`.
-This uses BuildKit inside the NAS Docker Engine, without creating or deleting a
-separate BuildKit container. Build cache remains in the daemon across pipelines.
-Backend and frontend are built sequentially from the release's root Dockerfiles
-with target `runtime`. The backend runtime is also used by both Celery workers.
+The build verifies that the tag resolves to the expected commit. It builds
+the `runtime` targets from `Dockerfile.backend` and `Dockerfile.frontend`.
+Both Celery workers use the backend image. Tests run separately.
+
+Failed builds are retried automatically up to twice. You can also restart
+a failed build without creating another tag. Cancellation stops automatic
+retries.
 
 ## npm registry fallback
 
-Woodpecker tries `https://registry.npmjs.org` first and
-`https://npm-mirror.gitverse.ru` second. Configure the primary with
+Configure the primary registry with
 `NPM_REGISTRY` and the ordered, space-separated alternatives with
 `NPM_FALLBACK_REGISTRIES`. Set the latter to an empty string to disable fallback.
 Only HTTPS registry URLs are accepted.
@@ -40,27 +42,14 @@ the registry for the current attempt and retains lockfile integrity checks.
 Lockfiles committed with third-party tarball URLs require separate review;
 the installer does not rewrite arbitrary package hosts.
 
-To recover the failed release, get these CI files onto the Woodpecker pipeline's
-`main` branch, then rerun that release pipeline. A new application release tag
-is not required: the application source still comes from `RELEASE_SHA`, while
-the fallback installer comes from `main`. This does not fix unrelated problems
-in an older release's Dockerfile.
+## Registry and image tags
 
-Set `forgejo_clone_url`, `registry_address` and `vite_api_url` as Woodpecker
-repository secrets allowed for manual events. Infrastructure addresses are not
-stored in the public pipeline. The NAS Docker daemon must already support the
-registry's transport; an HTTP registry needs its insecure-registry configuration.
-This pipeline does not modify the NAS daemon configuration.
-
-There is no separate 2 GiB / 1 CPU builder limit. The Woodpecker step's memory
-limit applies to the client container, not daemon-side build work. One workflow
-at a time is retained, but Docker can run parallel operations inside a build.
-Daemon build cache/images persist; arrange retention independently of this script.
-
-Images receive the release tag, full SHA and `release-<ID>` tags. No latest tag is
-published. Tests run on GitHub and TrueNAS Apps are updated manually after the
-whole pipeline succeeds. The script removes only its temporary source checkout,
-including when cloning or building fails.
+Both `viewport/backend` and `viewport/frontend` receive the Git tag, full SHA
+and `release-<ID>` tags. The ID is the GitHub Release ID if published at queue
+time, otherwise a deterministic numeric alias derived from tag and SHA. A
+later Release does not trigger another build. No `latest` tag is published.
+Deploy only after **both** images succeed: a failed frontend build can leave
+a published backend image.
 
 ## Frontend static server
 
