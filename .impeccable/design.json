@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-07-28T18:44:28Z",
+  "generatedAt": "2026-12-19T00:00:09.833Z",
   "title": "Design System: Viewport",
   "extensions": {
     "colorMeta": {
@@ -130,7 +130,7 @@
       },
       "title": {
         "displayName": "Title",
-        "purpose": "Drawers, cards, dialogs, and localized groups."
+        "purpose": "Project and gallery names in their original case."
       },
       "body": {
         "displayName": "Body",
@@ -147,39 +147,14 @@
     },
     "shadows": [
       {
-        "name": "light-ambient-xs",
-        "value": "0 0 0 1px rgb(2 6 23 / 0.05), 0 8px 18px rgb(2 6 23 / 0.08)",
-        "purpose": "Resting compact panels and low cards in light mode."
+        "name": "card",
+        "value": "0 10px 28px rgb(var(--shadow-color-rgb) / 0.08)",
+        "purpose": "Card elevation token."
       },
       {
-        "name": "light-ambient-sm",
-        "value": "0 0 0 1px rgb(2 6 23 / 0.06), 0 10px 24px rgb(2 6 23 / 0.10)",
-        "purpose": "Standard cards and sticky controls in light mode."
-      },
-      {
-        "name": "light-ambient-md",
-        "value": "0 0 0 1px rgb(2 6 23 / 0.07), 0 14px 30px rgb(2 6 23 / 0.14)",
-        "purpose": "Hovered controls and raised interactive cards in light mode."
-      },
-      {
-        "name": "light-ambient-xl",
-        "value": "0 0 0 1px rgb(2 6 23 / 0.10), 0 24px 48px rgb(2 6 23 / 0.22)",
-        "purpose": "Dialogs, drawers, and dominant overlays in light mode."
-      },
-      {
-        "name": "dark-ambient-xs",
-        "value": "0 0 0 1px rgb(255 255 255 / 0.08), 0 8px 18px rgb(255 255 255 / 0.06)",
-        "purpose": "Resting compact panels and low cards in dark mode."
-      },
-      {
-        "name": "dark-ambient-md",
-        "value": "0 0 0 1px rgb(255 255 255 / 0.12), 0 14px 30px rgb(255 255 255 / 0.10), 0 0 22px rgb(255 255 255 / 0.06)",
-        "purpose": "Hovered controls and raised cards in dark mode."
-      },
-      {
-        "name": "dark-ambient-xl",
-        "value": "0 0 0 1px rgb(255 255 255 / 0.16), 0 24px 48px rgb(255 255 255 / 0.14), 0 0 30px rgb(255 255 255 / 0.10)",
-        "purpose": "Dialogs, drawers, and dominant overlays in dark mode."
+        "name": "control",
+        "value": "0 5px 16px rgb(var(--shadow-color-rgb) / 0.06)",
+        "purpose": "Compact control elevation token."
       }
     ],
     "motion": [
@@ -215,11 +190,26 @@
       }
     ],
     "breakpoints": [
-      { "name": "sm", "value": "640px" },
-      { "name": "md", "value": "768px" },
-      { "name": "lg", "value": "1024px" },
-      { "name": "xl", "value": "1280px" },
-      { "name": "2xl", "value": "1536px" }
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      },
+      {
+        "name": "2xl",
+        "value": "1536px"
+      }
     ]
   },
   "components": [
@@ -229,7 +219,7 @@
       "refersTo": "button-primary",
       "description": "The default affirmative action for owner workflows.",
       "html": "<button class=\"ds-btn-primary\">Add photos</button>",
-      "css": ".ds-btn-primary { display:inline-flex; align-items:center; justify-content:center; gap:0.5rem; min-height:2.5rem; padding:0.625rem 1rem; border:1px solid transparent; border-radius:0.75rem; background:var(--color-accent, rgb(31 144 255)); color:var(--color-accent-foreground, #fff); font:700 0.875rem/1.25 Oswald, sans-serif; transition:filter 150ms, transform 150ms, box-shadow 150ms; cursor:pointer; } .ds-btn-primary:hover { filter:brightness(1.1); transform:translateY(-2px); box-shadow:0 14px 30px rgb(2 6 23 / 0.14); } .ds-btn-primary:active { transform:translateY(0); } .ds-btn-primary:focus-visible { outline:none; box-shadow:0 0 0 3px var(--color-surface, #fff), 0 0 0 6px var(--color-accent, rgb(31 144 255)); }"
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; justify-content:center; gap:0.5rem; min-height:2.5rem; padding:0.625rem 1rem; border:1px solid transparent; border-radius:0.75rem; background:var(--color-accent, rgb(31 144 255)); color:var(--color-accent-foreground, #fff); font:700 0.875rem/1.25 'PT Sans', system-ui, sans-serif; transition:filter 150ms, transform 150ms, box-shadow 150ms; cursor:pointer; } .ds-btn-primary:hover { filter:brightness(1.1); transform:translateY(-2px); box-shadow:0 5px 16px rgb(var(--shadow-color-rgb, 15 23 42) / 0.06); } .ds-btn-primary:active { transform:translateY(0); } .ds-btn-primary:focus-visible { outline:none; box-shadow:0 0 0 3px var(--color-surface, #fff), 0 0 0 6px var(--color-accent, rgb(31 144 255)); }"
     },
     {
       "name": "Secondary Button",
@@ -237,7 +227,7 @@
       "refersTo": "button-secondary",
       "description": "A quiet bordered action used beside a primary action or in compact toolbars.",
       "html": "<button class=\"ds-btn-secondary\">Share</button>",
-      "css": ".ds-btn-secondary { display:inline-flex; align-items:center; justify-content:center; gap:0.5rem; min-height:2.5rem; padding:0.625rem 1rem; border:1px solid rgb(var(--color-border-rgb, 203 213 225) / 0.55); border-radius:0.75rem; background:var(--color-surface-1, rgb(248 250 252)); color:var(--color-text, rgb(15 23 36)); font:700 0.875rem/1.25 Oswald, sans-serif; transition:color 150ms, border-color 150ms, transform 150ms, box-shadow 150ms; cursor:pointer; } .ds-btn-secondary:hover { color:var(--color-accent, rgb(31 144 255)); border-color:rgb(var(--color-accent-rgb, 31 144 255) / 0.4); transform:translateY(-2px); box-shadow:0 10px 24px rgb(2 6 23 / 0.10); } .ds-btn-secondary:active { transform:translateY(0); } .ds-btn-secondary:focus-visible { outline:none; box-shadow:0 0 0 3px var(--color-surface, #fff), 0 0 0 6px var(--color-accent, rgb(31 144 255)); }"
+      "css": ".ds-btn-secondary { display:inline-flex; align-items:center; justify-content:center; gap:0.5rem; min-height:2.5rem; padding:0.625rem 1rem; border:1px solid rgb(var(--color-border-rgb, 203 213 225) / 0.55); border-radius:0.75rem; background:var(--color-surface-1, rgb(248 250 252)); color:var(--color-text, rgb(15 23 36)); font:700 0.875rem/1.25 'PT Sans', system-ui, sans-serif; transition:color 150ms, border-color 150ms, transform 150ms, box-shadow 150ms; cursor:pointer; } .ds-btn-secondary:hover { color:var(--color-accent, rgb(31 144 255)); border-color:rgb(var(--color-accent-rgb, 31 144 255) / 0.4); transform:translateY(-2px); box-shadow:0 5px 16px rgb(var(--shadow-color-rgb, 15 23 42) / 0.06); } .ds-btn-secondary:active { transform:translateY(0); } .ds-btn-secondary:focus-visible { outline:none; box-shadow:0 0 0 3px var(--color-surface, #fff), 0 0 0 6px var(--color-accent, rgb(31 144 255)); }"
     },
     {
       "name": "Text Field",
@@ -245,15 +235,15 @@
       "refersTo": "input",
       "description": "The standard 48px field with a strong label and blue focus border.",
       "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Project name</span><input class=\"ds-field-input\" placeholder=\"Project name\" /></label>",
-      "css": ".ds-field { display:grid; gap:0.375rem; color:var(--color-text, rgb(15 23 36)); font-family:Oswald, sans-serif; } .ds-field-label { color:var(--color-muted, rgb(100 116 139)); font-size:0.75rem; font-weight:700; letter-spacing:0.16em; text-transform:uppercase; } .ds-field-input { width:100%; height:3rem; padding:0 1rem; border:1px solid rgb(var(--color-border-rgb, 203 213 225) / 0.45); border-radius:1rem; background:var(--color-surface, #fff); color:var(--color-text, rgb(15 23 36)); font:600 0.875rem/1.25 Oswald, sans-serif; transition:border-color 150ms, box-shadow 150ms; } .ds-field-input:hover { border-color:rgb(var(--color-accent-rgb, 31 144 255) / 0.45); } .ds-field-input:focus { outline:none; border-color:var(--color-accent, rgb(31 144 255)); box-shadow:0 0 0 3px rgb(var(--color-accent-rgb, 31 144 255) / 0.18); }"
+      "css": ".ds-field { display:grid; gap:0.375rem; color:var(--color-text, rgb(15 23 36)); font-family:'PT Sans', system-ui, sans-serif; } .ds-field-label { color:var(--color-muted, rgb(100 116 139)); font-size:0.75rem; font-weight:700; letter-spacing:0.16em; text-transform:uppercase; } .ds-field-input { width:100%; height:3rem; padding:0 1rem; border:1px solid rgb(var(--color-border-rgb, 203 213 225) / 0.45); border-radius:1rem; background:var(--color-surface, #fff); color:var(--color-text, rgb(15 23 36)); font:600 0.875rem/1.25 'PT Sans', system-ui, sans-serif; transition:border-color 150ms, box-shadow 150ms; } .ds-field-input:hover { border-color:rgb(var(--color-accent-rgb, 31 144 255) / 0.45); } .ds-field-input:focus { outline:none; border-color:var(--color-accent, rgb(31 144 255)); box-shadow:0 0 0 3px rgb(var(--color-accent-rgb, 31 144 255) / 0.18); } @media (max-width:767px) { .ds-field-input { font-size:1rem; } }"
     },
     {
       "name": "Active Navigation Item",
       "kind": "nav",
       "refersTo": "nav-active",
-      "description": "Compact uppercase navigation with a filled active state.",
-      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item ds-nav-item-active\" href=\"#\">Dashboard</a><a class=\"ds-nav-item\" href=\"#\">Share links</a></nav>",
-      "css": ".ds-nav { display:flex; align-items:center; gap:0.375rem; font-family:Oswald, sans-serif; } .ds-nav-item { padding:0.5rem 0.75rem; border:1px solid rgb(var(--color-border-rgb, 203 213 225) / 0.4); border-radius:0.75rem; background:var(--color-surface-1, rgb(248 250 252)); color:var(--color-text, rgb(15 23 36)); font-size:0.75rem; font-weight:700; letter-spacing:0.025em; text-decoration:none; text-transform:uppercase; transition:color 150ms, border-color 150ms, transform 150ms; } .ds-nav-item:hover { color:var(--color-accent, rgb(31 144 255)); border-color:rgb(var(--color-accent-rgb, 31 144 255) / 0.4); transform:translateY(-2px); } .ds-nav-item-active { border-color:var(--color-accent, rgb(31 144 255)); background:var(--color-accent, rgb(31 144 255)); color:var(--color-accent-foreground, #fff); } .ds-nav-item:focus-visible { outline:none; box-shadow:0 0 0 3px var(--color-surface, #fff), 0 0 0 6px var(--color-accent, rgb(31 144 255)); }"
+      "description": "Mobile dock with two equal targets and a filled current destination.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item\" aria-current=\"page\" href=\"#projects\">Projects</a><a class=\"ds-nav-item\" href=\"#links\">Share Links</a></nav>",
+      "css": ".ds-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; padding:4px; border:1px solid rgb(var(--color-border-rgb,203 213 225) / 0.6); border-radius:1rem; background:var(--color-surface,#fff); } .ds-nav-item { display:flex; align-items:center; justify-content:center; min-height:44px; padding:0 8px; border-radius:12px; font:700 12px 'PT Sans',system-ui,sans-serif; text-decoration:none; color:var(--color-muted,#64748b); } .ds-nav-item:hover { background:var(--color-surface-1,#f8fafc); color:var(--color-text,#0f1724); } .ds-nav-item[aria-current] { background:var(--color-accent,#1f90ff); color:var(--color-accent-foreground,#fff); } .ds-nav-item:focus-visible { outline:3px solid var(--color-accent,#1f90ff); } .ds-nav-item:active { opacity:0.85; }"
     },
     {
       "name": "Subtle Status Badge",
@@ -261,7 +251,7 @@
       "refersTo": "badge-subtle",
       "description": "A pill-shaped semantic state badge with restrained fill and border.",
       "html": "<span class=\"ds-badge-success\">Public</span>",
-      "css": ".ds-badge-success { display:inline-flex; align-items:center; gap:0.375rem; padding:0.25rem 0.625rem; border:1px solid rgb(var(--color-success-rgb, 16 185 129) / 0.30); border-radius:9999px; background:rgb(var(--color-success-rgb, 16 185 129) / 0.10); color:rgb(4 120 87); font:700 0.625rem/1.25 Oswald, sans-serif; letter-spacing:0.14em; text-transform:uppercase; backdrop-filter:blur(4px); }"
+      "css": ".ds-badge-success { display:inline-flex; align-items:center; gap:0.375rem; padding:0.25rem 0.625rem; border:1px solid rgb(var(--color-success-rgb, 16 185 129) / 0.30); border-radius:9999px; background:rgb(var(--color-success-rgb, 16 185 129) / 0.10); color:rgb(4 120 87); font:700 0.625rem/1.25 'PT Sans', system-ui, sans-serif; letter-spacing:0.14em; text-transform:uppercase; backdrop-filter:blur(4px); }"
     },
     {
       "name": "Collection Card",
@@ -269,7 +259,7 @@
       "refersTo": "card",
       "description": "The standard project/gallery card: image-led, softly framed, and ambiently raised.",
       "html": "<article class=\"ds-collection-card\"><div class=\"ds-collection-cover\"></div><div class=\"ds-collection-body\"><h3>Editorial delivery</h3><p>128 photos · Ready to share</p></div></article>",
-      "css": ".ds-collection-card { overflow:hidden; border:1px solid var(--color-card-border, rgb(203 213 225)); border-radius:1.5rem; background:var(--color-surface, #fff); color:var(--color-text, rgb(15 23 36)); box-shadow:0 10px 24px rgb(2 6 23 / 0.10); font-family:Oswald, sans-serif; transition:transform 300ms, box-shadow 300ms; } .ds-collection-card:hover { transform:translateY(-4px) scale(1.005); box-shadow:0 24px 48px rgb(2 6 23 / 0.22); } .ds-collection-cover { height:13rem; background:linear-gradient(135deg, rgb(var(--color-accent-rgb, 31 144 255) / 0.18), var(--color-surface-2, rgb(241 245 249))); } .ds-collection-body { display:grid; gap:0.375rem; min-height:7rem; padding:1rem; } .ds-collection-body h3 { margin:0; font-size:1.25rem; font-weight:700; letter-spacing:0.025em; text-transform:uppercase; } .ds-collection-body p { margin:0; color:var(--color-muted, rgb(100 116 139)); font-size:0.875rem; } .ds-collection-card:focus-within { box-shadow:0 0 0 3px var(--color-surface, #fff), 0 0 0 6px var(--color-accent, rgb(31 144 255)); }"
+      "css": ".ds-collection-card { overflow:hidden; border:1px solid var(--color-card-border, rgb(203 213 225)); border-radius:1rem; background:var(--color-surface, #fff); color:var(--color-text, rgb(15 23 36)); box-shadow:0 1px 3px rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1); font-family:'PT Sans', system-ui, sans-serif; transition:transform 300ms, box-shadow 300ms; } @media (hover:hover) { .ds-collection-card:hover { transform:translateY(-2px); box-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1); } } @media (prefers-reduced-motion:reduce) { .ds-collection-card { transition:none; } .ds-collection-card:hover { transform:none; } } .ds-collection-cover { height:13rem; background:linear-gradient(135deg, rgb(var(--color-accent-rgb, 31 144 255) / 0.18), var(--color-surface-2, rgb(241 245 249))); } .ds-collection-body { display:grid; gap:0.375rem; min-height:7rem; padding:1rem; } .ds-collection-body h3 { margin:0; font-size:1.25rem; font-weight:700; letter-spacing:-0.02em; line-height:1.2; } .ds-collection-body p { margin:0; color:var(--color-muted, rgb(100 116 139)); font-size:0.875rem; } .ds-collection-card:focus-within { box-shadow:0 0 0 3px var(--color-surface, #fff), 0 0 0 6px var(--color-accent, rgb(31 144 255)); }"
     },
     {
       "name": "Drawer Section",
@@ -277,7 +267,7 @@
       "refersTo": "card",
       "description": "A nested task group inside an editor drawer.",
       "html": "<section class=\"ds-drawer-section\"><header><h3>Project details</h3><p>Name the delivery and add its shooting date.</p></header><div class=\"ds-drawer-section-body\">Editor content</div></section>",
-      "css": ".ds-drawer-section { overflow:hidden; border:1px solid rgb(var(--color-border-rgb, 203 213 225) / 0.40); border-radius:1rem; background:rgb(var(--color-surface-1-rgb, 248 250 252) / 0.70); color:var(--color-text, rgb(15 23 36)); font-family:Oswald, sans-serif; } .ds-drawer-section header { padding:0.875rem 1rem; border-bottom:1px solid rgb(var(--color-border-rgb, 203 213 225) / 0.35); } .ds-drawer-section h3 { margin:0; font-size:0.875rem; font-weight:700; } .ds-drawer-section p { margin:0.25rem 0 0; color:var(--color-muted, rgb(100 116 139)); font-size:0.75rem; line-height:1.25rem; } .ds-drawer-section-body { padding:1rem; font-size:0.875rem; }"
+      "css": ".ds-drawer-section { overflow:hidden; border:1px solid rgb(var(--color-border-rgb, 203 213 225) / 0.40); border-radius:1rem; background:rgb(var(--color-surface-1-rgb, 248 250 252) / 0.70); color:var(--color-text, rgb(15 23 36)); font-family:'PT Sans', system-ui, sans-serif; } .ds-drawer-section header { padding:0.875rem 1rem; border-bottom:1px solid rgb(var(--color-border-rgb, 203 213 225) / 0.35); } .ds-drawer-section h3 { margin:0; font-size:0.875rem; font-weight:700; } .ds-drawer-section p { margin:0.25rem 0 0; color:var(--color-muted, rgb(100 116 139)); font-size:0.75rem; line-height:1.25rem; } .ds-drawer-section-body { padding:1rem; font-size:0.875rem; }"
     },
     {
       "name": "Public Photo Card",
@@ -297,7 +287,7 @@
       "Cool Canvas light surfaces and Darkroom zinc surfaces with semantic theme parity.",
       "Soft precision: generous radii, thin borders, exact alignment, and compact controls.",
       "Ambient layering through tonal surfaces, translucency, blur, and diffuse shadows.",
-      "Responsive mode changes, including desktop top navigation, mobile bottom navigation, and adaptive drawers.",
+      "A desktop sidebar, tablet header navigation, a mobile bottom dock, and adaptive drawers.",
       "Motion that confirms state and hierarchy while respecting reduced-motion preferences."
     ],
     "rules": [
@@ -318,12 +308,12 @@
       },
       {
         "name": "The Uppercase Hierarchy Rule",
-        "body": "Use uppercase for the brand, display headings, eyebrows, and compact labels. Keep explanatory sentences and client instructions in normal case.",
+        "body": "Preserve the casing of project and gallery names. Reserve uppercase for branding, display headings, eyebrows, and selected labels.",
         "section": "typography"
       },
       {
-        "name": "The One Condensed Voice Rule",
-        "body": "Oswald is the incumbent default for both display and body. Do not introduce a new body family casually; a typography change is a system-level decision.",
+        "name": "The Interface Type Rule",
+        "body": "Use PT Sans for interface text and Oswald for branding and display headings.",
         "section": "typography"
       },
       {
@@ -333,7 +323,7 @@
       },
       {
         "name": "The Theme-Parity Rule",
-        "body": "Every elevated light surface needs an intentional dark-theme counterpart; do not rely on the browser's default black shadow in dark mode.",
+        "body": "Use semantic borders and shadow utilities in both themes. Never replace focus rings with global shadow overrides.",
         "section": "elevation"
       }
     ],
@@ -350,7 +340,7 @@
       "Don't create corporate SaaS noise with widget walls, excessive cards, or several competing accents.",
       "Don't use blue as a decorative page wash or replace semantic status colors with it.",
       "Don't introduce a new type family, palette hue, or radius language in an isolated component.",
-      "Don't use dark shadows unchanged in dark mode; preserve the light-halo elevation strategy.",
+      "Don't add white glows in dark mode or override focus rings with global shadows.",
       "Don't crop uniform public-gallery images; preserve the complete photograph with containment.",
       "Don't recreate focus traps, tab ARIA, dialog behavior, or drawer mechanics outside the shared primitives.",
       "Don't let motion obscure content or ignore `prefers-reduced-motion`."
