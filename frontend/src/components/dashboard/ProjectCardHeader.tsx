@@ -4,38 +4,34 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 
 import type { Project } from '../../types';
-import { cn } from '../../lib/utils';
 import { CollectionCardCover, CollectionShareBadge } from '../../shared/CollectionCard';
 
 interface ProjectCardHeaderProps {
-  actions?: ReactNode;
   dragHandle?: ReactNode;
   project: Project;
-  isPreviewVisible: boolean;
   linkTo?: string;
 }
 
 export const ProjectCardHeader = ({
-  actions,
   dragHandle,
   project,
-  isPreviewVisible,
   linkTo,
 }: ProjectCardHeaderProps) => {
   const coverUrl = project.cover_photo_thumbnail_url;
   const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
-  const previewUrls = project.preview_thumbnail_urls.slice(0, 4);
+  const hasCover = !!coverUrl && coverUrl !== failedCoverUrl;
+  const previewUrls = project.preview_thumbnail_urls;
 
   const media = (
     <>
-      {coverUrl && coverUrl !== failedCoverUrl ? (
+      {hasCover ? (
         <img
           src={coverUrl}
           alt=""
           aria-hidden="true"
           loading="lazy"
           onError={() => setFailedCoverUrl(coverUrl)}
-          className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out group-hover/card:scale-[1.035]"
+          className="absolute inset-0 h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-out motion-safe:group-hover/card:scale-[1.035]"
           style={{
             objectPosition: `${project.cover_focal_x}% ${project.cover_focal_y}%`,
           }}
@@ -51,23 +47,17 @@ export const ProjectCardHeader = ({
         </div>
       )}
 
-      {coverUrl && coverUrl !== failedCoverUrl ? (
-        <div className="absolute inset-0 bg-linear-to-b from-black/5 via-black/5 to-black/65" />
+      {hasCover ? (
+        <div className="absolute inset-0 bg-linear-to-t from-black/45 via-transparent to-black/10" />
       ) : null}
 
-      {coverUrl && coverUrl !== failedCoverUrl && previewUrls.length > 0 ? (
-        <div
-          className={cn(
-            'pointer-events-none absolute inset-x-3 bottom-16 mx-auto max-w-64 transition-opacity duration-200 motion-reduce:transition-none',
-            isPreviewVisible ? 'opacity-100' : 'opacity-0',
-          )}
-          aria-hidden={!isPreviewVisible}
-        >
-          <div className="flex justify-center gap-1.5">
+      {hasCover && previewUrls.length > 0 ? (
+        <div className="pointer-events-none absolute inset-x-4 bottom-4 @2xl/project:inset-x-6 @2xl/project:bottom-6" aria-hidden="true">
+          <div className="flex gap-1.5 @2xl/project:gap-2">
             {previewUrls.map((url, index) => (
               <div
                 key={`${url}-${index}`}
-                className="aspect-[4/3] w-14 min-w-0 overflow-hidden rounded-lg bg-black/20 shadow-sm ring-1 ring-white/60"
+                className="aspect-[4/3] w-14 min-w-0 overflow-hidden rounded-lg border-2 border-white/90 bg-surface shadow-md @2xl/project:w-20"
               >
                 <img
                   src={url}
@@ -86,11 +76,8 @@ export const ProjectCardHeader = ({
 
   const statusBadge =
     project.active_viewers_count > 0 ? (
-      <span className="inline-flex items-center gap-2 rounded-full bg-success px-2.5 py-1 text-xs font-bold text-white shadow-md">
-        <span className="relative flex h-2 w-2" aria-hidden="true">
-          <span className="absolute inset-0 animate-ping rounded-full bg-white/75 motion-reduce:animate-none" />
-          <span className="relative h-2 w-2 rounded-full bg-white" />
-        </span>
+      <span className="inline-flex items-center gap-2 rounded-full bg-black/75 px-2.5 py-1 text-xs font-bold text-white shadow-sm">
+        <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
         {project.active_viewers_count} watching
       </span>
     ) : project.has_active_share_links ? (
@@ -101,7 +88,11 @@ export const ProjectCardHeader = ({
     ) : null;
 
   return (
-    <CollectionCardCover persistentTopRightOverlay={dragHandle} topOverlay={statusBadge}>
+    <CollectionCardCover
+      className="@2xl/project:row-span-2 @2xl/project:h-full @2xl/project:min-h-80 @5xl/project:min-h-96"
+      persistentTopRightOverlay={dragHandle}
+      topOverlay={statusBadge}
+    >
       {linkTo ? (
         <Link
           to={linkTo}
@@ -113,16 +104,6 @@ export const ProjectCardHeader = ({
       ) : (
         media
       )}
-      {actions ? (
-        <div
-          className={cn(
-            'absolute bottom-2 left-1/2 z-30 -translate-x-1/2 transition-opacity duration-200 motion-reduce:transition-none',
-            !isPreviewVisible && 'can-hover:pointer-events-none can-hover:opacity-0',
-          )}
-        >
-          {actions}
-        </div>
-      ) : null}
     </CollectionCardCover>
   );
 };

@@ -64,7 +64,7 @@ export const ProjectOverview = ({
   return (
     <section
       aria-label="Project overview"
-      className="overflow-hidden rounded-3xl border border-border/50 bg-surface dark:bg-surface-dark"
+      className="overflow-hidden rounded-3xl border border-border/50 bg-surface shadow-card dark:bg-surface-dark-1"
     >
       <div className="relative isolate flex min-h-56 flex-col justify-between overflow-hidden bg-surface-2 p-4 sm:min-h-64 sm:p-6 dark:bg-surface-dark-2">
         {hasCover ? (
@@ -77,7 +77,7 @@ export const ProjectOverview = ({
               style={{ objectPosition: `${project.cover_focal_x}% ${project.cover_focal_y}%` }}
               fetchPriority="high"
             />
-            <div className="absolute inset-0 -z-10 bg-linear-to-t from-black/85 via-black/50 to-black/40" />
+            <div className="absolute inset-0 -z-10 bg-linear-to-t from-black/85 via-black/30 to-black/35" />
           </>
         ) : (
           <div

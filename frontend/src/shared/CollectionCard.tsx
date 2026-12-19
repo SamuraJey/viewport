@@ -1,26 +1,23 @@
-import { motion, type HTMLMotionProps, type Variants } from 'framer-motion';
+import { motion, type Variants } from 'framer-motion';
 import { Link2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { cn } from '../lib/utils';
 import { AppBadge } from '../components/ui/AppBadge';
 
-interface CollectionCardProps extends Pick<
-  HTMLMotionProps<'article'>,
-  'onMouseEnter' | 'onMouseLeave' | 'onFocusCapture' | 'onBlurCapture'
-> {
+interface CollectionCardProps {
+  className?: string;
   ariaLabel: string;
   body: ReactNode;
   bodyClassName?: string;
   cover: ReactNode;
   footer?: ReactNode;
-  interactiveOverlay?: ReactNode;
   isEditing?: boolean;
   variants?: Variants;
 }
 
 const DEFAULT_SHELL_CLASSNAME =
-  'group/card relative flex h-full min-w-0 w-full flex-col overflow-hidden rounded-2xl border border-card-border bg-surface text-left shadow-sm transition-[transform,box-shadow,border-color] duration-300 ease-out can-hover:hover:-translate-y-0.5 can-hover:hover:border-accent/35 can-hover:hover:shadow-md focus-within:border-accent/45 focus-within:ring-[3px] focus-within:ring-accent dark:bg-surface-dark motion-reduce:transform-none motion-reduce:transition-none';
+  'group/card relative flex h-full min-w-0 w-full flex-col overflow-hidden rounded-2xl border border-card-border/55 bg-surface text-left shadow-card transition-[transform,box-shadow,border-color] duration-300 ease-out can-hover:hover:-translate-y-0.5 can-hover:hover:border-accent/35 can-hover:hover:shadow-lg focus-within:border-accent/45 focus-within:ring-[3px] focus-within:ring-accent dark:bg-surface-dark-1 motion-reduce:transform-none motion-reduce:transition-none';
 
 interface CollectionCardCoverProps {
   children: ReactNode;
@@ -92,7 +89,7 @@ export interface CollectionCardMetric {
 
 export const CollectionCardMetrics = ({ items }: { items: CollectionCardMetric[] }) => (
   <div
-    className="grid divide-x divide-border/45 border-t border-border/45 bg-surface-1/80 dark:divide-border/35 dark:border-border/35 dark:bg-surface-dark-1/70"
+    className="grid divide-x divide-border/35 border-t border-border/40 bg-surface-1 dark:bg-surface-dark/50"
     style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
   >
     {items.map(({ emphasized = false, label, value }) => (
@@ -132,10 +129,9 @@ export const CollectionCard = ({
   bodyClassName = 'relative flex min-h-28 flex-1 flex-col p-4',
   cover,
   footer,
-  interactiveOverlay,
+  className,
   isEditing = false,
   variants,
-  ...interactionProps
 }: CollectionCardProps) => {
   return (
     <motion.article
@@ -145,11 +141,10 @@ export const CollectionCard = ({
       exit="exit"
       className={cn(
         DEFAULT_SHELL_CLASSNAME,
+        className,
         isEditing && 'hover:translate-y-0 hover:shadow-sm focus-within:ring-0',
       )}
-      {...interactionProps}
     >
-      {interactiveOverlay}
       {cover}
       <div className={bodyClassName}>{body}</div>
       {footer}

@@ -53,7 +53,7 @@ export const DashboardProjectToolbar = ({
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 rounded-2xl border border-border/50 bg-surface-1/60 p-2 sm:flex sm:items-center dark:bg-surface-dark-1/60">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 sm:flex sm:items-center">
         <div
           role="search"
           aria-label="Project search"

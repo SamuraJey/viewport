@@ -328,7 +328,9 @@ export const DashboardPage = () => {
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
       <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-        <h1 className="text-3xl font-bold tracking-tight text-text sm:text-4xl">Projects</h1>
+        <h1 data-title-font="oswald" className="text-4xl font-bold uppercase leading-tight text-text sm:text-5xl">
+          Projects
+        </h1>
         <button
           type="button"
           onClick={createProjectModal.open}

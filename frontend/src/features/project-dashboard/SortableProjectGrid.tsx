@@ -82,7 +82,7 @@ const SortableProjectCard = ({ project, disabled, ...actions }: SortableProjectC
         transition,
         opacity: isDragging ? 0.35 : 1,
       }}
-      className="min-w-0"
+      className="@container/project min-w-0 only:col-span-full"
     >
       <ProjectCard
         project={project}
@@ -187,7 +187,7 @@ export const SortableProjectGrid = ({
             className="w-[min(24rem,calc(100vw-2rem))] rotate-1 overflow-hidden rounded-2xl bg-surface opacity-95 shadow-xl ring-1 ring-border/55 dark:bg-surface-dark"
             aria-hidden="true"
           >
-            <ProjectCardHeader project={activeProject} isPreviewVisible={false} />
+            <ProjectCardHeader project={activeProject} />
             <div className="px-4 py-4">
               <p className="line-clamp-2 text-xl font-bold leading-6 text-text">
                 {activeProject.name}

@@ -312,7 +312,7 @@ export const GalleryHeader = ({
     <div className="contents sm:relative sm:z-20 sm:-mx-2 sm:block" data-gallery-header>
       <section
         ref={titleSectionRef}
-        className="relative z-20 rounded-2xl border border-border/45 bg-surface/96 px-4 py-3 shadow-xs backdrop-blur-md dark:border-border/35 dark:bg-surface-dark/94 sm:sticky sm:top-19 sm:px-5"
+        className="relative z-20 rounded-2xl border border-border/45 bg-surface/96 px-4 py-3 shadow-control backdrop-blur-md dark:border-border/35 dark:bg-surface-dark-1/95 sm:sticky sm:top-19 sm:px-5"
       >
         <div className="flex min-h-14 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0 flex-1">

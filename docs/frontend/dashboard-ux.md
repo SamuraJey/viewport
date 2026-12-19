@@ -35,9 +35,10 @@ composition intact and avoiding white glows in dark mode. Collection cards use
 restrained hover movement and respect reduced motion. Project covers fall back
 to a neutral placeholder when unavailable.
 
-Open a project or gallery from its cover or title. Project shortcuts sit along
-the bottom edge of the cover, separate from the preview thumbnails. **Client
-view** opens the shared presentation, not the owner workspace. In a gallery,
+Open a project or gallery from its cover or title. A single project fills the
+row with its cover beside the details when space permits. Up to four thumbnails
+form a filmstrip on the cover. Shortcuts stay visible below the project name.
+**Client view** opens the shared presentation, not the owner workspace. In a gallery,
 **Add photos** opens the file picker; its adjacent arrow offers folder upload
 when supported.
 

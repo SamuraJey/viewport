@@ -8,7 +8,7 @@ interface ProjectCardActionsProps {
 }
 
 const actionClassName =
-  'inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-bold text-white transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-45 can-hover:h-9';
+  'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold text-text transition-colors hover:bg-surface-2 hover:text-accent-text focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45 dark:hover:bg-surface-dark-2 can-hover:min-h-9';
 
 export const ProjectCardActions = ({
   canOpenShare,
@@ -16,7 +16,7 @@ export const ProjectCardActions = ({
   onOpenShare,
   onAddGallery,
 }: ProjectCardActionsProps) => (
-  <div className="flex items-center rounded-xl bg-black/72 p-1 shadow-lg backdrop-blur-sm">
+  <div className="-mx-2 flex flex-wrap items-center justify-between gap-1 @2xl/project:justify-start @2xl/project:gap-3">
     <button
       type="button"
       className={actionClassName}
@@ -24,8 +24,8 @@ export const ProjectCardActions = ({
       disabled={!canOpenShare}
       aria-label="Copy latest project share link"
     >
-      <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-      Copy
+      <Link2 className="hidden h-3.5 w-3.5 @xs/project:block" aria-hidden="true" />
+      Copy link
     </button>
     <button
       type="button"
@@ -34,7 +34,7 @@ export const ProjectCardActions = ({
       disabled={!canOpenShare}
       aria-label="Client view using the latest project share link"
     >
-      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+      <ExternalLink className="hidden h-3.5 w-3.5 @xs/project:block" aria-hidden="true" />
       Client view
     </button>
     <button
@@ -43,8 +43,8 @@ export const ProjectCardActions = ({
       onClick={onAddGallery}
       aria-label="Add gallery to project"
     >
-      <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-      Gallery
+      <FolderPlus className="hidden h-3.5 w-3.5 @xs/project:block" aria-hidden="true" />
+      Add gallery
     </button>
   </div>
 );
