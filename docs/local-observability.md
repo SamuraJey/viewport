@@ -48,6 +48,20 @@ Keep labels bounded at instrumentation time: route templates, grouped status, fi
 
 If a worker's metrics tmpfs fills up, the affected writer logs a warning and stops updating its shard. Jobs and database connections continue, but counts and gauges can be incomplete even when `/metrics` is reachable. Recreate the affected worker when idle to reclaim storage and resume collection.
 
+## Updating Grafana 13
+
+The overlay defaults to `grafana/grafana:13.4`. To pull the latest patch and recreate only Grafana, run:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d --no-deps --pull always grafana
+```
+
+For a newer 13.x minor, set `GRAFANA_13_MINOR` in `.env` to the number after `13.` (for example, `5` for 13.5 once available) and run the same command. Existing local overlays must first copy the `image:` line from the template. The major version stays at 13.
+
+Before migrating from Grafana 12, stop Grafana and back up its `grafana_data` volume. [Grafana 13 migrates dashboard storage](https://grafana.com/docs/grafana/latest/upgrade-guide/upgrade-v13.0/); restore the backup before rolling back to 12.
+
+## Stopping monitoring
+
 To stop monitoring without removing site data, stop only the monitoring services and restore the base worker definitions:
 
 ```sh
