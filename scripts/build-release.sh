@@ -11,7 +11,7 @@ set -euo pipefail
 # With a version:    uses it literally (e.g. v0.15.0-beta1).
 #
 # Required env vars:
-#   VIEWPORT_BACKEND_URL   backend origin (e.g. https://backend.samuraj.su:4443)
+#   VIEWPORT_BACKEND_URL   API base URL (e.g. https://viewport.samuraj.su:4443/api)
 #   VIEWPORT_REGISTRY      Docker registry
 #
 # Examples:
