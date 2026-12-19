@@ -19,6 +19,7 @@
   - Note: Docker commands use `src.viewport.*` module paths (see `Dockerfile.backend`, `docker-compose.yml`).
 - Frontend dev server: `cd frontend && npm install && npm run dev`.
 - Local monitoring only: follow `docs/local-observability.md` to copy the `.example` templates and start the overlay alongside host API/Vite. Never commit the local copies. Keep metric labels bounded at the source, never use resource identifiers, URLs, user data or exception strings. Each prefork worker needs a separate fresh `PROMETHEUS_MULTIPROC_DIR`; keep worker task names in sync with `worker_metrics.py`.
+- Worker metrics must not break tasks when tmpfs fills. The opt-in `worker_metric_store.py` writer reserves space before mmap writes and depends on prometheus-client internals. Check the writer and run `tests/test_worker_metrics.py` when upgrading the client. Use the dedicated `viewport_exporter` monitoring role, never the database owner.
 
 ## Backend conventions (FastAPI)
 

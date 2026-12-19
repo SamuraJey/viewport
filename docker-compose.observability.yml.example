@@ -23,7 +23,9 @@ services:
     networks: [backend]
     ports: ["127.0.0.1:9187:9187"]
     environment:
-      DATA_SOURCE_NAME: ${VIEWPORT_EXPORTER_DSN:?Set VIEWPORT_EXPORTER_DSN in .env}
+      DATA_SOURCE_URI: postgres:5432/viewport?sslmode=disable
+      DATA_SOURCE_USER: viewport_exporter
+      DATA_SOURCE_PASS: ${VIEWPORT_EXPORTER_PASSWORD:?Set VIEWPORT_EXPORTER_PASSWORD in .env}
     depends_on: [postgres]
     restart: unless-stopped
 

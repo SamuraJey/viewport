@@ -4,7 +4,7 @@ import time
 from typing import Any
 
 from celery import Task, signals
-from prometheus_client import CollectorRegistry, Counter, Histogram, multiprocess, start_http_server
+from prometheus_client import CollectorRegistry, Counter, Histogram, ProcessCollector, multiprocess, start_http_server
 
 _MEDIA_TASKS = {"create_thumbnails_batch", "create_publication_images_batch", "rotate_photo", "process_videos_batch"}
 _TASK_NAMES = _MEDIA_TASKS | {
@@ -41,6 +41,7 @@ def _serve_metrics(**_: Any) -> None:
     for name in _MEDIA_TASKS:
         _TASKS.labels(task=name, outcome="success")
     registry = CollectorRegistry()
+    ProcessCollector(registry=registry)
     multiprocess.MultiProcessCollector(registry)
     start_http_server(9808, registry=registry)
 

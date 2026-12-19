@@ -27,7 +27,7 @@ scrape_configs:
       - targets: ['127.0.0.1:9187']
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: 'pg_up|pg_stat_database_(numbackends|xact_commit|xact_rollback|deadlocks|blks_hit|blks_read|temp_bytes)|pg_settings_max_connections|pg_database_size_bytes|pg_locks_count'
+        regex: 'pg_up|pg_stat_database_(numbackends|xact_commit|xact_rollback|stats_reset|deadlocks|blks_hit|blks_read|temp_bytes)|pg_settings_max_connections|pg_database_size_bytes|pg_locks_count'
         action: keep
 
   - job_name: valkey
@@ -35,7 +35,7 @@ scrape_configs:
       - targets: ['127.0.0.1:9121']
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: 'redis_(up|connected_clients|blocked_clients|memory_used_bytes|memory_used_rss_bytes|commands_processed_total|evicted_keys_total|expired_keys_total|keyspace_hits_total|keyspace_misses_total|db_keys|key_size|rejected_connections_total)'
+        regex: 'redis_(up|start_time_seconds|connected_clients|blocked_clients|memory_used_bytes|memory_used_rss_bytes|commands_processed_total|evicted_keys_total|expired_keys_total|keyspace_hits_total|keyspace_misses_total|db_keys|key_size|rejected_connections_total)'
         action: keep
 
   - job_name: probe

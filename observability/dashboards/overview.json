@@ -2,7 +2,7 @@
   "uid": "viewport-local",
   "title": "Viewport · Local",
   "schemaVersion": 41,
-  "version": 3,
+  "version": 4,
   "refresh": "30s",
   "time": {
     "from": "now-12h",
@@ -173,7 +173,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum (((last_over_time(http_requests_total[$__range]) - http_requests_total offset $__range) and (resets(http_requests_total[$__range]) == 0)) or (last_over_time(http_requests_total[$__range]) unless http_requests_total offset $__range) and ((count_over_time(http_requests_total[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total[$__range]))) or (sum(up{job=\"api\"} == 1) * 0)",
+          "expr": "sum (((((last_over_time(http_requests_total[$__range]) - http_requests_total offset $__range >= 0) unless (http_requests_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__range))) or (last_over_time(http_requests_total[$__range]) and http_requests_total offset $__range)) and (resets(http_requests_total[$__range]) == 0)) or (last_over_time(http_requests_total[$__range]) unless http_requests_total offset $__range) and ((count_over_time(http_requests_total[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total[$__range]))) or (sum(up{job=\"api\"} == 1) * 0)",
           "legendFormat": "Запросы",
           "datasource": {
             "type": "prometheus",
@@ -184,7 +184,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum (((last_over_time(http_requests_total{status=\"4xx\"}[$__range]) - http_requests_total{status=\"4xx\"} offset $__range) and (resets(http_requests_total{status=\"4xx\"}[$__range]) == 0)) or (last_over_time(http_requests_total{status=\"4xx\"}[$__range]) unless http_requests_total{status=\"4xx\"} offset $__range) and ((count_over_time(http_requests_total{status=\"4xx\"}[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total{status=\"4xx\"}[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total{status=\"4xx\"}[$__range]))) or (sum(up{job=\"api\"} == 1) * 0)",
+          "expr": "sum (((((last_over_time(http_requests_total{status=\"4xx\"}[$__range]) - http_requests_total{status=\"4xx\"} offset $__range >= 0) unless (http_requests_total{status=\"4xx\"} and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__range))) or (last_over_time(http_requests_total{status=\"4xx\"}[$__range]) and http_requests_total{status=\"4xx\"} offset $__range)) and (resets(http_requests_total{status=\"4xx\"}[$__range]) == 0)) or (last_over_time(http_requests_total{status=\"4xx\"}[$__range]) unless http_requests_total{status=\"4xx\"} offset $__range) and ((count_over_time(http_requests_total{status=\"4xx\"}[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total{status=\"4xx\"}[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total{status=\"4xx\"}[$__range]))) or (sum(up{job=\"api\"} == 1) * 0)",
           "legendFormat": "Ответы 4xx",
           "datasource": {
             "type": "prometheus",
@@ -195,7 +195,7 @@
         },
         {
           "refId": "C",
-          "expr": "sum (((last_over_time(http_requests_total{status=\"5xx\"}[$__range]) - http_requests_total{status=\"5xx\"} offset $__range) and (resets(http_requests_total{status=\"5xx\"}[$__range]) == 0)) or (last_over_time(http_requests_total{status=\"5xx\"}[$__range]) unless http_requests_total{status=\"5xx\"} offset $__range) and ((count_over_time(http_requests_total{status=\"5xx\"}[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total{status=\"5xx\"}[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total{status=\"5xx\"}[$__range]))) or (sum(up{job=\"api\"} == 1) * 0)",
+          "expr": "sum (((((last_over_time(http_requests_total{status=\"5xx\"}[$__range]) - http_requests_total{status=\"5xx\"} offset $__range >= 0) unless (http_requests_total{status=\"5xx\"} and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__range))) or (last_over_time(http_requests_total{status=\"5xx\"}[$__range]) and http_requests_total{status=\"5xx\"} offset $__range)) and (resets(http_requests_total{status=\"5xx\"}[$__range]) == 0)) or (last_over_time(http_requests_total{status=\"5xx\"}[$__range]) unless http_requests_total{status=\"5xx\"} offset $__range) and ((count_over_time(http_requests_total{status=\"5xx\"}[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total{status=\"5xx\"}[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total{status=\"5xx\"}[$__range]))) or (sum(up{job=\"api\"} == 1) * 0)",
           "legendFormat": "Ошибки сервера 5xx",
           "datasource": {
             "type": "prometheus",
@@ -504,7 +504,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (status) (((http_requests_total - http_requests_total offset $__interval) and (resets(http_requests_total[$__interval]) == 0)) or (http_requests_total unless http_requests_total offset $__interval) and ((count_over_time(http_requests_total[$__interval]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__interval])) or http_requests_total and on(job,instance) ((up{job=\"api\"} offset $__interval == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__interval_ms / 1000))) or round(increase(http_requests_total[$__interval])))",
+          "expr": "sum by (status) (((((last_over_time(http_requests_total[$__interval]) - http_requests_total offset $__interval >= 0) unless (http_requests_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(http_requests_total[$__interval]) and http_requests_total offset $__interval)) and (resets(http_requests_total[$__interval]) == 0)) or (http_requests_total unless http_requests_total offset $__interval) and ((count_over_time(http_requests_total[$__interval]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__interval])) or http_requests_total and on(job,instance) ((up{job=\"api\"} offset $__interval == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__interval_ms / 1000))) or round(increase(http_requests_total[$__interval])))",
           "legendFormat": "{{status}}",
           "datasource": {
             "type": "prometheus",
@@ -559,7 +559,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "topk(6, sum by (method,handler) (((last_over_time(http_requests_total[$__range]) - http_requests_total offset $__range) and (resets(http_requests_total[$__range]) == 0)) or (last_over_time(http_requests_total[$__range]) unless http_requests_total offset $__range) and ((count_over_time(http_requests_total[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total[$__range]))) > 0)",
+          "expr": "topk(6, sum by (method,handler) (((((last_over_time(http_requests_total[$__range]) - http_requests_total offset $__range >= 0) unless (http_requests_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__range))) or (last_over_time(http_requests_total[$__range]) and http_requests_total offset $__range)) and (resets(http_requests_total[$__range]) == 0)) or (last_over_time(http_requests_total[$__range]) unless http_requests_total offset $__range) and ((count_over_time(http_requests_total[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total[$__range]))) > 0)",
           "legendFormat": "{{method}} {{handler}}",
           "datasource": {
             "type": "prometheus",
@@ -798,7 +798,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "topk(8, sum by (status,handler) (((last_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) - http_requests_total{status=~\"4xx|5xx\"} offset $__range) and (resets(http_requests_total{status=~\"4xx|5xx\"}[$__range]) == 0)) or (last_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) unless http_requests_total{status=~\"4xx|5xx\"} offset $__range) and ((count_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total{status=~\"4xx|5xx\"}[$__range]))) > 0)",
+              "expr": "topk(8, sum by (status,handler) (((((last_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) - http_requests_total{status=~\"4xx|5xx\"} offset $__range >= 0) unless (http_requests_total{status=~\"4xx|5xx\"} and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__range))) or (last_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) and http_requests_total{status=~\"4xx|5xx\"} offset $__range)) and (resets(http_requests_total{status=~\"4xx|5xx\"}[$__range]) == 0)) or (last_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) unless http_requests_total{status=~\"4xx|5xx\"} offset $__range) and ((count_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) < on(job,instance) group_left count_over_time(up{job=\"api\"}[$__range])) or last_over_time(http_requests_total{status=~\"4xx|5xx\"}[$__range]) and on(job,instance) ((up{job=\"api\"} offset $__range == 1) or (process_start_time_seconds{job=\"api\"} > time() - $__range_ms / 1000))) or round(increase(http_requests_total{status=~\"4xx|5xx\"}[$__range]))) > 0)",
               "legendFormat": "{{status}} {{handler}}",
               "datasource": {
                 "type": "prometheus",
@@ -1031,7 +1031,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "redis_key_size{key=\"celery\"} or on() (redis_up == 1) * 0",
+              "expr": "(sum by (job,instance) (redis_key_size{job=\"valkey\",db=\"db0\",key=\"celery\"}) or (redis_up{job=\"valkey\"} * 0)) and (redis_up{job=\"valkey\"} == 1)",
               "legendFormat": "celery",
               "datasource": {
                 "type": "prometheus",
@@ -1042,7 +1042,7 @@
             },
             {
               "refId": "B",
-              "expr": "redis_key_size{key=\"video\"} or on() (redis_up == 1) * 0",
+              "expr": "(sum by (job,instance) (redis_key_size{job=\"valkey\",db=\"db0\",key=\"video\"}) or (redis_up{job=\"valkey\"} * 0)) and (redis_up{job=\"valkey\"} == 1)",
               "legendFormat": "video",
               "datasource": {
                 "type": "prometheus",
@@ -1101,7 +1101,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "round(sum by (task,outcome)(increase(viewport_celery_tasks_total[$__interval])))",
+              "expr": "round(sum by (task,outcome)(((((last_over_time(viewport_celery_tasks_total[$__interval]) - viewport_celery_tasks_total offset $__interval >= 0) unless (viewport_celery_tasks_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_celery_tasks_total[$__interval]) and viewport_celery_tasks_total offset $__interval)) and (resets(viewport_celery_tasks_total[$__interval]) == 0)) or increase(viewport_celery_tasks_total[$__interval])))",
               "legendFormat": "{{task}} · {{outcome}}",
               "datasource": {
                 "type": "prometheus",
@@ -1215,7 +1215,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "round(sum(increase(viewport_video_processing_errors_total[$__interval])))",
+              "expr": "round(sum(((((last_over_time(viewport_video_processing_errors_total[$__interval]) - viewport_video_processing_errors_total offset $__interval >= 0) unless (viewport_video_processing_errors_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_video_processing_errors_total[$__interval]) and viewport_video_processing_errors_total offset $__interval)) and (resets(viewport_video_processing_errors_total[$__interval]) == 0)) or increase(viewport_video_processing_errors_total[$__interval])))",
               "legendFormat": "Ошибки",
               "datasource": {
                 "type": "prometheus",
@@ -1226,7 +1226,7 @@
             },
             {
               "refId": "B",
-              "expr": "round(sum(increase(viewport_video_processing_retries_total[$__interval])))",
+              "expr": "round(sum(((((last_over_time(viewport_video_processing_retries_total[$__interval]) - viewport_video_processing_retries_total offset $__interval >= 0) unless (viewport_video_processing_retries_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_video_processing_retries_total[$__interval]) and viewport_video_processing_retries_total offset $__interval)) and (resets(viewport_video_processing_retries_total[$__interval]) == 0)) or increase(viewport_video_processing_retries_total[$__interval])))",
               "legendFormat": "Повторы",
               "datasource": {
                 "type": "prometheus",
@@ -1411,7 +1411,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "round(sum(increase(pg_stat_database_xact_commit{datname=\"viewport\"}[$__interval])))",
+              "expr": "round(sum(((((last_over_time(pg_stat_database_xact_commit{datname=\"viewport\"}[$__interval]) - pg_stat_database_xact_commit{datname=\"viewport\"} offset $__interval >= 0) unless (pg_stat_database_xact_commit{datname=\"viewport\"} and on(job,instance,datid,datname) (pg_stat_database_stats_reset != pg_stat_database_stats_reset offset $__interval))) or (last_over_time(pg_stat_database_xact_commit{datname=\"viewport\"}[$__interval]) and pg_stat_database_xact_commit{datname=\"viewport\"} offset $__interval)) and (resets(pg_stat_database_xact_commit{datname=\"viewport\"}[$__interval]) == 0)) or increase(pg_stat_database_xact_commit{datname=\"viewport\"}[$__interval])))",
               "legendFormat": "commit",
               "datasource": {
                 "type": "prometheus",
@@ -1422,7 +1422,7 @@
             },
             {
               "refId": "B",
-              "expr": "round(sum(increase(pg_stat_database_xact_rollback{datname=\"viewport\"}[$__interval])))",
+              "expr": "round(sum(((((last_over_time(pg_stat_database_xact_rollback{datname=\"viewport\"}[$__interval]) - pg_stat_database_xact_rollback{datname=\"viewport\"} offset $__interval >= 0) unless (pg_stat_database_xact_rollback{datname=\"viewport\"} and on(job,instance,datid,datname) (pg_stat_database_stats_reset != pg_stat_database_stats_reset offset $__interval))) or (last_over_time(pg_stat_database_xact_rollback{datname=\"viewport\"}[$__interval]) and pg_stat_database_xact_rollback{datname=\"viewport\"} offset $__interval)) and (resets(pg_stat_database_xact_rollback{datname=\"viewport\"}[$__interval]) == 0)) or increase(pg_stat_database_xact_rollback{datname=\"viewport\"}[$__interval])))",
               "legendFormat": "rollback",
               "datasource": {
                 "type": "prometheus",
@@ -1599,7 +1599,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "round(sum(increase(redis_commands_processed_total[$__interval])))",
+              "expr": "round(sum(((((last_over_time(redis_commands_processed_total[$__interval]) - redis_commands_processed_total offset $__interval >= 0) unless (redis_commands_processed_total and on(job,instance) (abs(redis_start_time_seconds - redis_start_time_seconds offset $__interval) > 2))) or (last_over_time(redis_commands_processed_total[$__interval]) and redis_commands_processed_total offset $__interval)) and (resets(redis_commands_processed_total[$__interval]) == 0)) or increase(redis_commands_processed_total[$__interval])))",
               "legendFormat": "Команды",
               "datasource": {
                 "type": "prometheus",
@@ -1610,7 +1610,7 @@
             },
             {
               "refId": "B",
-              "expr": "round(sum(increase(redis_evicted_keys_total[$__interval])))",
+              "expr": "round(sum(((((last_over_time(redis_evicted_keys_total[$__interval]) - redis_evicted_keys_total offset $__interval >= 0) unless (redis_evicted_keys_total and on(job,instance) (abs(redis_start_time_seconds - redis_start_time_seconds offset $__interval) > 2))) or (last_over_time(redis_evicted_keys_total[$__interval]) and redis_evicted_keys_total offset $__interval)) and (resets(redis_evicted_keys_total[$__interval]) == 0)) or increase(redis_evicted_keys_total[$__interval])))",
               "legendFormat": "Вытеснения",
               "datasource": {
                 "type": "prometheus",
@@ -1672,7 +1672,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "round(sum by (outcome)(increase(viewport_presigned_cache_lookups_total[$__interval])))",
+              "expr": "round(sum by (outcome)(((((last_over_time(viewport_presigned_cache_lookups_total[$__interval]) - viewport_presigned_cache_lookups_total offset $__interval >= 0) unless (viewport_presigned_cache_lookups_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_presigned_cache_lookups_total[$__interval]) and viewport_presigned_cache_lookups_total offset $__interval)) and (resets(viewport_presigned_cache_lookups_total[$__interval]) == 0)) or increase(viewport_presigned_cache_lookups_total[$__interval])))",
               "legendFormat": "{{outcome}}",
               "datasource": {
                 "type": "prometheus",
@@ -1734,7 +1734,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "round(sum by (outcome)(increase(viewport_redis_operations_total[$__interval])))",
+              "expr": "round(sum by (outcome)(((((last_over_time(viewport_redis_operations_total[$__interval]) - viewport_redis_operations_total offset $__interval >= 0) unless (viewport_redis_operations_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_redis_operations_total[$__interval]) and viewport_redis_operations_total offset $__interval)) and (resets(viewport_redis_operations_total[$__interval]) == 0)) or increase(viewport_redis_operations_total[$__interval])))",
               "legendFormat": "redis · {{outcome}}",
               "datasource": {
                 "type": "prometheus",
@@ -1745,7 +1745,7 @@
             },
             {
               "refId": "B",
-              "expr": "round(sum by (outcome)(increase(viewport_s3_operations_total[$__interval])))",
+              "expr": "round(sum by (outcome)(((((last_over_time(viewport_s3_operations_total[$__interval]) - viewport_s3_operations_total offset $__interval >= 0) unless (viewport_s3_operations_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_s3_operations_total[$__interval]) and viewport_s3_operations_total offset $__interval)) and (resets(viewport_s3_operations_total[$__interval]) == 0)) or increase(viewport_s3_operations_total[$__interval])))",
               "legendFormat": "s3 · {{outcome}}",
               "datasource": {
                 "type": "prometheus",
@@ -1925,7 +1925,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "round(sum by (route,decision,backend)(increase(viewport_auth_rate_limit_decisions_total[$__interval])))",
+              "expr": "round(sum by (route,decision,backend)(((((last_over_time(viewport_auth_rate_limit_decisions_total[$__interval]) - viewport_auth_rate_limit_decisions_total offset $__interval >= 0) unless (viewport_auth_rate_limit_decisions_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_auth_rate_limit_decisions_total[$__interval]) and viewport_auth_rate_limit_decisions_total offset $__interval)) and (resets(viewport_auth_rate_limit_decisions_total[$__interval]) == 0)) or increase(viewport_auth_rate_limit_decisions_total[$__interval])))",
               "legendFormat": "{{route}} · {{decision}} · {{backend}}",
               "datasource": {
                 "type": "prometheus",
@@ -1987,7 +1987,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "round(sum(increase(viewport_auth_refresh_rotations_total[$__interval])))",
+              "expr": "round(sum(((((last_over_time(viewport_auth_refresh_rotations_total[$__interval]) - viewport_auth_refresh_rotations_total offset $__interval >= 0) unless (viewport_auth_refresh_rotations_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_auth_refresh_rotations_total[$__interval]) and viewport_auth_refresh_rotations_total offset $__interval)) and (resets(viewport_auth_refresh_rotations_total[$__interval]) == 0)) or increase(viewport_auth_refresh_rotations_total[$__interval])))",
               "legendFormat": "Успех",
               "datasource": {
                 "type": "prometheus",
@@ -1998,7 +1998,7 @@
             },
             {
               "refId": "B",
-              "expr": "round(sum by (reason)(increase(viewport_auth_refresh_rejects_total[$__interval])))",
+              "expr": "round(sum by (reason)(((((last_over_time(viewport_auth_refresh_rejects_total[$__interval]) - viewport_auth_refresh_rejects_total offset $__interval >= 0) unless (viewport_auth_refresh_rejects_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_auth_refresh_rejects_total[$__interval]) and viewport_auth_refresh_rejects_total offset $__interval)) and (resets(viewport_auth_refresh_rejects_total[$__interval]) == 0)) or increase(viewport_auth_refresh_rejects_total[$__interval])))",
               "legendFormat": "Отказ · {{reason}}",
               "datasource": {
                 "type": "prometheus",
@@ -2009,7 +2009,7 @@
             },
             {
               "refId": "C",
-              "expr": "round(sum by (reason)(increase(viewport_auth_refresh_families_revoked_total[$__interval])))",
+              "expr": "round(sum by (reason)(((((last_over_time(viewport_auth_refresh_families_revoked_total[$__interval]) - viewport_auth_refresh_families_revoked_total offset $__interval >= 0) unless (viewport_auth_refresh_families_revoked_total and on(job,instance) (process_start_time_seconds != process_start_time_seconds offset $__interval))) or (last_over_time(viewport_auth_refresh_families_revoked_total[$__interval]) and viewport_auth_refresh_families_revoked_total offset $__interval)) and (resets(viewport_auth_refresh_families_revoked_total[$__interval]) == 0)) or increase(viewport_auth_refresh_families_revoked_total[$__interval])))",
               "legendFormat": "Отзыв · {{reason}}",
               "datasource": {
                 "type": "prometheus",
