@@ -123,7 +123,11 @@ export function PublicGalleryPresentation({
                   {project.project_name || t('Public Project')}
                 </h2>
                 <p className="mt-1 text-sm text-muted">
-                  {project.photographer || t('Photographer')} · {t((project.total_listed_galleries || 0) === 1 ? t('{count} gallery') : t('{count} galleries'), { count: (project.total_listed_galleries || 0) })} · {t((project.total_listed_photos || 0) === 1 ? t('{count} photo') : t('{count} photos'), { count: (project.total_listed_photos || 0) })}
+                  {project.photographer || t('Photographer')} · {(project.total_listed_galleries || 0) === 1
+                    ? t('{count} gallery', { count: project.total_listed_galleries || 0 })
+                    : t('{count} galleries', { count: project.total_listed_galleries || 0 })} · {(project.total_listed_photos || 0) === 1
+                    ? t('{count} photo', { count: project.total_listed_photos || 0 })
+                    : t('{count} photos', { count: project.total_listed_photos || 0 })}
                 </p>
               </div>
               {!isFavoritesView ? (

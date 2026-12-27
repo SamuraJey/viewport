@@ -126,7 +126,7 @@ export const Layout = ({ children, onOpenCommandPalette }: LayoutProps) => {
               <AppPopover
                 className="relative"
                 buttonRef={userMenuButtonRef}
-                buttonAriaLabel="User menu"
+                buttonAriaLabel={t('User menu')}
                 buttonClassName="flex items-center gap-2 rounded-xl border border-border/40 bg-surface-1 px-2.5 py-1.5 text-text shadow-sm transition-all duration-200 hover:border-accent/40 hover:bg-surface-2 hover:-translate-y-0.5 hover:shadow-md dark:border-border/60 dark:bg-surface-dark-1 dark:hover:bg-surface-dark-2"
                 buttonContent={(open) => (
                   <>

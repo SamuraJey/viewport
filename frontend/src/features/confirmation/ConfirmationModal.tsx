@@ -1,7 +1,7 @@
 import React from 'react';
 import { X, TriangleAlert, Check } from 'lucide-react';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../../components/ui/AppDialog';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 
 export interface ConfirmationModalProps {
   isOpen: boolean;
@@ -25,6 +25,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = React.memo(
     cancelText = t('Cancel'),
     isDangerous = false,
   }) => {
+    useLocale();
     const [isLoading, setIsLoading] = React.useState(false);
     const cancelButtonRef = React.useRef<HTMLButtonElement>(null);
     const handleClose = () => {

@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import { DownloadOptionsDialog } from '../../../components/download/DownloadOptionsDialog';
+import { changeLocale } from '../../../i18n';
+import { ApiError } from '../../../lib/errorHandling';
 import type { DownloadEstimate } from '../../../types/download';
 
 const ready: DownloadEstimate = {
@@ -114,6 +116,19 @@ describe('DownloadOptionsDialog', () => {
     expect(input.onClose).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Download' }));
     await waitFor(() => expect(input.onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('relocalizes an existing estimate failure without retrying the estimate', async () => {
+    const loadEstimate = vi.fn().mockRejectedValueOnce(new ApiError(429, 'Too many authentication attempts'));
+    render(<DownloadOptionsDialog {...props({ loadEstimate })} />);
+    try {
+      expect(await screen.findByRole('alert')).toHaveTextContent('Too many authentication attempts. Please wait a moment and try again.');
+      await act(() => changeLocale('ru-RU'));
+      expect(screen.getByRole('alert')).toHaveTextContent('Слишком много попыток. Подождите немного и попробуйте снова.');
+      expect(loadEstimate).toHaveBeenCalledExactlyOnceWith(true);
+    } finally {
+      await act(() => changeLocale('en-US'));
+    }
   });
 
   it('labels demo limitations and omits video controls on a single-photo download', async () => {

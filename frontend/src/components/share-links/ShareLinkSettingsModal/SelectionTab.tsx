@@ -40,6 +40,7 @@ export const SelectionTab = ({
         <span className="font-semibold text-text">{t('List title')}</span>
         <input
           value={selectionDraft.list_title}
+          placeholder={t('Selected photos')}
           onChange={(event) =>
             setSelectionDraft((prev) => ({
               ...prev,

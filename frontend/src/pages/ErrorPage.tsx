@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useErrorDetails } from '../hooks/useErrorDetails';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 
 interface ErrorPageProps {
   statusCode?: number;
@@ -105,6 +105,7 @@ const ErrorPageContent = ({
   error,
   errorInfo,
 }: ErrorPageProps) => {
+  useLocale();
   const { errorStatus, errorDetails, stackTrace } = useErrorDetails(
     statusCode,
     title,

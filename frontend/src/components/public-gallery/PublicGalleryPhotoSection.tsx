@@ -324,8 +324,8 @@ export const PublicGalleryPhotoSection = ({
       {...touchHandlers}
       style={{ touchAction: 'pan-y' }}
     >
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="flex items-center gap-2 text-2xl font-bold text-text sm:text-3xl">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-4 sm:items-center">
+        <h2 className="flex min-w-0 items-center gap-2 wrap-anywhere text-2xl font-bold text-text sm:text-3xl">
           {sectionTitle} <span className="text-lg font-medium text-muted">{photoCountLabel}</span>
         </h2>
         {showGridControls && (

@@ -1,19 +1,32 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { locale, t } from '../i18n';
+import { getLocale, t } from '../i18n';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-const fileSizeFormatter = new Intl.NumberFormat(locale, {
+let fileSizeFormatterLocale = getLocale();
+let fileSizeFormatter = new Intl.NumberFormat(fileSizeFormatterLocale, {
   minimumFractionDigits: 0,
   maximumFractionDigits: 2,
   useGrouping: false,
 });
+function getFileSizeFormatter(): Intl.NumberFormat {
+  const currentLocale = getLocale();
+  if (currentLocale !== fileSizeFormatterLocale) {
+    fileSizeFormatterLocale = currentLocale;
+    fileSizeFormatter = new Intl.NumberFormat(currentLocale, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+      useGrouping: false,
+    });
+  }
+  return fileSizeFormatter;
+}
 
 export function formatDateOnly(date: string | Date): string {
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(getLocale(), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -52,7 +65,7 @@ export function formatFileSize(bytes: number): string {
   const sizes = [t('Bytes'), t('KB'), t('MB'), t('GB'), t('TB')];
   const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
 
-  return `${fileSizeFormatter.format(bytes / k ** i)} ${sizes[i]}`;
+  return `${getFileSizeFormatter().format(bytes / k ** i)} ${sizes[i]}`;
 }
 
 /** Format milliseconds as MM:SS or H:MM:SS */

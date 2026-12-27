@@ -75,8 +75,8 @@ export const UploadDragOverlay = ({
         </p>
         <p className="mx-auto mt-3 max-w-md text-sm font-medium leading-6 text-muted">
           {isRejected
-            ? t('Use JPG, PNG, or a supported video format. Videos can be up to {MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB.', {
-                MAX_VIDEO_UPLOAD_FILE_SIZE_MB: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
+            ? t('Use JPG, PNG, or a supported video format. Videos can be up to {maxVideoUploadFileSizeMb} MB.', {
+                maxVideoUploadFileSizeMb: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
               })
             : isScanning
               ? scanningSubtitle(payloadKind)

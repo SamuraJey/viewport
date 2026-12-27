@@ -1,7 +1,7 @@
 import { t } from '../../i18n';
 import type { AppearanceDraft, TitlePosition } from '../../types/appearance';
 
-export const titlePositionLabels: Record<TitlePosition, string> = {
+export const getTitlePositionLabels = (): Record<TitlePosition, string> => ({
   auto: t('Auto'),
   top_left: t('Top left'),
   top_center: t('Top center'),
@@ -12,15 +12,15 @@ export const titlePositionLabels: Record<TitlePosition, string> = {
   bottom_left: t('Bottom left'),
   bottom_center: t('Bottom center'),
   bottom_right: t('Bottom right'),
-};
+});
 
-export const schemeLabels: Record<AppearanceDraft['public_color_scheme'], string> = {
+export const getSchemeLabels = (): Record<AppearanceDraft['public_color_scheme'], string> => ({
   light: t('Light theme'),
   dark: t('Dark theme'),
-};
+});
 
-export const spacingLabels: Record<AppearanceDraft['public_photo_spacing'], string> = {
+export const getSpacingLabels = (): Record<AppearanceDraft['public_photo_spacing'], string> => ({
   small: t('Small spacing'),
   medium: t('Medium spacing'),
   large: t('Large spacing'),
-};
+});

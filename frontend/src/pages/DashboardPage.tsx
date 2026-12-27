@@ -18,11 +18,11 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { usePagination } from '../hooks/usePagination';
 import { usePendingAction } from '../features/commands/usePendingAction';
 import { copyTextToClipboard } from '../lib/clipboard';
-import { handleApiError } from '../lib/errorHandling';
+import { apiErrorFeedback, handleApiError, localizeApiError, localizeError, type ApiError, type ErrorFeedback } from '../lib/errorHandling';
 import { projectService } from '../services/projectService';
 import { shareLinkService } from '../services/shareLinkService';
 import type { Project, ProjectListSortBy, SortOrder } from '../types';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 
 const PROJECT_POLL_INTERVAL_MS = 60_000;
 const PROJECT_PAGE_SIZE = 18;
@@ -34,7 +34,7 @@ interface ProjectSortOption {
   label: string;
 }
 
-const PROJECT_SORT_OPTIONS: ProjectSortOption[] = [
+const getProjectSortOptions = (): ProjectSortOption[] => [
   { value: 'manual_order:asc', label: t('Manual order') },
   { value: 'created_at:desc', label: t('Date created (new to old)') },
   { value: 'created_at:asc', label: t('Date created (old to new)') },
@@ -87,11 +87,12 @@ const copyText = async (value: string): Promise<void> => {
     return;
   }
   if (!(await copyTextToClipboard(value))) {
-    throw new Error(t('Failed to copy text to clipboard'));
+    throw new Error('Failed to copy text to clipboard');
   }
 };
 
 export const DashboardPage = () => {
+  useLocale();
   useDocumentTitle(t('Projects · Viewport'));
 
   const navigate = useNavigate();
@@ -104,7 +105,7 @@ export const DashboardPage = () => {
   const [loadedView, setLoadedView] = useState<{ key: string; search: string } | null>(null);
   const [isCreatingShareLink, setIsCreatingShareLink] = useState(false);
   const [isReordering, setIsReordering] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorFeedback | { copyError: ApiError } | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [searchResetKey, setSearchResetKey] = useState(0);
   const fetchRequestIdRef = useRef(0);
@@ -140,7 +141,7 @@ export const DashboardPage = () => {
       if (!showLoading && isReorderingRef.current) return;
       const requestId = ++fetchRequestIdRef.current;
       if (showLoading) setIsLoading(true);
-      setError('');
+      setError(null);
       try {
         const response = await projectService.getProjects(page, pageSize, {
           search: activeSearch || undefined,
@@ -153,7 +154,7 @@ export const DashboardPage = () => {
         setLoadedView({ key: queryKey, search: activeSearch });
       } catch (err: unknown) {
         if (requestId !== fetchRequestIdRef.current) return;
-        setError(t(handleApiError(err).message) || t('Failed to load projects'));
+        setError(apiErrorFeedback(err, 'Failed to load projects'));
       } finally {
         if (requestId === fetchRequestIdRef.current) setIsLoading(false);
       }
@@ -227,10 +228,12 @@ export const DashboardPage = () => {
 
   const handleDeleteProject = (project: Project) => {
     openConfirm({
-      title: t('Delete project?'),
-      message: t('Delete “{name}” and all of its galleries? This action cannot be undone.', { name: project.name }),
+      copy: () => ({
+        title: t('Delete project?'),
+        message: t('Delete “{name}” and all of its galleries? This action cannot be undone.', { name: project.name }),
+        confirmText: t('Delete'),
+      }),
       isDangerous: true,
-      confirmText: t('Delete'),
       onConfirm: async () => {
         await projectService.deleteProject(project.id);
         const nextTotal = Math.max(0, total - 1);
@@ -247,19 +250,19 @@ export const DashboardPage = () => {
     setIsReordering(true);
     fetchRequestIdRef.current += 1;
     setProjects(reordered);
-    let failureMessage = '';
+    let failure: ErrorFeedback | null = null;
     try {
       await projectService.reorderProjects(reordered.map((project) => project.id));
     } catch (err) {
-      failureMessage = t(handleApiError(err).message) || t('Failed to save project order');
+      failure = apiErrorFeedback(err, 'Failed to save project order');
     } finally {
       isReorderingRef.current = false;
       setIsReordering(false);
       await fetchProjectsRef.current(false);
     }
-    if (failureMessage) {
+    if (failure) {
       setAnnouncement(t('Project order could not be saved. The latest project list was reloaded.'));
-      setError(failureMessage);
+      setError(failure);
     }
   };
 
@@ -270,7 +273,7 @@ export const DashboardPage = () => {
       setAnnouncement(t('Latest share link for {name} copied.', { name: project.name }));
     } catch (err) {
       setAnnouncement('');
-      setError(t(handleApiError(err).message) || t('Failed to copy project share link'));
+      setError(apiErrorFeedback(err, 'Failed to copy project share link'));
     }
   };
 
@@ -285,21 +288,18 @@ export const DashboardPage = () => {
       const link = await shareLinkService.createProjectShareLink(project.id, {
         expires_at: null,
       });
-      let copyFailure = '';
+      let copyError: ApiError | undefined;
       try {
         await copyText(`${window.location.origin}${sharePath(link.id)}`);
         setAnnouncement(t('Share link for {name} created and copied.', { name: project.name }));
       } catch (err) {
-        const detail = t(handleApiError(err).message);
-        copyFailure = detail
-          ? t('Share link created, but copy failed: {detail}', { detail: t(detail) })
-          : t('Share link created, but failed to copy it');
+        copyError = handleApiError(err);
         setAnnouncement(t('Share link for {name} was created, but could not be copied.', { name: project.name }));
       }
       await fetchProjects(false);
-      if (copyFailure) setError(copyFailure);
+      if (copyError) setError({ copyError });
     } catch (err) {
-      setError(t(handleApiError(err).message) || t('Failed to create project share link'));
+      setError(apiErrorFeedback(err, 'Failed to create project share link'));
     } finally {
       setIsCreatingShareLink(false);
     }
@@ -360,16 +360,18 @@ export const DashboardPage = () => {
         onClearSearch={clearSearch}
         sort={activeSortValue}
         onSortChange={(value) => updateSort(parseProjectSortValue(value))}
-        options={PROJECT_SORT_OPTIONS}
+        options={getProjectSortOptions()}
         isUpdating={isLoading && hasLoaded}
         resultLabel={hasLoaded ? projectResultLabel(total, loadedView?.search ?? '') : ''}
       />
 
       {error ? (
         <ErrorDisplay
-          error={error}
+          error={typeof error !== 'string' && 'copyError' in error
+            ? t('Share link created, but copy failed: {detail}', { detail: localizeApiError(error.copyError, 'An unexpected error occurred.') })
+            : localizeError(error)}
           onRetry={() => void fetchProjects()}
-          onDismiss={() => setError('')}
+          onDismiss={() => setError(null)}
           variant="banner"
         />
       ) : null}
@@ -441,7 +443,7 @@ export const DashboardPage = () => {
       <CreateProjectModal
         isOpen={createProjectModal.isOpen}
         isCreating={createProjectModal.isCreating}
-        error={createProjectModal.error}
+        error={localizeError(createProjectModal.error)}
         name={createProjectModal.name}
         shootingDate={createProjectModal.shootingDate}
         inputRef={createProjectModal.inputRef}

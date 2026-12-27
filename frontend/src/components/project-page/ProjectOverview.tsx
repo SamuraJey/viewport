@@ -97,7 +97,7 @@ export const ProjectOverview = ({
             {t('Back to dashboard')}
           </Link>
           <AppPopover
-            buttonAriaLabel="Project options"
+            buttonAriaLabel={t('Project options')}
             buttonClassName={`flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent ${hasCover ? 'border-white/25 bg-black/15 text-white hover:bg-black/30' : 'border-border/50 bg-surface/70 text-text dark:bg-surface-dark/70'}`}
             buttonContent={<Ellipsis className="h-5 w-5" />}
             panelClassName="w-64 rounded-2xl border border-border/50 bg-surface p-1.5 shadow-xl dark:bg-surface-dark-1"

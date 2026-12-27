@@ -1,23 +1,38 @@
 import type { RefObject } from 'react';
 import { CircleCheckBig, LoaderCircle, Lock, Mail, Save, User } from 'lucide-react';
-import { locale, t } from '../../i18n';
+import { getLocale, t, useLocale } from '../../i18n';
 
 const DISPLAY_NAME_MAX = 48;
-const storageUnits = [t('B'), t('KB'), t('MB'), t('GB'), t('TB')];
-const wholeStorage = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
-const fractionalStorage = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+let formatterLocale = getLocale();
+let wholeStorage = new Intl.NumberFormat(formatterLocale, { maximumFractionDigits: 0 });
+let fractionalStorage = new Intl.NumberFormat(formatterLocale, {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
 
 const formatBytes = (bytes: number) => {
   if (!Number.isFinite(bytes) || bytes <= 0) return t('0 B');
+  const storageUnits = [t('B'), t('KB'), t('MB'), t('GB'), t('TB')];
   let size = bytes;
   let unitIndex = 0;
   while (size >= 1024 && unitIndex < storageUnits.length - 1) {
     size /= 1024;
     unitIndex += 1;
   }
+  const locale = getLocale();
+  if (locale !== formatterLocale) {
+    formatterLocale = locale;
+    wholeStorage = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+    fractionalStorage = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+  }
   const formatter = size >= 10 || unitIndex === 0 ? wholeStorage : fractionalStorage;
   return `${formatter.format(size)} ${storageUnits[unitIndex]}`;
 };
+
 
 interface ProfileInfoSectionProps {
   email: string;
@@ -46,6 +61,7 @@ export const ProfileInfoSection = ({
   setDisplayName,
   onProfileSave,
 }: ProfileInfoSectionProps) => {
+  useLocale();
   const charsLeft = DISPLAY_NAME_MAX - displayName.length;
   const isNearLimit = charsLeft <= 10;
   const isAtLimit = charsLeft <= 0;

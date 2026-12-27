@@ -1,6 +1,6 @@
 import { isRouteErrorResponse } from 'react-router';
 import type { ErrorInfo } from 'react';
-import { t } from '../i18n';
+import { t, translateKnownMessage } from '../i18n';
 
 export interface ErrorDetails {
   title: string;
@@ -29,9 +29,9 @@ export const useErrorDetails = (
 
   // Default fallback
   errorStatus = errorStatus || 500;
-  errorTitle = errorTitle ? t(errorTitle) : t('Something went wrong');
+  errorTitle = errorTitle ? translateKnownMessage(errorTitle, 'Something went wrong') : t('Something went wrong');
   errorMessage = typeof errorMessage === 'string' && errorMessage
-    ? t(errorMessage)
+    ? translateKnownMessage(errorMessage, 'An unexpected error occurred.')
     : t('An unexpected error occurred');
 
   const getErrorDetails = (status: number): ErrorDetails => {

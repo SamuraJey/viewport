@@ -1,4 +1,4 @@
-import { locale, t } from '../../i18n';
+import { locale, t, useLocale } from '../../i18n';
 import { useEffect, useMemo, useRef, useState, memo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -35,7 +35,6 @@ interface ShareLinksSectionProps {
   emptyStateNoun?: string;
 }
 
-const numberFormatter = new Intl.NumberFormat(locale);
 const DEFAULT_VISIBLE_LINKS = 3;
 
 const formatShareLinkDate = (value?: string | null): string | null => {
@@ -68,6 +67,8 @@ const ShareLinksSectionComponent = ({
   onOpenDashboard,
   emptyStateNoun = 'gallery',
 }: ShareLinksSectionProps) => {
+  const currentLocale = useLocale();
+  const numberFormatter = useMemo(() => new Intl.NumberFormat(currentLocale), [currentLocale]);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
   const copyResetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -225,7 +226,9 @@ const ShareLinksSectionComponent = ({
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/50 bg-surface-1/60 px-4 py-3 text-sm text-muted dark:border-border/40 dark:bg-surface-dark-2/50">
             <div className="space-y-1">
               <p className="font-semibold text-text">
-                {t(sortedShareLinks.length === 1 ? t('{count} link') : t('{count} links'), { count: sortedShareLinks.length })}
+                {sortedShareLinks.length === 1
+                  ? t('{count} link', { count: sortedShareLinks.length })
+                  : t('{count} links', { count: sortedShareLinks.length })}
               </p>
               <p>{t('Sorted by newest first so the latest delivery links stay visible.')}</p>
             </div>

@@ -1,7 +1,9 @@
 import { MemoryRouter } from 'react-router';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AxiosError } from 'axios';
+import { changeLocale } from '../../i18n';
 import { ShareLinksDashboardPage } from '../../pages/ShareLinksDashboardPage';
 import { shareLinkService } from '../../services/shareLinkService';
 
@@ -160,6 +162,49 @@ describe('ShareLinksDashboardPage', () => {
     expect(screen.getByText(/sorted by most recent activity/i)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /more actions/i })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /delete link/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps loaded rows and relocalizes a failed refresh without refetching', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findAllByText('Preview for Ivan');
+    vi.mocked(shareLinkService.getOwnerShareLinks).mockRejectedValueOnce(new Error('owner dashboard unavailable'));
+    await user.click(screen.getByRole('button', { name: 'Refresh list' }));
+    try {
+      expect(await screen.findByRole('alert')).toHaveTextContent('owner dashboard unavailable');
+      await act(() => changeLocale('ru-RU'));
+      expect(screen.getByRole('alert')).toHaveTextContent('Не удалось загрузить панель ссылок');
+      expect(screen.getAllByText('Preview for Ivan')[0]).toBeInTheDocument();
+      expect(shareLinkService.getOwnerShareLinks).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(() => changeLocale('en-US'));
+    }
+  });
+
+  it('shows the share edit response detail once, preserving the draft across locale changes', async () => {
+    const user = userEvent.setup();
+    vi.mocked(shareLinkService.updateShareLink).mockRejectedValueOnce(new AxiosError('Request failed with status code 404', undefined, undefined, undefined, {
+      status: 404, data: { detail: 'Share link not found' }, headers: {},
+    } as ConstructorParameters<typeof AxiosError>[4]));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'More actions for Preview for Ivan' }));
+    await user.click(screen.getByRole('button', { name: 'Edit label' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Edit share link' }));
+    const label = form.getByRole('textbox', { name: 'Share link internal label' });
+    await user.clear(label);
+    await user.type(label, 'New draft');
+    await user.click(form.getByRole('button', { name: 'Save changes' }));
+    try {
+      expect(await form.findByRole('alert')).toHaveTextContent('Share link not found');
+      await act(() => changeLocale('ru-RU'));
+      expect(form.getByRole('alert')).toHaveTextContent('Ссылка не найдена');
+      expect(screen.getAllByText('Ссылка не найдена')).toHaveLength(1);
+      expect(label).toHaveValue('New draft');
+      expect(shareLinkService.updateShareLink).toHaveBeenCalledOnce();
+      expect(shareLinkService.getOwnerShareLinks).toHaveBeenCalledOnce();
+    } finally {
+      await act(() => changeLocale('en-US'));
+    }
   });
 
   it('resets scroll before opening a share-link detail route', async () => {

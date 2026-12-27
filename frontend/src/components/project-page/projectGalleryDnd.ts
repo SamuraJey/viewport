@@ -9,7 +9,9 @@ export const describeGalleryDragStart = (
   const index = galleries.findIndex((entry) => entry.id === String(id));
   const position = index >= 0 ? index + 1 : null;
 
-  return t('Picked up {value1}{value2}.', { value1: gallery?.name ?? 'gallery', value2: position ? t(', position {position} of {length}', { position, length: galleries.length }) : '' });
+  return position
+    ? t('Picked up {name}, position {position} of {length}.', { name: gallery?.name ?? t('Gallery'), position, length: galleries.length })
+    : t('Picked up {name}.', { name: gallery?.name ?? t('Gallery') });
 };
 
 export const applyProjectGalleryOrder = (

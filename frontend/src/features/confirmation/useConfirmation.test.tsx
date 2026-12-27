@@ -14,10 +14,7 @@ describe('useConfirmation', () => {
           <button
             onClick={() =>
               openConfirm({
-                title: 'Delete',
-                message: 'Are you sure?',
-                confirmText: 'Yes',
-                cancelText: 'No',
+                copy: () => ({ title: 'Delete', message: 'Are you sure?', confirmText: 'Yes', cancelText: 'No' }),
                 onConfirm,
               })
             }

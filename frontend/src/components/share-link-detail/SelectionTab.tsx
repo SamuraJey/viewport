@@ -1,4 +1,4 @@
-import { locale, t } from '../../i18n';
+import { getLocale, t, useLocale } from '../../i18n';
 import {
   CircleCheckBig,
   Clock3,
@@ -83,7 +83,6 @@ export interface SelectionTabProps {
   onMutateSessionStatus: (sessionId: string, action: 'close' | 'reopen') => void | Promise<void>;
 }
 
-const requiredFieldsFormatter = new Intl.ListFormat(locale);
 
 export const SelectionTab = ({
   isProjectLink,
@@ -120,6 +119,8 @@ export const SelectionTab = ({
   onSelectSession,
   onMutateSessionStatus,
 }: SelectionTabProps) => {
+  useLocale();
+  const requiredFieldsFormatter = new Intl.ListFormat(getLocale());
   const selectionLimitLabel = selectionConfigDraft?.limit_enabled
     ? t('Up to {limit} photos', { limit: selectionConfigDraft.limit_value ? numberFormatter.format(Number(selectionConfigDraft.limit_value)) : savedSelectionLimitValue ? numberFormatter.format(savedSelectionLimitValue) : '—' })
     : t('No photo limit');
@@ -269,35 +270,35 @@ export const SelectionTab = ({
           icon={MousePointerClick}
           label={t('Total sessions')}
           value={selectionAggregate.total_sessions}
-          hint="Client selection starts"
+          hint={t('Client selection starts')}
           tone={selectionAggregate.total_sessions > 0 ? 'accent' : 'neutral'}
         />
         <SelectionMetricCard
           icon={CircleCheckBig}
           label={t('Submitted')}
           value={selectionAggregate.submitted_sessions}
-          hint="Ready for review/export"
+          hint={t('Ready for review/export')}
           tone={selectionAggregate.submitted_sessions > 0 ? 'success' : 'neutral'}
         />
         <SelectionMetricCard
           icon={Clock3}
           label={t('In progress')}
           value={selectionAggregate.in_progress_sessions}
-          hint="May need a reminder"
+          hint={t('May need a reminder')}
           tone={selectionAggregate.in_progress_sessions > 0 ? 'warning' : 'neutral'}
         />
         <SelectionMetricCard
           icon={Lock}
           label={t('Closed')}
           value={selectionAggregate.closed_sessions}
-          hint="Locked from clients"
+          hint={t('Locked from clients')}
           tone="neutral"
         />
         <SelectionMetricCard
           icon={ImageIcon}
           label={t('Selected photos')}
           value={selectionAggregate.selected_count}
-          hint="Across all sessions"
+          hint={t('Across all sessions')}
           tone={selectionAggregate.selected_count > 0 ? 'success' : 'neutral'}
         />
       </div>
@@ -746,7 +747,9 @@ export const SelectionTab = ({
                             {group.galleryName}
                           </p>
                           <span className="rounded-full border border-border/50 bg-surface-1 px-2.5 py-1 text-xs font-bold text-muted dark:border-white/10 dark:bg-white/[0.035]">
-                            {t(group.items.length === 1 ? t('{count} photo') : t('{count} photos'), { count: group.items.length })}
+                            {group.items.length === 1
+                              ? t('{count} photo', { count: group.items.length })
+                              : t('{count} photos', { count: group.items.length })}
                           </span>
                         </div>
                       ) : null}

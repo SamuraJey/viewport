@@ -14,7 +14,7 @@ import { getCollectionTitleTextSizeClass } from './collectionCardUtils';
 import { GalleryNameEditor } from '../../features/gallery-management/GalleryNameEditor';
 import { formatDateOnly, formatFileSize } from '../../lib/utils';
 import type { Gallery } from '../../types/gallery';
-import { t } from '../../i18n';
+import { getLocale, t } from '../../i18n';
 
 interface EnhancedGalleryCardProps {
   gallery: Gallery;
@@ -40,7 +40,7 @@ interface EnhancedGalleryCardProps {
 }
 
 const makeGalleryTitle = (gallery: Gallery): string =>
-  gallery.name || t('Gallery #{value1}', { value1: gallery.id.slice(0, 8) });
+  gallery.name || t('Gallery #{galleryId}', { galleryId: gallery.id.slice(0, 8) });
 
 const resolveGalleryPath = (gallery: Gallery): string =>
   gallery.project_id
@@ -217,7 +217,7 @@ export const EnhancedGalleryCard = ({
           items={[
             {
               label: t('Photos'),
-              value: new Intl.NumberFormat().format(gallery.photo_count),
+              value: new Intl.NumberFormat(getLocale()).format(gallery.photo_count),
             },
             {
               label: t('Storage'),

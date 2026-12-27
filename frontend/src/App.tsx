@@ -10,7 +10,8 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { KeyboardShortcutsDialog } from './components/a11y/KeyboardShortcutsDialog';
 import { CommandPalette } from './components/command/CommandPalette';
 import { RouteTransition } from './components/RouteTransition';
-import { t } from './i18n';
+import { t, useLocale } from './i18n';
+
 
 const LoginPage = lazy(() =>
   import('./pages/LoginPage').then((module) => ({ default: module.LoginPage })),
@@ -44,7 +45,7 @@ const PublicGalleryPage = lazy(() =>
   import('./pages/PublicGalleryPage').then((module) => ({ default: module.PublicGalleryPage })),
 );
 
-const RouteFallback = () => (
+export const RouteFallback = () => (
   <div
     role="status"
     aria-live="polite"
@@ -94,8 +95,8 @@ const ProtectedLayout = () => {
 };
 
 function App() {
+  useLocale();
   const { isAuthenticated } = useAuthStore();
-
   return (
     <ErrorBoundary>
       <Suspense fallback={<RouteFallback />}>

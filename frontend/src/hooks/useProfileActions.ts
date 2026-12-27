@@ -1,31 +1,36 @@
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { authService } from '../services/authService';
 import { toast } from 'sonner';
 import { useAuthStore } from '../stores/authStore';
-import { t } from '../i18n';
+import { t, translateKnownMessage } from '../i18n';
+import { handleApiError, type ErrorFeedback } from '../lib/errorHandling';
 
 export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
-  const [email, setEmail] = useState('');
-  const [displayName, setDisplayName] = useState('');
+  const [displayNameDraft, setDisplayName] = useState<string | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorFeedback | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
 
-  // Clear stale errors whenever the modal transitions to open.
+  const saveRevision = useRef(0);
+
+  // Start each opening with the cached profile, not the previous draft.
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen);
     if (isOpen) {
       setError(null);
+      setDisplayName(null);
     }
   }
 
   const navigate = useNavigate();
   const { user, setUser, logout } = useAuthStore();
+  const email = user?.email ?? '';
+  const displayName = displayNameDraft ?? user?.display_name ?? '';
 
   const storageUsed = user?.storage_used ?? 0;
   const storageQuota = user?.storage_quota ?? 0;
@@ -36,28 +41,26 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
 
   useEffect(() => {
     if (!isOpen) return;
+    const revision = saveRevision.current;
+    let cancelled = false;
     authService
       .getCurrentUser()
       .then((fetchedUser) => {
-        setEmail(fetchedUser.email);
-        setDisplayName(fetchedUser.display_name || '');
-        setUser({
-          id: fetchedUser.id,
-          email: fetchedUser.email,
-          display_name: fetchedUser.display_name,
-          storage_used: fetchedUser.storage_used,
-          storage_quota: fetchedUser.storage_quota,
-        });
+        if (!cancelled && revision === saveRevision.current) setUser(fetchedUser);
       })
       .catch((err: unknown) => {
-        const status = (err as { response?: { status?: number } })?.response?.status;
-        if (status === 401) {
+        if (cancelled || revision !== saveRevision.current) return;
+        const apiError = handleApiError(err);
+        if (apiError.statusCode === 401) {
           logout();
           navigate('/auth/login');
         } else {
-          setError(t('Failed to load profile'));
+          setError({ error: apiError, fallback: 'Failed to load profile' });
         }
       });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, setUser, logout, navigate]);
 
   const handleProfileSave = useCallback(async () => {
@@ -65,13 +68,9 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
     setSavingProfile(true);
     try {
       const updated = await authService.updateProfile({ display_name: displayName });
-      setUser({
-        id: updated.id,
-        email: updated.email,
-        display_name: updated.display_name,
-        storage_used: updated.storage_used,
-        storage_quota: updated.storage_quota,
-      });
+      // A read started before saving must not restore older cached data.
+      saveRevision.current++;
+      setUser(updated);
       onClose();
       toast.success(t('Profile updated'), { description: t('Your display name has been saved.') });
     } catch (err: unknown) {
@@ -90,7 +89,7 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
   const handlePasswordChange = useCallback(async () => {
     setError(null);
     if (newPassword !== confirmPassword) {
-      setError(t('New password and confirmation do not match'));
+      setError('New password and confirmation do not match');
       return;
     }
     setChangingPassword(true);
@@ -110,7 +109,9 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
       } else {
         const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data
           ?.detail;
-        toast.error(detail ? t(detail) : t('Failed to change password'));
+        toast.error(detail
+          ? translateKnownMessage(detail, 'Failed to change password')
+          : t('Failed to change password'));
       }
     } finally {
       setChangingPassword(false);
@@ -135,7 +136,6 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
     confirmPassword,
     setConfirmPassword,
     error,
-    setError,
     savingProfile,
     changingPassword,
     hasUnsavedChanges: displayName !== (user?.display_name ?? '') ||

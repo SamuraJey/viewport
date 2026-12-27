@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppearanceEditor } from '../../components/appearance/AppearanceEditor';
 import type { AppearanceEditorProps } from '../../components/appearance/constants';
 import { pickAppearanceStyle } from '../../features/appearance/style';
+import { changeLocale } from '../../i18n';
 import { ApiError } from '../../lib/errorHandling';
 import { appearanceService } from '../../services/appearanceService';
 import type { AppearanceDraft, AppearancePreview } from '../../types/appearance';
@@ -89,7 +90,8 @@ beforeEach(() => {
   vi.mocked(appearanceService.getPreview).mockResolvedValue(preview);
   vi.mocked(appearanceService.listTemplates).mockResolvedValue([]);
 });
-afterEach(() => {
+afterEach(async () => {
+  await act(() => changeLocale('en-US'));
   vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
@@ -196,6 +198,25 @@ it('recognizes the original cover as Default and restores it after Classic', asy
   await user.click(button('Default'));
   expect(title()?.closest('[data-title-position]')).toHaveAttribute('data-title-position', 'auto');
   expect(button('Save')).toBeDisabled();
+});
+
+it('translates the studio in place without replacing its preset controls or preview', async () => {
+  const user = userEvent.setup();
+  render(<AppearanceEditor {...props()} />);
+  await waitFor(() => expect(title()?.textContent).toBe('First'));
+  const document = frame().contentDocument;
+  const defaultPreset = button('Default');
+  const classic = button('Classic');
+  await user.click(classic);
+
+  await act(() => changeLocale('ru-RU'));
+
+  expect(button('По умолчанию')).toBe(defaultPreset);
+  expect(button('Классика')).toBe(classic);
+  expect(classic).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByTitle('Предпросмотр галереи')).toHaveProperty('contentDocument', document);
+  expect(document?.title).toBe('Предпросмотр галереи');
+  expect(appearanceService.getPreview).toHaveBeenCalledOnce();
 });
 
 it('undoes a continuous focal adjustment in one step', async () => {

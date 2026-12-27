@@ -2,11 +2,7 @@ import { t } from '../../../i18n';
 import { CalendarField } from '../../ui/CalendarField';
 import { useState } from 'react';
 import { Eye, EyeOff, LockKeyhole } from 'lucide-react';
-import {
-  TTL_OPTIONS,
-  SHARE_LINK_PASSWORD_MIN_LENGTH,
-  SHARE_LINK_PASSWORD_MAX_BYTES,
-} from './constants';
+import { getTtlOptions, SHARE_LINK_PASSWORD_MIN_LENGTH, SHARE_LINK_PASSWORD_MAX_BYTES } from './constants';
 import type { EditableShareLink, PasswordMode, ShareLinkSettingsMode, TtlPreset } from './types';
 
 interface AccessTabProps {
@@ -43,6 +39,7 @@ export const AccessTab = ({
   isSaving,
 }: AccessTabProps) => {
   const [showPassword, setShowPassword] = useState(false);
+  const ttlOptions = getTtlOptions();
 
   return (
     <div className="space-y-5">
@@ -88,7 +85,7 @@ export const AccessTab = ({
           <p className="text-xs text-muted">{t('TTL is stored in UTC.')}</p>
         </div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          {TTL_OPTIONS.map((option) => (
+          {ttlOptions.map((option) => (
             <button
               key={option.value}
               type="button"

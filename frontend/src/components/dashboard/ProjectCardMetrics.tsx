@@ -1,7 +1,7 @@
 import type { Project } from '../../types';
 import { formatFileSize } from '../../lib/utils';
 import { CollectionCardMetrics } from '../../shared/CollectionCard';
-import { t } from '../../i18n';
+import { getLocale, t } from '../../i18n';
 
 interface ProjectCardMetricsProps {
   project: Project;
@@ -12,7 +12,7 @@ export const ProjectCardMetrics = ({ project }: ProjectCardMetricsProps) => (
     items={[
       {
         label: t('Photos'),
-        value: new Intl.NumberFormat().format(project.total_photo_count),
+        value: new Intl.NumberFormat(getLocale()).format(project.total_photo_count),
       },
       {
         label: t('Storage'),
@@ -21,7 +21,7 @@ export const ProjectCardMetrics = ({ project }: ProjectCardMetricsProps) => (
       {
         emphasized: project.active_share_link_count > 0,
         label: t('Links'),
-        value: new Intl.NumberFormat().format(project.active_share_link_count),
+        value: new Intl.NumberFormat(getLocale()).format(project.active_share_link_count),
       },
     ]}
   />

@@ -74,7 +74,7 @@ export const GalleryDropZone = ({
       onProcessingChange={handleDropzoneState}
       onError={(error) =>
         toast.error(t('Could not read the dropped folder'), {
-          description: t(error.message),
+          description: error.message,
         })
       }
       disabled={disabled || isScanning}

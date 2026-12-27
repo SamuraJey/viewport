@@ -1,4 +1,4 @@
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 import { LanguageSelect } from '../components/LanguageSelect';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -43,7 +43,8 @@ import { usePublicGalleryGrid } from '../features/public-gallery/usePublicGaller
 import { usePublicGalleryShare } from '../hooks/usePublicGalleryShare';
 import { usePublicSelection } from '../hooks/usePublicSelection';
 import { isDemoModeEnabled } from '../lib/demoMode';
-import { handleApiError } from '../lib/errorHandling';
+import { apiErrorFeedback, handleApiError, localizeApiError, localizeError, type ApiError, type ErrorFeedback } from '../lib/errorHandling';
+import { DEFAULT_SELECTION_TITLE } from '../lib/selectionTitle';
 import { shareLinkService } from '../services/shareLinkService';
 import type { PublicPhoto, SelectionSessionStartRequest, SharedProjectShare } from '../types';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -63,6 +64,7 @@ type PublicDownloadTarget =
   | { kind: 'photo'; shareId: string; photoId: string; fromLightbox: boolean; routeKey: string };
 
 export const PublicGalleryPage = () => {
+  useLocale();
   const { shareId, resumeToken, galleryId } = useParams<{
     shareId: string;
     resumeToken?: string;
@@ -73,18 +75,17 @@ export const PublicGalleryPage = () => {
   const activeGalleryId = galleryId;
 
   const [startForm, setStartForm] = useState<SelectionSessionStartRequest>(createInitialStartForm);
-  const [startFormError, setStartFormError] = useState('');
+  const [startFormError, setStartFormError] = useState<ErrorFeedback | null>(null);
   const [sessionNoteDraft, setSessionNoteDraft] = useState('');
   const [openFavoritesAfterStart, setOpenFavoritesAfterStart] = useState(false);
   const { copied: entryLinkCopied, copy: copyEntryLink } = useCopyToClipboard();
   const [selectedPhotos, setSelectedPhotos] = useState<PublicPhoto[]>([]);
-  const [selectedPhotosError, setSelectedPhotosError] = useState('');
+  const [selectedPhotosError, setSelectedPhotosError] = useState<ErrorFeedback | null>(null);
   const [isLoadingSelectedPhotos, setIsLoadingSelectedPhotos] = useState(false);
   const [sharePasswordDraft, setSharePasswordDraft] = useState('');
-  const [sharePasswordError, setSharePasswordError] = useState('');
-  const [downloadError, setDownloadError] = useState('');
-  const [isDownloadPasswordRequired, setIsDownloadPasswordRequired] = useState(false);
-  const [isDownloadExpired, setIsDownloadExpired] = useState(false);
+  const [isPasswordEmpty, setIsPasswordEmpty] = useState(false);
+  const [downloadError, setDownloadError] = useState<ApiError | null>(null);
+  const [downloadAccessError, setDownloadAccessError] = useState<ApiError | null>(null);
   const startNameInputRef = useRef<HTMLInputElement | null>(null);
   const heroBoundaryRef = useRef<HTMLDivElement | null>(null);
   const [hasScrolledPastHero, setHasScrolledPastHero] = useState(false);
@@ -96,12 +97,13 @@ export const PublicGalleryPage = () => {
     isLoadingMore,
     hasMore,
     error,
-    errorStatus,
-    isPasswordRequired,
+    paginationError,
+    unlockError,
     isVerifyingPassword,
     passwordVersion,
     submitPassword,
     loadMorePhotos,
+    reloadGallery,
   } = usePublicGallery({
     shareId,
     galleryId: activeGalleryId,
@@ -177,14 +179,14 @@ export const PublicGalleryPage = () => {
     const loadSelectedPhotos = async () => {
       if (!shareId || !selection.session) {
         setSelectedPhotos([]);
-        setSelectedPhotosError('');
+        setSelectedPhotosError(null);
         return;
       }
 
       const orderedPhotoIds = selection.session.items.map((item) => item.photo_id);
       if (orderedPhotoIds.length === 0) {
         setSelectedPhotos([]);
-        setSelectedPhotosError('');
+        setSelectedPhotosError(null);
         return;
       }
 
@@ -197,12 +199,12 @@ export const PublicGalleryPage = () => {
             .map((photoId) => loadedPhotoMap.get(photoId))
             .filter((photo): photo is PublicPhoto => Boolean(photo)),
         );
-        setSelectedPhotosError('');
+        setSelectedPhotosError(null);
         return;
       }
 
       setIsLoadingSelectedPhotos(true);
-      setSelectedPhotosError('');
+      setSelectedPhotosError(null);
       try {
         const fetchedPhotos = await shareLinkService.getPublicPhotosByIds(shareId, missingPhotoIds);
         if (cancelled) {
@@ -224,7 +226,7 @@ export const PublicGalleryPage = () => {
           return;
         }
 
-        setSelectedPhotosError(t(handleApiError(err).message) || t('Failed to load selected photos'));
+        setSelectedPhotosError(apiErrorFeedback(err, 'Failed to load selected photos'));
         setSelectedPhotos(
           orderedPhotoIds
             .map((photoId) => loadedPhotoMap.get(photoId))
@@ -277,7 +279,7 @@ export const PublicGalleryPage = () => {
         loadMorePhotosRef.current?.();
       }
     },
-    hasMore: isFavoritesView ? false : hasMore,
+    hasMore: !isFavoritesView && !paginationError && hasMore,
     isLoadingMore: isFavoritesView ? false : isLoadingMore,
     loadMoreThreshold: 10,
     showPositionIndicator: true,
@@ -306,19 +308,18 @@ export const PublicGalleryPage = () => {
   }, [closeDownloadModal, downloadTarget, displayedPhotos, openLightbox]);
 
   useEffect(() => {
-    loadMorePhotosRef.current = loadMorePhotos;
-  }, [loadMorePhotos]);
+    loadMorePhotosRef.current = paginationError ? undefined : loadMorePhotos;
+  }, [loadMorePhotos, paginationError]);
 
   const [lastDownloadKey, setLastDownloadKey] = useState('');
   if (lastDownloadKey !== `${activeGalleryId}|${shareId}`) {
     setLastDownloadKey(`${activeGalleryId}|${shareId}`);
-    setDownloadError('');
-    setIsDownloadPasswordRequired(false);
-    setIsDownloadExpired(false);
+    setDownloadError(null);
+    setDownloadAccessError(null);
   }
 
   useEffect(() => {
-    if (isFavoritesView) {
+    if (isFavoritesView || paginationError) {
       return;
     }
 
@@ -341,50 +342,45 @@ export const PublicGalleryPage = () => {
     return () => {
       observer.disconnect();
     };
-  }, [hasMore, isFavoritesView, isLoadingMore, loadMorePhotos]);
+  }, [hasMore, isFavoritesView, isLoadingMore, loadMorePhotos, paginationError]);
 
-  const handleDownloadFailure = useCallback((err: unknown) => {
-    const apiError = handleApiError(err);
-    if (apiError.statusCode === 401 || apiError.statusCode === 410) {
+  const handleDownloadFailure = useCallback((apiError: ApiError, fromDialog: boolean) => {
+    if (apiError.statusCode === 401 || apiError.statusCode === 410 ||
+        (apiError.statusCode === 404 && apiError.message === 'ShareLink not found')) {
       allowLightboxRestore.current = false;
       pendingLightboxDownload.current = null;
       closeDownloadModal();
       closeLightbox();
-      setDownloadError('');
-      if (apiError.statusCode === 401) {
-        setIsDownloadPasswordRequired(true);
-        setSharePasswordError(t('Password is required or incorrect. Please try again.'));
-      } else {
-        setIsDownloadExpired(true);
-      }
-      return;
+      setDownloadError(null);
+      setDownloadAccessError(apiError);
+    } else if (!fromDialog) {
+      setDownloadError(apiError);
     }
-    setDownloadError(t(apiError.message) || t('Failed to download photos. Please try again.'));
   }, [closeDownloadModal, closeLightbox]);
 
   const handleDownloadAll = useCallback(() => {
     if (!shareId) return;
-    setDownloadError('');
+    setDownloadError(null);
     allowLightboxRestore.current = true;
     openDownloadModal({ kind: 'all', shareId, routeKey: downloadRouteKey });
   }, [shareId, downloadRouteKey, openDownloadModal]);
 
   const handleDownloadCurrentGallery = useCallback(() => {
     if (!shareId || !activeGalleryId) return;
-    setDownloadError('');
+    setDownloadError(null);
     allowLightboxRestore.current = true;
     openDownloadModal({ kind: 'gallery', shareId, galleryId: activeGalleryId, routeKey: downloadRouteKey });
   }, [shareId, activeGalleryId, downloadRouteKey, openDownloadModal]);
 
   const handleDownloadSinglePhoto = useCallback((photo: PublicPhoto, fromLightbox = false) => {
     if (!shareId) return;
-    setDownloadError('');
+    setDownloadError(null);
     allowLightboxRestore.current = true;
     if (photo.media_type === 'video') {
       void shareLinkService.downloadSharedPhoto(shareId, photo.photo_id, {
         quality: 'original', includeVideos: true,
       }).catch((err: unknown) => {
-        if (currentDownloadRoute.current === downloadRouteKey) handleDownloadFailure(err);
+        if (currentDownloadRoute.current === downloadRouteKey) handleDownloadFailure(handleApiError(err), false);
       });
       return;
     }
@@ -401,7 +397,7 @@ export const PublicGalleryPage = () => {
 
   const loadDownloadEstimate = useCallback(async (includeVideos: boolean) => {
     if (!downloadTarget || downloadTarget.routeKey !== currentDownloadRoute.current)
-      throw new Error(t('Download target is no longer available'));
+      throw new Error('Download target is no longer available');
     try {
       if (downloadTarget.kind === 'photo')
         return await shareLinkService.estimateSharedPhotoDownload(downloadTarget.shareId, downloadTarget.photoId);
@@ -411,15 +407,16 @@ export const PublicGalleryPage = () => {
         );
       return await shareLinkService.estimateSharedDownload(downloadTarget.shareId, includeVideos);
     } catch (err) {
-      if (downloadTarget.routeKey === currentDownloadRoute.current) handleDownloadFailure(err);
-      throw err;
+      const apiError = handleApiError(err);
+      if (downloadTarget.routeKey === currentDownloadRoute.current) handleDownloadFailure(apiError, true);
+      throw apiError;
     }
   }, [downloadTarget, handleDownloadFailure]);
 
   const executeDownload = useCallback(async (options: DownloadOptions) => {
     if (!downloadTarget || downloadTarget.routeKey !== currentDownloadRoute.current)
-      throw new Error(t('Download target is no longer available'));
-    setDownloadError('');
+      throw new Error('Download target is no longer available');
+    setDownloadError(null);
     try {
       if (downloadTarget.kind === 'photo')
         await shareLinkService.downloadSharedPhoto(downloadTarget.shareId, downloadTarget.photoId, options);
@@ -429,33 +426,27 @@ export const PublicGalleryPage = () => {
         );
       else await shareLinkService.downloadSharedGalleryZip(downloadTarget.shareId, options);
     } catch (err) {
-      if (downloadTarget.routeKey === currentDownloadRoute.current) handleDownloadFailure(err);
-      throw err;
+      const apiError = handleApiError(err);
+      if (downloadTarget.routeKey === currentDownloadRoute.current) handleDownloadFailure(apiError, true);
+      throw apiError;
     }
   }, [downloadTarget, handleDownloadFailure]);
 
   const handleSubmitSharePassword = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      if (!shareId) return;
+      if (!shareId || isVerifyingPassword) return;
       const password = sharePasswordDraft;
-      if (!password.trim()) {
-        setSharePasswordError(t('Enter the password provided by the photographer.'));
-        return;
-      }
-      setSharePasswordError('');
-      try {
-        const unlocked = await submitPassword(password);
-        if (unlocked) {
-          setIsDownloadPasswordRequired(false);
-          setDownloadError('');
-          setIsDownloadExpired(false);
-        }
-      } finally {
-        setSharePasswordDraft('');
+      setIsPasswordEmpty(!password.trim());
+      if (!password.trim()) return;
+
+      setSharePasswordDraft('');
+      if (await submitPassword(password)) {
+        setDownloadAccessError(null);
+        setDownloadError(null);
       }
     },
-    [shareId, sharePasswordDraft, submitPassword],
+    [isVerifyingPassword, shareId, sharePasswordDraft, submitPassword],
   );
 
   const handleOpenFavorites = useCallback(() => {
@@ -615,21 +606,21 @@ export const PublicGalleryPage = () => {
   const handleStartSelectionSubmit = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      setStartFormError('');
+      setStartFormError(null);
       if (!startForm.client_name.trim()) {
-        setStartFormError(t('Please enter your name.'));
+        setStartFormError('Please enter your name.');
         return;
       }
       if (selection.config?.require_email && !startForm.client_email?.trim()) {
-        setStartFormError(t('Please enter your email.'));
+        setStartFormError('Please enter your email.');
         return;
       }
       if (selection.config?.require_phone && !startForm.client_phone?.trim()) {
-        setStartFormError(t('Please enter your phone number.'));
+        setStartFormError('Please enter your phone number.');
         return;
       }
       if (selection.config?.require_client_note && !startForm.client_note?.trim()) {
-        setStartFormError(t('Please add a short note.'));
+        setStartFormError('Please add a short note.');
         return;
       }
       void selection
@@ -643,7 +634,7 @@ export const PublicGalleryPage = () => {
           setStartForm(createInitialStartForm());
         })
         .catch((err) => {
-          setStartFormError(t(handleApiError(err).message) || t('Failed to start session'));
+          setStartFormError(apiErrorFeedback(err, 'Failed to start session'));
         });
     },
     [selection, startForm],
@@ -675,8 +666,8 @@ export const PublicGalleryPage = () => {
     [displayedPhotos, handleDownloadSinglePhoto],
   );
 
-  const combinedSelectionError = selectedPhotosError || selection.error;
-  const shouldShowPasswordPrompt = isPasswordRequired || isDownloadPasswordRequired;
+  const combinedSelectionError = selectedPhotosError ? localizeError(selectedPhotosError) : selection.error;
+  const accessError = error ?? downloadAccessError;
   useDocumentTitle(
     isFavoritesView
       ? `${folderShare?.gallery_name || t('Favorites')} · Viewport`
@@ -685,7 +676,24 @@ export const PublicGalleryPage = () => {
         : `${folderShare?.gallery_name || t('Public Gallery')} · Viewport`,
   );
 
-  if (shouldShowPasswordPrompt) {
+  if (accessError?.statusCode === 410) return <PublicGalleryExpired />;
+
+  if (accessError?.statusCode === 404) {
+    return <PublicGalleryError error={accessError.message === 'ShareLink not found'
+      ? t('This share link is no longer available. Ask the photographer for a new one.')
+      : t('Gallery not found')} />;
+  }
+
+  if (accessError?.statusCode === 401 || isVerifyingPassword) {
+    let passwordMessage = '';
+    if (isPasswordEmpty) passwordMessage = t('Enter the password provided by the photographer.');
+    else if (unlockError?.statusCode === 401 || (!unlockError && downloadAccessError?.statusCode === 401)) {
+      passwordMessage = t('Password is required or incorrect. Please try again.');
+    } else if (unlockError) {
+      passwordMessage = unlockError.statusCode === 429
+        ? localizeApiError(unlockError, 'Could not unlock the share. Please try again.')
+        : t('Could not unlock the share. Please try again.');
+    }
     return (
       <div className="min-h-screen bg-surface text-text">
         <div className="fixed top-4 right-4 z-30 sm:top-6 sm:right-6">
@@ -720,9 +728,9 @@ export const PublicGalleryPage = () => {
                 className="w-full rounded-xl border border-border/50 bg-surface-1 px-3 py-2.5 text-text outline-none transition-colors focus:border-accent"
               />
             </label>
-            {sharePasswordError || errorStatus === 401 ? (
-              <p className="mt-3 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
-                {sharePasswordError || t('Password is required or incorrect. Please try again.')}
+            {passwordMessage ? (
+              <p role="alert" className="mt-3 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
+                {passwordMessage}
               </p>
             ) : null}
             <button
@@ -763,11 +771,13 @@ export const PublicGalleryPage = () => {
     );
   }
 
-  if (error || isDownloadExpired) {
-    if (errorStatus === 410 || isDownloadExpired) {
-      return <PublicGalleryExpired />;
-    }
-    return <PublicGalleryError error={error} />;
+  if (error) {
+    const message = error.statusCode === 429
+      ? localizeApiError(error, 'Failed to load gallery')
+      : error.statusCode === 0
+        ? t('Network error. Please check your internet connection.')
+        : shareId ? t('Failed to load gallery') : t('Invalid share link');
+    return <PublicGalleryError error={message} onRetry={shareId ? () => void reloadGallery() : undefined} />;
   }
 
   if (isProjectShare && !activeGalleryId && !isFavoritesView) {
@@ -852,6 +862,9 @@ export const PublicGalleryPage = () => {
     </>
   );
 
+  const storedListTitle = selection.config?.list_title;
+  const listTitle = storedListTitle === DEFAULT_SELECTION_TITLE ? t('Selected photos') : storedListTitle;
+
   const selectionInfo = isFavoritesView ? (
     <button
       type="button"
@@ -864,7 +877,7 @@ export const PublicGalleryPage = () => {
   ) : selection.config?.is_enabled ? (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <span className="font-medium text-text">
-        {selection.config.list_title || t('Favorites')}
+        {listTitle || t('Favorites')}
       </span>
       {selection.config.limit_enabled && selection.config.limit_value ? (
         <span className="text-muted">{t('Limit {count}', { count: selection.config.limit_value })}</span>
@@ -937,7 +950,7 @@ export const PublicGalleryPage = () => {
         {t('Favorites list')}
       </p>
       <h2 className="mt-3 text-4xl font-semibold tracking-tight text-text">
-        {selection.config?.list_title || t('Selected photos')}
+        {listTitle || t('Selected photos')}
       </h2>
       <p className="mt-3 text-sm text-muted">
         {selection.session?.client_name || t('Anonymous guest')}
@@ -1013,14 +1026,23 @@ export const PublicGalleryPage = () => {
       ) : null}
 
       {downloadError ? (
-        <div className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-          {downloadError}
+        <div role="alert" className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          {localizeApiError(downloadError, 'Failed to download photos. Please try again.')}
         </div>
       ) : null}
 
       {combinedSelectionError ? (
-        <div className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+        <div role="alert" className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
           {combinedSelectionError}
+        </div>
+      ) : null}
+
+      {!isFavoritesView && paginationError ? (
+        <div role="alert" className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          <p>{paginationError.statusCode === 429
+            ? localizeApiError(paginationError, 'Failed to load gallery')
+            : t('Failed to load gallery')}</p>
+          <button type="button" onClick={() => void loadMorePhotos()} className="mt-2 min-h-11 underline">{t('Try Again')}</button>
         </div>
       ) : null}
     </>
@@ -1044,7 +1066,7 @@ export const PublicGalleryPage = () => {
       observerTargetRef={observerTargetRef}
       isLoading={!isFavoritesView && isGalleryPhotoSwitching}
       isLoadingMore={!isFavoritesView && isLoadingMore}
-      hasMore={!isFavoritesView && hasMore}
+      hasMore={!isFavoritesView && !paginationError && hasMore}
       onOpenPhoto={openLightbox}
       isFavoritesView={isFavoritesView}
       showStickySelectionBar={showStickySelectionBar}
@@ -1183,7 +1205,7 @@ export const PublicGalleryPage = () => {
                   role="alert"
                   className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger"
                 >
-                  {startFormError}
+                  {localizeError(startFormError)}
                 </div>
               ) : null}
 

@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { AppPopover } from './AppPopover';
 import { cn } from '../../lib/utils';
-import { locale, t } from '../../i18n';
+import { getLocale, t, useLocale } from '../../i18n';
 
 interface CalendarFieldProps {
   id: string;
@@ -15,17 +15,21 @@ interface CalendarFieldProps {
   disabled?: boolean;
 }
 
-const formatter = (options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
-const fullDate = formatter({ dateStyle: 'full' });
-const shortDate = formatter({ dateStyle: 'medium' });
-const monthName = formatter({ month: 'long' });
-const months = Array.from({ length: 12 }, (_, month) =>
-  monthName.format(new Date(Date.UTC(2024, month, 1))),
-);
 const yearPageSize = 12;
 const lastYear = 9999;
-const weekday = formatter({ weekday: 'short' });
+const getFormatters = () => {
+  const formatter = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(getLocale(), { ...options, timeZone: 'UTC' });
+  const monthName = formatter({ month: 'long' });
+  return {
+    fullDate: formatter({ dateStyle: 'full' }),
+    shortDate: formatter({ dateStyle: 'medium' }),
+    months: Array.from({ length: 12 }, (_, month) =>
+      monthName.format(new Date(Date.UTC(2024, month, 1))),
+    ),
+    weekday: formatter({ weekday: 'short' }),
+  };
+};
 const iso = (date: Date) => date.toISOString().slice(0, 10);
 const parseDay = (value: string) => new Date(value + 'T12:00:00Z');
 const shift = (day: Date, days: number) => new Date(day.getTime() + days * 86400000);
@@ -51,6 +55,8 @@ function Calendar({
   today: string;
   choose: (key: string) => void;
 }) {
+  useLocale();
+  const { months, weekday, fullDate } = getFormatters();
   const [cursor, setCursor] = useState(() => parseDay(value || today));
   const [view, setView] = useState<'days' | 'months' | 'years'>('days');
   const yearInputId = useId();
@@ -311,6 +317,8 @@ export function CalendarField({
   withTime,
   disabled,
 }: CalendarFieldProps) {
+  useLocale();
+  const { fullDate, shortDate } = getFormatters();
   const anchor = '--calendar-' + useId().replace(/[^\w-]/g, '');
   const [rawDate, time = '00:00'] = value.split('T');
   const date = rawDate && Number.isFinite(parseDay(rawDate).getTime()) ? rawDate : '';

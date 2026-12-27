@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import { AxiosError } from 'axios';
+import { changeLocale, t } from '../../i18n';
 import { LoginPage } from '../../pages/LoginPage';
+import { authService } from '../../services/authService';
 
 const fillInput = (input: HTMLElement, value: string) => {
   fireEvent.change(input, { target: { value } });
@@ -331,6 +333,56 @@ describe('LoginPage', () => {
       expect(screen.getByText('Network error')).toBeInTheDocument();
     });
   });
+  it('updates a retained unknown API error when the locale changes without clearing the form', async () => {
+    await changeLocale('en-US');
+    const user = userEvent.setup();
+    const { authService } = await import('../../services/authService');
+    vi.mocked(authService.login).mockRejectedValue(new Error('backend-only diagnostic'));
+
+    render(<LoginPageWrapper />);
+    const emailInput = screen.getByLabelText('Email address') as HTMLInputElement;
+    const passwordInput = screen.getByLabelText('Password') as HTMLInputElement;
+    fillInput(emailInput, 'test@example.com');
+    fillInput(passwordInput, 'password123');
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+    try {
+      await waitFor(() => {
+        expect(screen.getByText('backend-only diagnostic')).toBeInTheDocument();
+      });
+      await changeLocale('ru-RU');
+      expect(screen.getByText(t('Login failed. Please try again.'))).toBeInTheDocument();
+      expect(emailInput).toHaveValue('test@example.com');
+      expect(passwordInput).toHaveValue('password123');
+    } finally {
+      await changeLocale('en-US');
+    }
+  });
+
+  it.each([
+    [{}, 'Too many authentication attempts. Please wait a moment and try again.', 'Слишком много попыток. Подождите немного и попробуйте снова.'],
+    [{ 'retry-after': '3' }, 'Too many attempts. Wait at least 3 seconds before trying again.', 'Слишком много попыток. Подождите хотя бы 3 секунды перед следующей попыткой.'],
+  ])('explains the actual authentication rate limit without resubmitting on language change', async (headers, english, russian) => {
+    const user = userEvent.setup();
+    vi.mocked(authService.login).mockRejectedValueOnce(new AxiosError('Too Many Requests', undefined, undefined, undefined, {
+      status: 429, data: { detail: 'Too many authentication attempts' }, headers,
+    } as ConstructorParameters<typeof AxiosError>[4]));
+    render(<LoginPageWrapper />);
+    const emailInput = screen.getByLabelText('Email address');
+    fillInput(emailInput, 'owner@example.com');
+    fillInput(screen.getByLabelText('Password'), 'wrong-one');
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+    try {
+      expect(await screen.findByRole('alert')).toHaveTextContent(english);
+      await act(() => changeLocale('ru-RU'));
+      expect(screen.getByRole('alert')).toHaveTextContent(russian);
+      expect(emailInput).toHaveValue('owner@example.com');
+      expect(authService.login).toHaveBeenCalledOnce();
+    } finally {
+      await act(() => changeLocale('en-US'));
+    }
+  });
+
 
   it('should show loading state during login', async () => {
     const user = userEvent.setup();

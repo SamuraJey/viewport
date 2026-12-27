@@ -3,7 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router';
 import { authService } from '../services/authService';
 import { useAuthStore } from '../stores/authStore';
 import { validateEmail } from '../lib/utils';
-import { getErrorMessage } from '../lib/errorHandling';
+import { apiErrorFeedback, localizeError, type ErrorFeedback } from '../lib/errorHandling';
 import { Mail, LogIn, UserPlus } from 'lucide-react';
 import { AuthLayout } from '../components/AuthLayout';
 import { AuthCard } from '../components/auth/AuthCard';
@@ -11,14 +11,15 @@ import { AuthPasswordField, AuthTextField } from '../components/auth/AuthFields'
 import { disableDemoMode, enableDemoMode } from '../lib/demoMode';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { getDemoService } from '../services/demoService';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 
 export const LoginPage = () => {
+  useLocale();
   useDocumentTitle(t('Login · Viewport'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorFeedback | null>(null);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -28,15 +29,15 @@ export const LoginPage = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setError(null);
 
     if (!validateEmail(email)) {
-      setError(t('Please enter a valid email address'));
+      setError('Please enter a valid email address');
       return;
     }
 
     if (!password) {
-      setError(t('Password is required'));
+      setError('Password is required');
       return;
     }
 
@@ -58,7 +59,7 @@ export const LoginPage = () => {
       );
       navigate(from, { replace: true });
     } catch (err: unknown) {
-      setError(getErrorMessage(err) || t('Login failed. Please try again.'));
+      setError(apiErrorFeedback(err, 'Login failed. Please try again.'));
     } finally {
       setIsLoading(false);
     }
@@ -108,7 +109,7 @@ export const LoginPage = () => {
                 role="alert"
                 className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-center text-sm font-semibold text-danger shadow-xs"
               >
-                {error}
+                {localizeError(error)}
               </div>
             )}
 

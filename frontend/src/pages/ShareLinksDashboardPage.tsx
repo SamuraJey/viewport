@@ -1,4 +1,4 @@
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -35,7 +35,7 @@ import { usePagination } from '../hooks/usePagination';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { shareLinkService } from '../services/shareLinkService';
 import { copyTextToClipboard } from '../lib/clipboard';
-import { handleApiError } from '../lib/errorHandling';
+import { apiErrorFeedback, localizeError, type ErrorFeedback } from '../lib/errorHandling';
 import { cn } from '../lib/utils';
 import type {
   ShareLinkDailyPoint,
@@ -46,7 +46,7 @@ import type {
 import {
   SEARCH_DEBOUNCE_MS,
   EMPTY_SUMMARY,
-  STATUS_FILTERS,
+  getStatusFilters,
 } from '../components/share-links-dashboard/constants';
 import type { StatusFilter } from '../components/share-links-dashboard/constants';
 import type { SummaryMetric } from '../components/share-links-dashboard/types';
@@ -73,6 +73,8 @@ import {
 } from '../components/share-links-dashboard/ShareLinksDashboardSkeleton';
 
 export const ShareLinksDashboardPage = () => {
+  useLocale();
+  const statusFilters = getStatusFilters();
   useDocumentTitle(t('Share Links · Viewport'));
   const pagination = usePagination({ pageSize: 20, syncWithUrl: true });
   const { openConfirm, ConfirmModal } = useConfirmation();
@@ -81,7 +83,7 @@ export const ShareLinksDashboardPage = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorFeedback | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [summary, setSummary] = useState<ShareLinksDashboardSummary>(EMPTY_SUMMARY);
@@ -89,7 +91,7 @@ export const ShareLinksDashboardPage = () => {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const [editingLink, setEditingLink] = useState<ShareLinkDashboardItem | null>(null);
-  const [selectionActionError, setSelectionActionError] = useState('');
+  const [selectionActionError, setSelectionActionError] = useState<ErrorFeedback | null>(null);
   const [selectionActionNotice, setSelectionActionNotice] = useState('');
   const [selectionActionBusy, setSelectionActionBusy] = useState(false);
   const [selectedLinkIds, setSelectedLinkIds] = useState<Set<string>>(() => new Set());
@@ -135,7 +137,7 @@ export const ShareLinksDashboardPage = () => {
       } else {
         setIsLoading(true);
       }
-      setError('');
+      setError(null);
 
       try {
         const response = await shareLinkService.getOwnerShareLinks(
@@ -156,7 +158,7 @@ export const ShareLinksDashboardPage = () => {
         if (latestRequestIdRef.current !== requestId) {
           return;
         }
-        setError(t(handleApiError(err).message) || t('Failed to load share links dashboard'));
+        setError(apiErrorFeedback(err, 'Failed to load share links dashboard'));
       } finally {
         if (latestRequestIdRef.current === requestId) {
           setIsLoading(false);
@@ -271,10 +273,12 @@ export const ShareLinksDashboardPage = () => {
 
   const handleDeleteLink = (link: ShareLinkDashboardItem) => {
     openConfirm({
-      title: t('Delete share link'),
-      message: t('This will permanently remove the share link and its analytics data. Continue?'),
+      copy: () => ({
+        title: t('Delete share link'),
+        message: t('This will permanently remove the share link and its analytics data. Continue?'),
+        confirmText: t('Delete'),
+      }),
       isDangerous: true,
-      confirmText: t('Delete'),
       onConfirm: async () => {
         try {
           if (isProjectLink(link)) {
@@ -284,7 +288,7 @@ export const ShareLinksDashboardPage = () => {
           }
           await fetchLinks();
         } catch (err) {
-          setError(t(handleApiError(err).message) || t('Failed to delete share link'));
+          setError(apiErrorFeedback(err, 'Failed to delete share link'));
         }
       },
     });
@@ -299,22 +303,12 @@ export const ShareLinksDashboardPage = () => {
       return;
     }
 
-    try {
-      if (isProjectLink(editingLink)) {
-        await shareLinkService.updateProjectShareLink(
-          editingLink.project_id!,
-          editingLink.id,
-          payload,
-        );
-      } else {
-        await shareLinkService.updateShareLink(editingLink.gallery_id!, editingLink.id, payload);
-      }
-      await fetchLinks();
-    } catch (err) {
-      const message = t(handleApiError(err).message) || t('Failed to update share link');
-      setError(message);
-      throw new Error(message);
+    if (isProjectLink(editingLink)) {
+      await shareLinkService.updateProjectShareLink(editingLink.project_id!, editingLink.id, payload);
+    } else {
+      await shareLinkService.updateShareLink(editingLink.gallery_id!, editingLink.id, payload);
     }
+    await fetchLinks();
   };
 
   const handleToggleLinkActive = async (link: ShareLinkDashboardItem, isActive: boolean) => {
@@ -328,7 +322,7 @@ export const ShareLinksDashboardPage = () => {
       }
       await fetchLinks({ preserveRows: true });
     } catch (err) {
-      setError(t(handleApiError(err).message) || t('Failed to update share link'));
+      setError(apiErrorFeedback(err, 'Failed to update share link'));
     }
   };
 
@@ -336,7 +330,7 @@ export const ShareLinksDashboardPage = () => {
     const targetLinks = closePlan.links;
     if (targetLinks.length === 0) return;
     setSelectionActionBusy(true);
-    setSelectionActionError('');
+    setSelectionActionError(null);
     setSelectionActionNotice('');
     try {
       const results = await Promise.all(
@@ -348,7 +342,7 @@ export const ShareLinksDashboardPage = () => {
       );
       await fetchLinks();
     } catch (err) {
-      setSelectionActionError(t(handleApiError(err).message) || t('Failed to close selections'));
+      setSelectionActionError(apiErrorFeedback(err, 'Failed to close selections'));
     } finally {
       setSelectionActionBusy(false);
     }
@@ -358,7 +352,7 @@ export const ShareLinksDashboardPage = () => {
     const targetLinks = reopenPlan.links;
     if (targetLinks.length === 0) return;
     setSelectionActionBusy(true);
-    setSelectionActionError('');
+    setSelectionActionError(null);
     setSelectionActionNotice('');
     try {
       const results = await Promise.all(
@@ -370,7 +364,7 @@ export const ShareLinksDashboardPage = () => {
       );
       await fetchLinks();
     } catch (err) {
-      setSelectionActionError(t(handleApiError(err).message) || t('Failed to open selections'));
+      setSelectionActionError(apiErrorFeedback(err, 'Failed to open selections'));
     } finally {
       setSelectionActionBusy(false);
     }
@@ -379,14 +373,14 @@ export const ShareLinksDashboardPage = () => {
   const handleExportSelectedSummary = async () => {
     if (selectedLinkIds.size === 0) return;
     setSelectionActionBusy(true);
-    setSelectionActionError('');
+    setSelectionActionError(null);
     try {
       const uniqueGalleryIds = getCurrentPageGalleryIds(selectedLinks);
       for (const galleryId of uniqueGalleryIds) {
         await shareLinkService.exportGallerySelectionSummaryCsv(galleryId);
       }
     } catch (err) {
-      setSelectionActionError(t(handleApiError(err).message) || t('Failed to export selection summary'));
+      setSelectionActionError(apiErrorFeedback(err, 'Failed to export selection summary'));
     } finally {
       setSelectionActionBusy(false);
     }
@@ -395,14 +389,14 @@ export const ShareLinksDashboardPage = () => {
   const handleExportSelectedLinks = async () => {
     if (selectedLinkIds.size === 0) return;
     setSelectionActionBusy(true);
-    setSelectionActionError('');
+    setSelectionActionError(null);
     try {
       const uniqueGalleryIds = getCurrentPageGalleryIds(selectedLinks);
       for (const galleryId of uniqueGalleryIds) {
         await shareLinkService.exportGallerySelectionLinksCsv(galleryId);
       }
     } catch (err) {
-      setSelectionActionError(t(handleApiError(err).message) || t('Failed to export links summary'));
+      setSelectionActionError(apiErrorFeedback(err, 'Failed to export links summary'));
     } finally {
       setSelectionActionBusy(false);
     }
@@ -475,7 +469,9 @@ export const ShareLinksDashboardPage = () => {
     },
     {
       label: t('Paused or expired'),
-      value: t((pageInsights.inactive + pageInsights.expired) === 1 ? t('{count} link') : t('{count} links'), { count: (pageInsights.inactive + pageInsights.expired) }),
+      value: (pageInsights.inactive + pageInsights.expired) === 1
+        ? t('{count} link', { count: pageInsights.inactive + pageInsights.expired })
+        : t('{count} links', { count: pageInsights.inactive + pageInsights.expired }),
       detail:
         pageInsights.inactive + pageInsights.expired > 0
           ? t('Review before sending old links again.')
@@ -602,7 +598,7 @@ export const ShareLinksDashboardPage = () => {
           className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
           role="alert"
         >
-          {selectionActionError}
+          {localizeError(selectionActionError)}
         </div>
       ) : null}
       {selectionActionNotice ? (
@@ -643,7 +639,7 @@ export const ShareLinksDashboardPage = () => {
               </div>
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
                 <div className="flex flex-wrap items-center gap-2">
-                  {STATUS_FILTERS.map((filter) => {
+                  {statusFilters.map((filter) => {
                     const active = filter.value === statusFilter;
                     return (
                       <button
@@ -699,7 +695,7 @@ export const ShareLinksDashboardPage = () => {
                   {debouncedSearch
                     ? t('Showing {count} on this page for “{query}”', { count: filteredLinks.length, query: debouncedSearch })
                     : t('Showing {count} on this page', { count: filteredLinks.length })}
-                  {statusFilter !== 'all' ? ` · ${t('Status: {status}', { status: STATUS_FILTERS.find((filter) => filter.value === statusFilter)?.label ?? '' })}` : ''}
+                  {statusFilter !== 'all' ? ` · ${t('Status: {status}', { status: statusFilters.find((filter) => filter.value === statusFilter)?.label ?? '' })}` : ''}
                 </span>
               </div>
               {hasActiveFilters ? (
@@ -773,7 +769,9 @@ export const ShareLinksDashboardPage = () => {
                         type="button"
                         onClick={() => void handleCloseSelectedSelections()}
                         disabled={selectionActionBusy || selectedClosableSessionCount === 0}
-                        aria-label={t(selectedClosableSessionCount === 1 ? t('Close selection intake for {count} selected active session') : t('Close selection intake for {count} selected active sessions'), { count: selectedClosableSessionCount })}
+                        aria-label={selectedClosableSessionCount === 1
+                          ? t('Close selection intake for {count} selected active session', { count: selectedClosableSessionCount })
+                          : t('Close selection intake for {count} selected active sessions', { count: selectedClosableSessionCount })}
                         className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-danger/35 bg-danger/8 px-3 py-2 text-sm font-bold text-danger transition-all hover:bg-danger/12 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         <Lock className="h-4 w-4" />
@@ -784,7 +782,9 @@ export const ShareLinksDashboardPage = () => {
                           type="button"
                           onClick={() => void handleReopenSelectedSelections()}
                           disabled={selectionActionBusy}
-                          aria-label={t(selectedReopenableSessionCount === 1 ? t('Reopen selection intake for {count} selected closed session') : t('Reopen selection intake for {count} selected closed sessions'), { count: selectedReopenableSessionCount })}
+                          aria-label={selectedReopenableSessionCount === 1
+                            ? t('Reopen selection intake for {count} selected closed session', { count: selectedReopenableSessionCount })
+                            : t('Reopen selection intake for {count} selected closed sessions', { count: selectedReopenableSessionCount })}
                           className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-border/50 bg-surface px-3 py-2 text-sm font-bold text-text transition-all hover:border-accent/35 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:bg-white/[0.035] dark:hover:bg-white/[0.07]"
                         >
                           <LockOpen className="h-4 w-4" />
@@ -822,7 +822,7 @@ export const ShareLinksDashboardPage = () => {
                   className="mb-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
                   role="alert"
                 >
-                  {error}
+                  {localizeError(error)}
                 </div>
               ) : null}
               {isInitialLoading ? (
@@ -832,7 +832,7 @@ export const ShareLinksDashboardPage = () => {
                   className="rounded-2xl border border-danger/30 bg-danger/10 px-4 py-8 text-center text-danger"
                   role="alert"
                 >
-                  {error}
+                  {localizeError(error)}
                 </div>
               ) : filteredLinks.length === 0 ? (
                 <div className="rounded-2xl border border-border/50 bg-surface-1 px-4 py-10 text-center text-muted dark:border-white/10 dark:bg-white/[0.035]">

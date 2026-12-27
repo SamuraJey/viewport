@@ -25,58 +25,67 @@ import { getDemoService } from '../services/demoService';
 import { enableDemoMode } from '../lib/demoMode';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { LanguageSelect } from '../components/LanguageSelect';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 
-const featureItems = [
+const featureItems = () => [
   {
     icon: CloudUpload,
     title: t('Upload once, deliver faster'),
-    description:
-      t('Send full shoots straight into organized galleries while Viewport handles previews and delivery links.'),
+    description: t(
+      'Send full shoots straight into organized galleries while Viewport handles previews and delivery links.',
+    ),
   },
   {
     icon: FolderKanban,
     title: t('Project-first organization'),
-    description:
-      t('Keep every gallery, direct-only link, and client-facing collection under the project it belongs to.'),
+    description: t(
+      'Keep every gallery, direct-only link, and client-facing collection under the project it belongs to.',
+    ),
   },
   {
     icon: Link2,
     title: t('Clean share links'),
-    description:
-      t('Create branded links for galleries or full projects, pause them, protect them, and update expiration when plans change.'),
+    description: t(
+      'Create branded links for galleries or full projects, pause them, protect them, and update expiration when plans change.',
+    ),
   },
   {
     icon: MessageSquareHeart,
     title: t('Client selections included'),
-    description:
-      t('Let clients shortlist favorites without spreadsheets, screenshots, or back-and-forth message threads.'),
+    description: t(
+      'Let clients shortlist favorites without spreadsheets, screenshots, or back-and-forth message threads.',
+    ),
   },
   {
     icon: BarChart3,
     title: t('Actionable delivery insight'),
-    description:
-      t('See views, downloads, and selection progress so follow-ups happen at the right time.'),
+    description: t(
+      'See views, downloads, and selection progress so follow-ups happen at the right time.',
+    ),
   },
   {
     icon: LockKeyhole,
     title: t('Owner-first controls'),
-    description:
-      t('Private notes stay private, public copy stays polished, and access can be managed link by link.'),
+    description: t(
+      'Private notes stay private, public copy stays polished, and access can be managed link by link.',
+    ),
   },
 ];
 
-const workflowSteps = [
+const workflowSteps = () => [
   {
     icon: CloudUpload,
     title: t('Upload the shoot'),
-    description: t('Create a project, add galleries, and upload the final selects or the full set.'),
+    description: t(
+      'Create a project, add galleries, and upload the final selects or the full set.',
+    ),
   },
   {
     icon: Sparkles,
     title: t('Shape the presentation'),
-    description:
-      t('Choose cover visuals, public descriptions, sorting, and client selection settings.'),
+    description: t(
+      'Choose cover visuals, public descriptions, sorting, and client selection settings.',
+    ),
   },
   {
     icon: MousePointerClick,
@@ -85,7 +94,7 @@ const workflowSteps = [
   },
 ];
 
-const planCards = [
+const planCards = () => [
   {
     name: t('Solo'),
     price: t('Start simple'),
@@ -107,10 +116,11 @@ const planCards = [
   },
 ];
 
-const testimonials = [
+const testimonials = () => [
   {
-    quote:
-      t('Viewport turns delivery into part of the brand experience instead of one more admin chore.'),
+    quote: t(
+      'Viewport turns delivery into part of the brand experience instead of one more admin chore.',
+    ),
     name: 'Mira Jensen',
     role: t('Commercial photographer'),
   },
@@ -121,21 +131,24 @@ const testimonials = [
   },
 ];
 
-const faqItems = [
+const faqItems = () => [
   {
     question: t('Can I try it without setting up an account?'),
-    answer:
-      t('Yes. Open the demo dashboard to explore projects, galleries, sharing, and client flows.'),
+    answer: t(
+      'Yes. Open the demo dashboard to explore projects, galleries, sharing, and client flows.',
+    ),
   },
   {
     question: t('Does it support private and public gallery copy?'),
-    answer:
-      t('Yes. Owner-only notes stay private while public descriptions power the shared client experience.'),
+    answer: t(
+      'Yes. Owner-only notes stay private while public descriptions power the shared client experience.',
+    ),
   },
   {
     question: t('Can clients select favorites?'),
-    answer:
-      t('Yes. Share links can collect client selections and expose owner exports with gallery context.'),
+    answer: t(
+      'Yes. Share links can collect client selections and expose owner exports with gallery context.',
+    ),
   },
 ];
 
@@ -145,6 +158,7 @@ const fadeUp = {
 };
 
 export const LandingPage = () => {
+  useLocale();
   useDocumentTitle(t('Viewport · Beautiful gallery delivery for photographers'));
   const prefersReducedMotion = useReducedMotion();
   const navigate = useNavigate();
@@ -220,27 +234,46 @@ export const LandingPage = () => {
               fetchPriority="high"
               className="absolute inset-0 -z-20 h-full w-full object-cover object-[62%_center]"
             />
-            <div aria-hidden="true" className="absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/50 to-transparent" />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/50 to-transparent"
+            />
             <div className="p-6 sm:p-10 lg:p-16">
-              <p className="mb-4 text-xs font-bold uppercase tracking-[0.19em]">{t('Built for photographers and studios')}</p>
+              <p className="mb-4 text-xs font-bold uppercase tracking-[0.19em]">
+                {t('Built for photographers and studios')}
+              </p>
               <h1 className="max-w-3xl text-balance font-oswald text-5xl leading-[1.02] tracking-tight sm:text-7xl lg:text-8xl">
                 {t('Your work, beautifully delivered.')}
               </h1>
               <p className="mt-5 max-w-md text-base leading-relaxed text-white/95 sm:text-lg">
-                {t('Share a finished shoot in one gallery. Give clients a place to choose their favorites and download the final images.')}
+                {t(
+                  'Share a finished shoot in one gallery. Give clients a place to choose their favorites and download the final images.',
+                )}
               </p>
               <div className="mt-7 flex flex-wrap gap-3">
-                <button type="button" onClick={handleOpenDemoCabinet} className="inline-flex min-h-12 items-center justify-center gap-3 rounded-lg bg-white px-5 font-bold text-black transition-colors hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+                <button
+                  type="button"
+                  onClick={handleOpenDemoCabinet}
+                  className="inline-flex min-h-12 items-center justify-center gap-3 rounded-lg bg-white px-5 font-bold text-black transition-colors hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+                >
                   {t('Open demo dashboard')} <ArrowRight size={18} aria-hidden="true" />
                 </button>
-                <Link to="/auth/register" className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-white/60 bg-black/30 px-5 font-bold text-white transition-colors hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+                <Link
+                  to="/auth/register"
+                  className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-white/60 bg-black/30 px-5 font-bold text-white transition-colors hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+                >
                   {t('Create studio account')} <ChevronRight size={16} aria-hidden="true" />
                 </Link>
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/25 px-6 py-3 text-sm sm:px-10 lg:px-16">
-              <span>Northern Editorial</span>
-              <a href={`${import.meta.env.BASE_URL}demo/mountain-credit.txt`} className="underline decoration-white/50 underline-offset-4">{t('Mountain · Andy Betts')}</a>
+              <span>{t('Northern Editorial')}</span>
+              <a
+                href={`${import.meta.env.BASE_URL}demo/mountain-credit.txt`}
+                className="underline decoration-white/50 underline-offset-4"
+              >
+                {t('Mountain · Andy Betts')}
+              </a>
             </div>
           </div>
         </section>
@@ -258,15 +291,14 @@ export const LandingPage = () => {
               {t('Less admin. Better reveal.')}
             </h2>
             <p className="mt-4 text-lg leading-8 text-muted">
-              {t('A typical delivery workflow, refined around the moments that clients actually see.')}
+              {t(
+                'A typical delivery workflow, refined around the moments that clients actually see.',
+              )}
             </p>
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {featureItems.map(({ icon: Icon, title, description }) => (
-              <article
-                key={title}
-                className="border-t border-border/60 py-6 sm:pr-6"
-              >
+            {featureItems().map(({ icon: Icon, title, description }) => (
+              <article key={title} className="border-t border-border/60 py-6 sm:pr-6">
                 <span className="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/10 text-accent ">
                   <Icon className="h-6 w-6" />
                 </span>
@@ -284,16 +316,20 @@ export const LandingPage = () => {
         >
           <div className="grid gap-6 rounded-4xl border border-border/50 bg-surface/85 p-6 shadow-xs backdrop-blur dark:border-border/35 dark:bg-surface-foreground/6 lg:grid-cols-[0.85fr_1.15fr] lg:p-8">
             <div className="space-y-4">
-              <p className="text-sm font-bold uppercase tracking-[0.24em] text-accent">{t('Workflow')}</p>
+              <p className="text-sm font-bold uppercase tracking-[0.24em] text-accent">
+                {t('Workflow')}
+              </p>
               <h2 className="font-oswald text-4xl font-bold uppercase tracking-wider sm:text-5xl">
                 {t('From final edit to client yes.')}
               </h2>
               <p className="text-lg leading-8 text-muted">
-                {t('Viewport keeps the owner workspace operational and the public gallery intentionally quiet, focused, and easy to act on.')}
+                {t(
+                  'Viewport keeps the owner workspace operational and the public gallery intentionally quiet, focused, and easy to act on.',
+                )}
               </p>
             </div>
             <div className="grid gap-4 md:grid-cols-3">
-              {workflowSteps.map(({ icon: Icon, title, description }, index) => (
+              {workflowSteps().map(({ icon: Icon, title, description }, index) => (
                 <article
                   key={title}
                   className="rounded-3xl border border-border/40 bg-surface p-5 transition-all duration-200 hover:border-accent/25 hover:shadow-sm dark:border-border/30 dark:bg-surface-dark"
@@ -321,12 +357,16 @@ export const LandingPage = () => {
         >
           <div className="mb-9 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-3xl">
-              <p className="text-sm font-bold uppercase tracking-[0.24em] text-accent">{t('Plans')}</p>
+              <p className="text-sm font-bold uppercase tracking-[0.24em] text-accent">
+                {t('Plans')}
+              </p>
               <h2 className="mt-3 font-oswald text-4xl font-bold uppercase tracking-wide sm:text-5xl">
                 {t('Start lean. Scale calmly.')}
               </h2>
               <p className="mt-4 text-lg leading-8 text-muted">
-                {t('Clear plan positioning without noisy price grids. Pick the workflow shape that fits your studio today.')}
+                {t(
+                  'Clear plan positioning without noisy price grids. Pick the workflow shape that fits your studio today.',
+                )}
               </p>
             </div>
             <Link
@@ -339,7 +379,7 @@ export const LandingPage = () => {
           </div>
 
           <div className="grid gap-5 lg:grid-cols-3">
-            {planCards.map((card) => (
+            {planCards().map((card) => (
               <article
                 key={card.name}
                 className={`relative overflow-hidden rounded-4xl border p-6 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:shadow-lg ${
@@ -381,7 +421,7 @@ export const LandingPage = () => {
 
         <motion.section {...motionProps} className="mx-auto w-full max-w-7xl px-4 pb-20 sm:px-6">
           <div className="grid gap-5 lg:grid-cols-2">
-            {testimonials.map((item) => (
+            {testimonials().map((item) => (
               <figure
                 key={item.name}
                 className="rounded-4xl border border-border/60 bg-surface/85 p-6 shadow-xs dark:border-border/40 dark:bg-surface-foreground/8"
@@ -417,13 +457,15 @@ export const LandingPage = () => {
         >
           <div className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]">
             <div>
-              <p className="text-sm font-bold uppercase tracking-[0.24em] text-accent">{t('FAQ')}</p>
+              <p className="text-sm font-bold uppercase tracking-[0.24em] text-accent">
+                {t('FAQ')}
+              </p>
               <h2 className="mt-3 font-oswald text-4xl font-bold uppercase tracking-wide sm:text-5xl">
                 {t('Built for the delivery details.')}
               </h2>
             </div>
             <div className="space-y-3">
-              {faqItems.map((item) => (
+              {faqItems().map((item) => (
                 <article
                   key={item.question}
                   className="rounded-3xl border border-border/60 bg-surface/85 p-5 dark:border-border/40 dark:bg-surface-foreground/8"
@@ -459,7 +501,9 @@ export const LandingPage = () => {
                   {t('Make every delivery feel intentional.')}
                 </h2>
                 <p className="mt-4 max-w-2xl text-base leading-7 text-muted">
-                  {t('Start with the live demo, then move into a workspace designed for modern photo delivery.')}
+                  {t(
+                    'Start with the live demo, then move into a workspace designed for modern photo delivery.',
+                  )}
                 </p>
               </div>
               <div className="flex flex-col gap-3 sm:flex-row lg:flex-col">

@@ -2,49 +2,50 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { authService } from '../services/authService';
 import { validateEmail, validatePassword } from '../lib/utils';
-import { getErrorMessage } from '../lib/errorHandling';
+import { apiErrorFeedback, localizeError, type ErrorFeedback } from '../lib/errorHandling';
 import { UserPlus, Mail, CircleCheck } from 'lucide-react';
 import { AuthLayout } from '../components/AuthLayout';
 import { AuthCard } from '../components/auth/AuthCard';
 import { AuthPasswordField, AuthTextField } from '../components/auth/AuthFields';
 import { disableDemoMode } from '../lib/demoMode';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 
 export const RegisterPage = () => {
+  useLocale();
   useDocumentTitle(t('Register · Viewport'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorFeedback | null>(null);
   const [success, setSuccess] = useState(false);
 
   const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setError(null);
 
     if (!validateEmail(email)) {
-      setError(t('Please enter a valid email address.'));
+      setError('Please enter a valid email address.');
       return;
     }
 
     const passwordValidation = validatePassword(password);
     if (!passwordValidation.isValid) {
-      setError(passwordValidation.errors[0]);
+      setError('Password must be at least 8 characters long');
       return;
     }
 
     if (password !== confirmPassword) {
-      setError(t('Passwords do not match.'));
+      setError('Passwords do not match.');
       return;
     }
 
     if (!inviteCode.trim()) {
-      setError(t('Invite code is required.'));
+      setError('Invite code is required.');
       return;
     }
 
@@ -61,7 +62,7 @@ export const RegisterPage = () => {
         });
       }, 2000);
     } catch (err: unknown) {
-      setError(getErrorMessage(err) || t('Registration failed. Please try again.'));
+      setError(apiErrorFeedback(err, 'Registration failed. Please try again.'));
     } finally {
       setIsLoading(false);
     }
@@ -125,7 +126,7 @@ export const RegisterPage = () => {
             role="alert"
             className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-center text-sm font-semibold text-danger shadow-xs"
           >
-            {error}
+            {localizeError(error)}
           </div>
         )}
         <button

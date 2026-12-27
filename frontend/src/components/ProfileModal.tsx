@@ -9,14 +9,10 @@ import { ProfileDangerZoneSection } from './profile/ProfileDangerZoneSection';
 import { AppDrawer } from './ui/AppDrawer';
 import { AppTabs } from './ui/AppTabs';
 import { LanguageSelect } from './LanguageSelect';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
+import { localizeError } from '../lib/errorHandling';
 
 type TabId = 'profile' | 'security' | 'account';
-const TABS: { id: TabId; label: string; Icon: React.ElementType }[] = [
-  { id: 'profile', label: t('Profile'), Icon: User },
-  { id: 'security', label: t('Security'), Icon: Lock },
-  { id: 'account', label: t('Account'), Icon: ShieldAlert },
-];
 
 export interface ProfileModalProps {
   isOpen: boolean;
@@ -24,6 +20,12 @@ export interface ProfileModalProps {
 }
 
 export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, onClose }) => {
+  useLocale();
+  const TABS: { id: TabId; label: string; Icon: React.ElementType }[] = [
+    { id: 'profile', label: t('Profile'), Icon: User },
+    { id: 'security', label: t('Security'), Icon: Lock },
+    { id: 'account', label: t('Account'), Icon: ShieldAlert },
+  ];
   const {
     email,
     displayName,
@@ -37,7 +39,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
     error,
     savingProfile,
     changingPassword,
-    hasUnsavedChanges,
     storageUsed,
     storageQuota,
     storagePercent,
@@ -67,6 +68,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
     }
   }
 
+  const errorMessage = localizeError(error);
+
   const profilePanel = (
     <>
       {error && (
@@ -74,7 +77,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
           <div className="flex-1">
             <p className="font-semibold text-danger">{t('Error')}</p>
-            <p className="mt-0.5 text-sm font-medium text-danger/80">{error}</p>
+            <p role="alert" className="mt-0.5 text-sm font-medium text-danger/80">{errorMessage}</p>
           </div>
         </div>
       )}
@@ -95,11 +98,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
       <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
         <div>
           <span className="text-sm font-medium text-text">{t('Language')}</span>
-          <p className="text-xs text-muted">{hasUnsavedChanges
-            ? t('Save your changes before switching languages.')
-            : t('Changing the language reloads the page.')}</p>
         </div>
-        <LanguageSelect disabled={hasUnsavedChanges || savingProfile || changingPassword} />
+        <LanguageSelect disabled={savingProfile || changingPassword} />
       </div>
     </>
   );
@@ -111,7 +111,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
           <div className="flex-1">
             <p className="font-semibold text-danger">{t('Error')}</p>
-            <p className="mt-0.5 text-sm font-medium text-danger/80">{error}</p>
+            <p role="alert" className="mt-0.5 text-sm font-medium text-danger/80">{errorMessage}</p>
           </div>
         </div>
       )}
@@ -143,7 +143,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
           <div className="flex-1">
             <p className="font-semibold text-danger">{t('Error')}</p>
-            <p className="mt-0.5 text-sm font-medium text-danger/80">{error}</p>
+            <p role="alert" className="mt-0.5 text-sm font-medium text-danger/80">{errorMessage}</p>
           </div>
         </div>
       )}
@@ -193,7 +193,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
       }
       initialFocusRef={firstFieldRef}
       bodyClassName="p-0 md:px-0 md:py-0"
-      closeLabel="Close account settings"
+      closeLabel={t('Close account settings')}
     >
       <AppTabs
         items={tabItems}

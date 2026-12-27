@@ -1,4 +1,4 @@
-import { locale, t } from '../i18n';
+import { t, useLocale, type Locale } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
@@ -42,7 +42,7 @@ import { AppTabs } from '../components/ui/AppTabs';
 import { useConfirmation } from '../features/confirmation/useConfirmation';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { copyTextToClipboard } from '../lib/clipboard';
-import { handleApiError } from '../lib/errorHandling';
+import { apiErrorFeedback, localizeError, type ErrorFeedback } from '../lib/errorHandling';
 import { shareLinkService } from '../services/shareLinkService';
 import type {
   OwnerSelectionDetail,
@@ -88,6 +88,7 @@ const compareOldestActivity = (
 const sortSelectionSessions = (
   sessions: OwnerSelectionSessionListItem[],
   sort: SelectionSessionSort,
+  locale: Locale,
 ) =>
   [...sessions].sort((left, right) => {
     if (sort === 'oldest') {
@@ -109,6 +110,7 @@ const sortSelectionSessions = (
   });
 
 export const ShareLinkDetailPage = () => {
+  const currentLocale = useLocale();
   const { shareLinkId } = useParams<{ shareLinkId: string }>();
   const navigate = useNavigate();
   const { openConfirm, ConfirmModal } = useConfirmation();
@@ -117,7 +119,7 @@ export const ShareLinkDetailPage = () => {
   const [activeTab, setActiveTab] = useState<DetailTabKey>('overview');
   const [analytics, setAnalytics] = useState<ShareLinkAnalyticsResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorFeedback | null>(null);
   const [editingOpen, setEditingOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -126,7 +128,7 @@ export const ShareLinkDetailPage = () => {
   const [selectedSessionDetail, setSelectedSessionDetail] = useState<SelectionSession | null>(null);
   const [isSelectionLoading, setIsSelectionLoading] = useState(false);
   const [hasAttemptedSelectionLoad, setHasAttemptedSelectionLoad] = useState(false);
-  const [selectionError, setSelectionError] = useState('');
+  const [selectionError, setSelectionError] = useState<ErrorFeedback | null>(null);
   const [isSavingSelectionConfig, setIsSavingSelectionConfig] = useState(false);
   const [isMutatingSelectionStatus, setIsMutatingSelectionStatus] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -162,13 +164,13 @@ export const ShareLinkDetailPage = () => {
   if (lastShareLinkId !== shareLinkId) {
     setLastShareLinkId(shareLinkId);
     setAnalytics(null);
-    setError('');
+    setError(null);
     setIsLoading(true);
     setSelectionDetail(null);
     setSelectedSessionId(null);
     setSelectedSessionDetail(null);
     setSelectionConfigDraft(null);
-    setSelectionError('');
+    setSelectionError(null);
     setIsSelectionLoading(false);
     setHasAttemptedSelectionLoad(false);
     setSessionSearch('');
@@ -184,21 +186,21 @@ export const ShareLinkDetailPage = () => {
 
   const fetchAnalytics = useCallback(async () => {
     if (!shareLinkId) {
-      setError(t('Missing share link id'));
+      setError('Missing share link id');
       setIsLoading(false);
       return;
     }
 
     const requestId = ++analyticsRequestRef.current;
     setIsLoading(true);
-    setError('');
+    setError(null);
     try {
       const result = await shareLinkService.getShareLinkAnalytics(shareLinkId, days);
       if (analyticsRequestRef.current !== requestId) return;
       setAnalytics(result);
     } catch (err) {
       if (analyticsRequestRef.current !== requestId) return;
-      setError(t(handleApiError(err).message) || t('Failed to load share link analytics'));
+      setError(apiErrorFeedback(err, 'Failed to load share link analytics'));
     } finally {
       if (analyticsRequestRef.current === requestId) {
         setIsLoading(false);
@@ -225,7 +227,7 @@ export const ShareLinkDetailPage = () => {
     const requestId = ++selectionDetailRequestRef.current;
     setIsSelectionLoading(true);
     setHasAttemptedSelectionLoad(true);
-    setSelectionError('');
+    setSelectionError(null);
     try {
       const detail = await shareLinkService.getOwnerSelectionDetail(shareLinkId);
       if (selectionDetailRequestRef.current !== requestId) return detail;
@@ -234,7 +236,7 @@ export const ShareLinkDetailPage = () => {
       return detail;
     } catch (err) {
       if (selectionDetailRequestRef.current !== requestId) return null;
-      setSelectionError(t(handleApiError(err).message) || t('Failed to load selection details'));
+      setSelectionError(apiErrorFeedback(err, 'Failed to load selection details'));
       return null;
     } finally {
       if (selectionDetailRequestRef.current === requestId) {
@@ -263,7 +265,7 @@ export const ShareLinkDetailPage = () => {
       } catch (err) {
         if (selectedSessionRequestRef.current === requestId) {
           setSelectedSessionDetail(null);
-          setSelectionError(t(handleApiError(err).message) || t('Failed to load selection session'));
+          setSelectionError(apiErrorFeedback(err, 'Failed to load selection session'));
         }
         return null;
       }
@@ -321,7 +323,7 @@ export const ShareLinkDetailPage = () => {
   );
 
   const visibleSelectionSessions = useMemo(() => {
-    const searchNeedle = sessionSearch.trim().toLocaleLowerCase(locale);
+    const searchNeedle = sessionSearch.trim().toLocaleLowerCase(currentLocale);
     const searchedSessions = (selectionDetail?.sessions ?? []).filter((session) => {
       if (!searchNeedle) return true;
       return [
@@ -332,13 +334,13 @@ export const ShareLinkDetailPage = () => {
         session.status,
       ]
         .filter(Boolean)
-        .some((value) => String(value).toLocaleLowerCase(locale).includes(searchNeedle));
+        .some((value) => String(value).toLocaleLowerCase(currentLocale).includes(searchNeedle));
     });
     const statusFilteredSessions = searchedSessions.filter(
       (session) => sessionStatusFilter === 'all' || session.status === sessionStatusFilter,
     );
-    return sortSelectionSessions(statusFilteredSessions, sessionSort);
-  }, [selectionDetail?.sessions, sessionSearch, sessionSort, sessionStatusFilter]);
+    return sortSelectionSessions(statusFilteredSessions, sessionSort, currentLocale);
+  }, [selectionDetail?.sessions, sessionSearch, sessionSort, sessionStatusFilter, currentLocale]);
 
   useEffect(() => {
     if (activeTab !== 'selection' || !selectionDetail) {
@@ -440,10 +442,12 @@ export const ShareLinkDetailPage = () => {
   const handleDeleteLink = () => {
     if (!analytics) return;
     openConfirm({
-      title: t('Delete share link'),
-      message: t('This action will remove the link and all its aggregated analytics.'),
+      copy: () => ({
+        title: t('Delete share link'),
+        message: t('This action will remove the link and all its aggregated analytics.'),
+        confirmText: t('Delete'),
+      }),
       isDangerous: true,
-      confirmText: t('Delete'),
       onConfirm: async () => {
         if (analytics.share_link.scope_type === 'project') {
           await shareLinkService.deleteProjectShareLink(
@@ -500,11 +504,11 @@ export const ShareLinkDetailPage = () => {
     };
 
     if (payload.limit_enabled && (!payload.limit_value || payload.limit_value < 1)) {
-      setSelectionError(t('Selection limit must be at least 1'));
+      setSelectionError('Selection limit must be at least 1');
       return;
     }
 
-    setSelectionError('');
+    setSelectionError(null);
     setIsSavingSelectionConfig(true);
     try {
       const updated = await shareLinkService.updateShareLinkSelectionConfig(shareLinkId, payload);
@@ -521,7 +525,7 @@ export const ShareLinkDetailPage = () => {
       await fetchAnalytics();
       await fetchSelectionDetail();
     } catch (err) {
-      setSelectionError(t(handleApiError(err).message) || t('Failed to save selection settings'));
+      setSelectionError(apiErrorFeedback(err, 'Failed to save selection settings'));
     } finally {
       setIsSavingSelectionConfig(false);
     }
@@ -529,7 +533,7 @@ export const ShareLinkDetailPage = () => {
 
   const mutateSessionStatus = async (sessionId: string, action: 'close' | 'reopen') => {
     if (!shareLinkId) return;
-    setSelectionError('');
+    setSelectionError(null);
     setIsMutatingSelectionStatus(true);
     try {
       if (action === 'close') {
@@ -543,12 +547,9 @@ export const ShareLinkDetailPage = () => {
       }
       await fetchAnalytics();
     } catch (err) {
-      setSelectionError(
-        t(handleApiError(err).message) ||
-          (action === 'close'
-            ? t('Failed to close selection session')
-            : t('Failed to reopen selection session')),
-      );
+      setSelectionError(apiErrorFeedback(err,
+        action === 'close' ? 'Failed to close selection session' : 'Failed to reopen selection session',
+      ));
     } finally {
       setIsMutatingSelectionStatus(false);
     }
@@ -556,12 +557,12 @@ export const ShareLinkDetailPage = () => {
 
   const handleExportFilesCsv = async () => {
     if (!shareLinkId) return;
-    setSelectionError('');
+    setSelectionError(null);
     setIsExporting(true);
     try {
       await shareLinkService.exportShareLinkSelectionFilesCsv(shareLinkId);
     } catch (err) {
-      setSelectionError(t(handleApiError(err).message) || t('Failed to export files CSV'));
+      setSelectionError(apiErrorFeedback(err, 'Failed to export files CSV'));
     } finally {
       setIsExporting(false);
     }
@@ -569,12 +570,12 @@ export const ShareLinkDetailPage = () => {
 
   const handleExportLightroom = async () => {
     if (!shareLinkId) return;
-    setSelectionError('');
+    setSelectionError(null);
     setIsExporting(true);
     try {
       await shareLinkService.exportShareLinkSelectionLightroom(shareLinkId);
     } catch (err) {
-      setSelectionError(t(handleApiError(err).message) || t('Failed to export Lightroom text'));
+      setSelectionError(apiErrorFeedback(err, 'Failed to export Lightroom text'));
     } finally {
       setIsExporting(false);
     }
@@ -607,7 +608,7 @@ export const ShareLinkDetailPage = () => {
     return (
       <div className="rounded-2xl border border-danger/30 bg-danger/10 p-8 text-center">
         <h1 className="text-2xl font-bold text-danger">{t('Unable to load share link')}</h1>
-        <p className="mt-2 text-sm text-danger/90">{error || t('Unknown error')}</p>
+        <p className="mt-2 text-sm text-danger/90">{error ? localizeError(error) : t('Unknown error')}</p>
         <Link
           to="/share-links"
           className="mt-5 inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground"
@@ -661,7 +662,9 @@ export const ShareLinkDetailPage = () => {
     {
       icon: MousePointerClick,
       label: t('Engagement'),
-      value: t(totals.totalViews === 1 ? t('{count} view') : t('{count} views'), { count: totals.totalViews }),
+      value: totals.totalViews === 1
+        ? t('{count} view', { count: totals.totalViews })
+        : t('{count} views', { count: totals.totalViews }),
       hint: t('Unique: {unique} · Downloads: {downloads}', { unique: numberFormatter.format(totals.uniqueViews), downloads: numberFormatter.format(totalDownloads) }),
       tone: totals.totalViews > 0 ? 'accent' : 'neutral',
     },
@@ -769,7 +772,7 @@ export const ShareLinkDetailPage = () => {
           selectionConfigDraft={selectionConfigDraft}
           savedSelectionLimitValue={selectionDetail?.config.limit_value}
           selectionConfigHasChanges={selectionConfigHasChanges}
-          selectionError={selectionError}
+          selectionError={localizeError(selectionError)}
           hasSelectionDetail={Boolean(selectionDetail)}
           hasSelectionSessions={(selectionDetail?.sessions.length ?? 0) > 0}
           visibleSessions={visibleSelectionSessions}
@@ -793,7 +796,7 @@ export const ShareLinkDetailPage = () => {
           onRefreshSelection={handleRefreshSelection}
           onRetrySelectionLoad={() => {
             setHasAttemptedSelectionLoad(false);
-            setSelectionError('');
+            setSelectionError(null);
           }}
           onSessionSearchChange={setSessionSearch}
           onSessionStatusFilterChange={setSessionStatusFilter}
@@ -812,7 +815,7 @@ export const ShareLinkDetailPage = () => {
           className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
           role="alert"
         >
-          {error}
+          {localizeError(error)}
         </div>
       ) : null}
       <ShareLinkDetailHero

@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog';
 import { isMacPlatform } from '../../lib/platform';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 
 interface KeyboardShortcutsDialogProps {
   open: boolean;
@@ -13,18 +13,19 @@ interface Shortcut {
   description: string;
 }
 
-const SHORTCUTS: Shortcut[] = [
-  { keys: isMacPlatform ? '⌘ K' : 'Ctrl K', description: t('Open command palette') },
-  { keys: 'n', description: t('New project') },
-  { keys: 'u', description: t('Upload to current gallery') },
-  { keys: '/', description: t('Focus search') },
-  { keys: 'g d', description: t('Go to dashboard') },
-  { keys: 'g s', description: t('Go to share links') },
-  { keys: '?', description: t('Open this help') },
-  { keys: 'Esc', description: t('Close any overlay') },
-];
 
 export const KeyboardShortcutsDialog = ({ open, onClose }: KeyboardShortcutsDialogProps) => {
+  useLocale();
+  const shortcuts: Shortcut[] = [
+    { keys: isMacPlatform ? '⌘ K' : 'Ctrl K', description: t('Open command palette') },
+    { keys: 'n', description: t('New project') },
+    { keys: 'u', description: t('Upload to current gallery') },
+    { keys: '/', description: t('Focus search') },
+    { keys: 'g d', description: t('Go to dashboard') },
+    { keys: 'g s', description: t('Go to share links') },
+    { keys: '?', description: t('Open this help') },
+    { keys: 'Esc', description: t('Close any overlay') },
+  ];
   return (
     <AppDialog
       open={open}
@@ -59,7 +60,7 @@ export const KeyboardShortcutsDialog = ({ open, onClose }: KeyboardShortcutsDial
 
       <div className="mt-5">
         <dl className="space-y-2">
-          {SHORTCUTS.map((shortcut) => (
+          {shortcuts.map((shortcut) => (
             <div
               key={shortcut.keys}
               className="flex items-center justify-between gap-4 rounded-xl border border-border/30 bg-surface-1 px-4 py-3 dark:bg-surface-dark-1"

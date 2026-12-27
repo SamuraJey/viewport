@@ -1,4 +1,4 @@
-import { locale, t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 import { memo, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, List, LoaderCircle, Lock, LockOpen } from 'lucide-react';
 import { PaginationControls } from '../PaginationControls';
@@ -13,6 +13,16 @@ interface FavoritesUserTab {
   sessionCount: number;
   shareLinkLabel: string | null;
 }
+
+const selectionStatusLabel = (status: string) => {
+  switch (status) {
+    case 'in_progress': return t('In progress');
+    case 'submitted': return t('Submitted');
+    case 'closed': return t('Closed');
+    case 'not_started': return t('Not started');
+    default: return t('Unknown');
+  }
+};
 
 interface GallerySelectionSessionsPanelProps {
   userTabs: FavoritesUserTab[];
@@ -36,9 +46,10 @@ const getFavoritePanelDomId = (key: string): string => `favorite-panel-${encodeU
 interface FavoriteSelectionItemProps {
   item: SelectionItem;
   thumbnailSrc: string | null;
+  locale: string;
 }
 
-const FavoriteSelectionGridItem = memo(({ item, thumbnailSrc }: FavoriteSelectionItemProps) => (
+const FavoriteSelectionGridItem = memo(({ item, thumbnailSrc, locale }: FavoriteSelectionItemProps) => (
   <article className="overflow-hidden rounded-lg border border-border/40 bg-surface-1">
     <div className="aspect-[4/3] overflow-hidden bg-surface">
       {thumbnailSrc ? (
@@ -65,7 +76,7 @@ const FavoriteSelectionGridItem = memo(({ item, thumbnailSrc }: FavoriteSelectio
 
 FavoriteSelectionGridItem.displayName = 'FavoriteSelectionGridItem';
 
-const FavoriteSelectionListItem = memo(({ item, thumbnailSrc }: FavoriteSelectionItemProps) => (
+const FavoriteSelectionListItem = memo(({ item, thumbnailSrc, locale }: FavoriteSelectionItemProps) => (
   <article className="flex items-center gap-3 rounded-lg border border-border/40 bg-surface-1 p-2">
     <div className="h-16 w-24 shrink-0 overflow-hidden rounded-md bg-surface">
       {thumbnailSrc ? (
@@ -110,6 +121,7 @@ export const GallerySelectionSessionsPanel = ({
   onReopenSession,
   onRefresh,
 }: GallerySelectionSessionsPanelProps) => {
+  const locale = useLocale();
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [tabFilter, setTabFilter] = useState<'all' | 'active'>('all');
   const [itemSearch, setItemSearch] = useState('');
@@ -368,6 +380,7 @@ export const GallerySelectionSessionsPanel = ({
                 <FavoriteSelectionGridItem
                   key={item.photo_id}
                   item={item}
+                  locale={locale}
                   thumbnailSrc={
                     thumbnailByPhotoId[item.photo_id] || item.photo_thumbnail_url || null
                   }
@@ -380,6 +393,7 @@ export const GallerySelectionSessionsPanel = ({
                 <FavoriteSelectionListItem
                   key={item.photo_id}
                   item={item}
+                  locale={locale}
                   thumbnailSrc={
                     thumbnailByPhotoId[item.photo_id] || item.photo_thumbnail_url || null
                   }
@@ -418,7 +432,7 @@ export const GallerySelectionSessionsPanel = ({
       <>
         <p className="text-sm font-semibold text-text">{userTab.clientName}</p>
         <p className="text-xs text-muted">
-          {t('{count} selected', { count: userTab.selectedCount })} • {t(userTab.sessionCount === 1 ? t('{count} session') : t('{count} sessions'), { count: userTab.sessionCount })} • {t(userTab.status)}
+          {t('{count} selected', { count: userTab.selectedCount })} • {userTab.sessionCount === 1 ? t('{count} session', { count: userTab.sessionCount }) : t('{count} sessions', { count: userTab.sessionCount })} • {selectionStatusLabel(userTab.status)}
         </p>
       </>
     ),

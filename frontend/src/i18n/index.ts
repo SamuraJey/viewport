@@ -1,11 +1,12 @@
+import { useSyncExternalStore } from 'react';
+import type russianCatalog from './ru';
+
 const preferenceKey = 'viewport-language';
-const languageParam = 'viewport-language';
 
 type Plural = { other: string } & Partial<Record<Intl.LDMLPluralRule, string>>;
 type Catalog = Record<string, string | Plural>;
-type Values = Record<string, string | number>;
 
-type LocaleDefinition = {
+export type LocaleDefinition = {
   tag: string;
   label: string;
   load?: () => Promise<{ default: Catalog }>;
@@ -17,8 +18,20 @@ export const languages = [
   { tag: 'ru-RU', label: 'Русский', load: () => import('./ru') },
 ] as const satisfies readonly LocaleDefinition[];
 
-type Locale = (typeof languages)[number]['tag'];
-const fallback = languages[0].tag;
+export type Locale = (typeof languages)[number]['tag'];
+export type MessageKey = keyof typeof russianCatalog & string;
+const fallback: Locale = languages[0].tag;
+
+type PlaceholderNames<S extends string> = S extends `${string}{${infer Name}}${infer Rest}`
+  ? Name | PlaceholderNames<Rest>
+  : never;
+type NonInterpolatedMessageKey = {
+  [K in MessageKey]: [PlaceholderNames<K>] extends [never] ? K : never;
+}[MessageKey];
+type MessageValue<Name extends string> = Name extends 'count' ? number : string | number;
+type MessageArgs<K extends MessageKey> = [PlaceholderNames<K>] extends [never]
+  ? [values?: never]
+  : [values: { [Placeholder in PlaceholderNames<K>]: MessageValue<Placeholder> }];
 
 function supportedLocale(language: string | null | undefined): Locale | undefined {
   const base = language?.split('-')[0]?.toLowerCase();
@@ -27,8 +40,6 @@ function supportedLocale(language: string | null | undefined): Locale | undefine
 
 function preferredLocale(): Locale {
   if (typeof window === 'undefined') return fallback;
-  const override = supportedLocale(new URLSearchParams(window.location.search).get(languageParam));
-  if (override) return override;
   try {
     const stored = supportedLocale(window.localStorage.getItem(preferenceKey));
     if (stored) return stored;
@@ -43,15 +54,64 @@ function preferredLocale(): Locale {
   return fallback;
 }
 
-export const locale = preferredLocale();
-const definition: LocaleDefinition | undefined = languages.find(({ tag }) => tag === locale);
-const catalog = definition?.load ? (await definition.load()).default : undefined;
-const plurals = new Intl.PluralRules(locale);
-const numbers = new Intl.NumberFormat(locale);
+let locale: Locale = fallback;
+const listeners = new Set<() => void>();
+let generation = 0;
+let pendingLocale: Locale | null = null;
+let catalog: Catalog | undefined;
+let plurals = new Intl.PluralRules(fallback);
+let numbers = new Intl.NumberFormat(fallback);
 
-export function t(key: string, values?: Values): string {
+export function initializeLocale(): Promise<void> | undefined {
+  const preferred = preferredLocale();
+  if (preferred === fallback) return;
+  // A failed startup catalog must not prevent the English app from opening.
+  return loadLocale(preferred, false).catch(() => {});
+}
+
+if (typeof document !== 'undefined') document.documentElement.lang = locale;
+
+export { locale };
+
+export function getLocale(): Locale {
+  return locale;
+}
+
+export function subscribeLocale(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useLocale(): Locale {
+  return useSyncExternalStore(subscribeLocale, getLocale, () => fallback);
+}
+
+export function usePendingLocale(): Locale | null {
+  return useSyncExternalStore(subscribeLocale, () => pendingLocale, () => null);
+}
+
+export function useTranslation() {
+  useLocale();
+  return t;
+}
+
+function notify(): void {
+  for (const listener of listeners) listener();
+}
+
+function publish(next: Locale, nextCatalog: Catalog | undefined): void {
+  locale = next;
+  catalog = nextCatalog;
+  pendingLocale = null;
+  plurals = new Intl.PluralRules(next);
+  numbers = new Intl.NumberFormat(next);
+  if (typeof document !== 'undefined') document.documentElement.lang = next;
+  notify();
+}
+
+function translate(key: MessageKey, values?: Record<string, string | number>): string {
   const translation = catalog && Object.hasOwn(catalog, key) ? catalog[key] : undefined;
-  let message = key;
+  let message: string = key;
   if (typeof translation === 'string') {
     message = translation;
   } else if (translation && typeof values?.count === 'number') {
@@ -65,16 +125,58 @@ export function t(key: string, values?: Values): string {
   });
 }
 
-export function changeLocale(next: Locale): void {
-  if (locale === next) return;
-  const url = new URL(window.location.href);
+export function t<K extends MessageKey>(key: K, ...args: MessageArgs<K>): string {
+  return translate(key, args[0] as Record<string, string | number> | undefined);
+}
+
+export function translateKnownMessage(
+  message: string,
+  fallbackKey: NonInterpolatedMessageKey,
+): string {
+  if (catalog && Object.hasOwn(catalog, message)) return translate(message as MessageKey);
+  return locale === fallback ? message : translate(fallbackKey);
+}
+
+function savePreference(next: Locale): void {
   try {
     window.localStorage.setItem(preferenceKey, next);
-    url.searchParams.delete(languageParam);
   } catch {
-    // Keep the choice through this navigation even with storage blocked.
-    url.searchParams.set(languageParam, next);
+    // The in-memory choice remains valid until the document is closed.
   }
-  if (url.href === window.location.href) window.location.reload();
-  else window.location.replace(url.href);
 }
+
+async function loadLocale(next: Locale, persist: boolean): Promise<void> {
+  const request = ++generation;
+  if (locale === next) {
+    if (persist) savePreference(next);
+    if (pendingLocale !== null) {
+      pendingLocale = null;
+      notify();
+    }
+    return;
+  }
+
+  const definition: LocaleDefinition | undefined = languages.find(({ tag }) => tag === next);
+  let nextCatalog: Catalog | undefined;
+  if (definition?.load) {
+    pendingLocale = next;
+    notify();
+    try {
+      nextCatalog = (await definition.load()).default;
+    } catch (error) {
+      if (request !== generation) return;
+      pendingLocale = null;
+      notify();
+      throw error;
+    }
+  }
+  if (request !== generation) return;
+
+  if (persist) savePreference(next);
+  publish(next, nextCatalog);
+}
+
+export function changeLocale(next: Locale): Promise<void> {
+  return loadLocale(next, true);
+}
+

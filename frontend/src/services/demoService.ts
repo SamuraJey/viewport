@@ -49,6 +49,7 @@ import type {
   SortOrder,
 } from '../types';
 import { ApiError } from '../lib/errorHandling';
+import { DEFAULT_SELECTION_TITLE } from '../lib/selectionTitle';
 import type {
   AppearanceApplyConfirmation,
   AppearanceDraft,
@@ -221,7 +222,7 @@ const normalizeSelectionSessionMap = (
 
 const defaultSelectionConfig = (): SelectionConfig => ({
   is_enabled: false,
-  list_title: 'Selected photos',
+  list_title: DEFAULT_SELECTION_TITLE,
   limit_enabled: false,
   limit_value: null,
   allow_photo_comments: false,
@@ -2693,7 +2694,9 @@ class DemoServiceStore {
     const next: SelectionConfig = {
       ...current,
       ...payload,
-      list_title: payload.list_title?.trim() || current.list_title,
+      list_title: payload.list_title == null
+        ? current.list_title
+        : payload.list_title.trim() || DEFAULT_SELECTION_TITLE,
       updated_at: nowIso(),
     };
 

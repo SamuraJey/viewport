@@ -144,7 +144,7 @@ export const usePhotoLightbox = (options: UsePhotoLightboxOptions = {}) => {
           Carousel: t('Carousel'),
           Lightbox: t('Lightbox'),
           'Photo gallery': t('Photo gallery'),
-          '{index} of {total}': t('{index} of {total}'),
+          '{index} of {total}': t('{index} of {total}', { index: '{index}', total: '{total}' }),
           Thumbnails: t('Thumbnails'),
           'Show thumbnails': t('Show thumbnails'),
           'Hide thumbnails': t('Hide thumbnails'),

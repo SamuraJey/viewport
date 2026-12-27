@@ -1,11 +1,14 @@
 import { useState, useCallback, useRef } from 'react';
 import { ConfirmationModal } from './ConfirmationModal';
+import { useLocale } from '../../i18n';
 
 export interface ConfirmationOptions {
-  title: string;
-  message: string;
-  confirmText?: string;
-  cancelText?: string;
+  copy: () => {
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+  };
   isDangerous?: boolean;
   onConfirm: () => Promise<void>;
 }
@@ -25,8 +28,7 @@ interface ConfirmationState {
  *
  * const handleDelete = () => {
  *   openConfirm({
- *     title: 'Delete Item',
- *     message: 'Are you sure?',
+ *     copy: () => ({ title: t('Delete Item'), message: t('Are you sure?') }),
  *     isDangerous: true,
  *     onConfirm: async () => {
  *       await deleteItem(itemId);
@@ -44,6 +46,7 @@ interface ConfirmationState {
  * ```
  */
 export function useConfirmation() {
+  useLocale();
   const [state, setState] = useState<ConfirmationState>({
     isOpen: false,
     options: null,
@@ -77,15 +80,16 @@ export function useConfirmation() {
     // Modal will close itself on success via onClose in ConfirmationModal
   }, []);
 
+  const copy = state.options?.copy();
   const ConfirmModal = (
     <ConfirmationModal
       isOpen={state.isOpen}
       onClose={closeConfirm}
       onConfirm={handleConfirm}
-      title={state.options?.title ?? ''}
-      message={state.options?.message ?? ''}
-      confirmText={state.options?.confirmText}
-      cancelText={state.options?.cancelText}
+      title={copy?.title ?? ''}
+      message={copy?.message ?? ''}
+      confirmText={copy?.confirmText}
+      cancelText={copy?.cancelText}
       isDangerous={state.options?.isDangerous}
     />
   );

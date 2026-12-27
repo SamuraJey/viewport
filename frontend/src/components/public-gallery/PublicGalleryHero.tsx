@@ -1,18 +1,19 @@
-import { locale, t } from '../../i18n';
+import { getLocale, t, useLocale } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { SharedFolderShare, SharedProjectShare } from '../../types/sharelink';
 import type { PublicGalleryAppearance } from '../../types/sharelink';
 import { toHeroObjectPosition } from '../../features/public-gallery/galleryAppearance';
 
-const heroDateFormatter = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
 
 // Public delivery and the appearance preview return their calendar day as DD.MM.YYYY.
 const formatHeroDate = (value: string) => {
   const parts = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value);
   if (!parts) return value;
   const [, day, month, year] = parts;
-  return heroDateFormatter.format(new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))));
+  return new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))),
+  );
 };
 
 interface PublicGalleryHeroProps {
@@ -113,6 +114,7 @@ export const PublicGalleryHero = ({
   cover,
   appearance,
 }: PublicGalleryHeroProps) => {
+  useLocale();
   const [isHeroFullLoaded, setIsHeroFullLoaded] = useState(false);
   const [videoAutoplayFailed, setVideoAutoplayFailed] = useState(false);
   const heroImgRef = useRef<HTMLImageElement>(null);

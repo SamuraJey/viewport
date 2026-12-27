@@ -11,7 +11,7 @@ export const EMPTY_SUMMARY: ShareLinksDashboardSummary = {
 
 export type StatusFilter = 'all' | 'active' | 'inactive' | 'expired';
 
-export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+export const getStatusFilters = (): { value: StatusFilter; label: string }[] => [
   { value: 'all', label: t('All') },
   { value: 'active', label: t('Active') },
   { value: 'inactive', label: t('Paused') },

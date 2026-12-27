@@ -30,7 +30,7 @@ export const DashboardEmptyState = ({
     </h2>
     <p className="relative mx-auto mt-3 max-w-xl text-base leading-7 text-muted">
       {hasSearch
-        ? t('No project matches “{value1}”. Try a shorter client name or clear the search.', { value1: searchTerm ?? '' })
+        ? t('No project matches “{searchTerm}”. Try a shorter client name or clear the search.', { searchTerm: searchTerm ?? '' })
         : t('Projects group related galleries and share-link deliveries for one client.')}
     </p>
     <button

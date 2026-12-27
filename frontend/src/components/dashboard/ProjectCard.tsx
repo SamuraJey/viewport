@@ -7,7 +7,7 @@ import { ProjectCardActions } from './ProjectCardActions';
 import { ProjectCardContextMenu } from './ProjectCardContextMenu';
 import { ProjectCardHeader } from './ProjectCardHeader';
 import { ProjectCardMetrics } from './ProjectCardMetrics';
-import { locale, t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 
 interface ProjectCardProps {
   project: Project;
@@ -22,9 +22,7 @@ interface ProjectCardProps {
   onDelete: (project: Project) => void;
 }
 
-const relativeTimeFormatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-
-const formatRelativeActivity = (value: string): string => {
+const formatRelativeActivity = (value: string, locale: string): string => {
   const timestamp = Date.parse(value);
   if (Number.isNaN(timestamp)) return t('recently');
   const deltaSeconds = Math.round((timestamp - Date.now()) / 1000);
@@ -38,7 +36,10 @@ const formatRelativeActivity = (value: string): string => {
   ];
   for (const [unit, seconds] of ranges) {
     if (Math.abs(deltaSeconds) >= seconds) {
-      return relativeTimeFormatter.format(Math.round(deltaSeconds / seconds), unit);
+      return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(
+        Math.round(deltaSeconds / seconds),
+        unit,
+      );
     }
   }
   return t('just now');
@@ -56,11 +57,13 @@ export const ProjectCard = ({
   onSettings,
   onDelete,
 }: ProjectCardProps) => {
+  const locale = useLocale();
   const projectPath = `/projects/${project.id}`;
   const activityLabel = useMemo(
-    () => formatRelativeActivity(project.last_activity_at),
-    [project.last_activity_at],
+    () => formatRelativeActivity(project.last_activity_at, locale),
+    [project.last_activity_at, locale],
   );
+
   const galleries = project.gallery_count === 1
     ? t('{count} gallery', { count: project.gallery_count })
     : t('{count} galleries', { count: project.gallery_count });

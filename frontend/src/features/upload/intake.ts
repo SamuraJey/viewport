@@ -31,7 +31,15 @@ export const ACCEPTED_MIME_TYPES: Accept = {
 export const describeUploadRejections = (rejections: FileRejection[]): string => {
   const firstError = rejections[0]?.errors[0]?.message;
   const rejectedCount = rejections.length;
-  return (rejectedCount === 1 ? t('{count} file skipped{value3}', { count: rejectedCount, value3: firstError ? `: ${firstError}` : '.' }) : t('{count} files skipped{value3}', { count: rejectedCount, value3: firstError ? `: ${firstError}` : '.' }));
+  return rejectedCount === 1
+    ? t('{count} file skipped{errorDetails}', {
+        count: rejectedCount,
+        errorDetails: firstError ? `: ${firstError}` : '.',
+      })
+    : t('{count} files skipped{errorDetails}', {
+        count: rejectedCount,
+        errorDetails: firstError ? `: ${firstError}` : '.',
+      });
 };
 
 const sourcePathByFile = new WeakMap<File, string>();
@@ -94,11 +102,11 @@ export const getUploadValidationError = (file: File): string | null => {
   }
   if (file.size > getMaxUploadSizeBytes(file)) {
     return isVideoUploadFile(file)
-      ? t('Video exceeds the {MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB limit.', {
-          MAX_VIDEO_UPLOAD_FILE_SIZE_MB: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
+      ? t('Video exceeds the {maxVideoUploadFileSizeMb} MB limit.', {
+          maxVideoUploadFileSizeMb: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
         })
-      : t('Image exceeds the {MAX_UPLOAD_FILE_SIZE_MB} MB limit. Resize it before uploading.', {
-          MAX_UPLOAD_FILE_SIZE_MB: String(MAX_UPLOAD_FILE_SIZE_MB),
+      : t('Image exceeds the {maxUploadFileSizeMb} MB limit. Resize it before uploading.', {
+          maxUploadFileSizeMb: String(MAX_UPLOAD_FILE_SIZE_MB),
         });
   }
   return null;

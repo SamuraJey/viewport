@@ -10,7 +10,7 @@ import { useCommandItems } from '../../features/commands/useCommandItems';
 import { AppDialog, AppDialogTitle } from '../ui/AppDialog';
 import { useThemeStore } from '../../stores/themeStore';
 import { useAuthStore } from '../../stores/authStore';
-import { t } from '../../i18n';
+import { useTranslation } from '../../i18n';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -23,6 +23,7 @@ export function CommandPalette({
   onOpenChange,
   onOpenShortcuts,
 }: CommandPaletteProps): ReactElement | null {
+  const t = useTranslation();
   const navigate = useNavigate();
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
   const logout = useAuthStore((s) => s.logout);

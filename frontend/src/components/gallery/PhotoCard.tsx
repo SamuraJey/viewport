@@ -21,6 +21,7 @@ import { OwnerPhotoThumbnail } from './OwnerPhotoThumbnail';
 import { t } from '../../i18n';
 
 interface PhotoCardProps {
+  locale?: string;
   photo: GalleryPhoto;
   previewUrl?: string;
   onRotatePhoto?: (photoId: string, direction: -90 | 90 | 'reset' | 'retry') => void;
@@ -212,7 +213,6 @@ const PhotoCardComponent = ({
           <AppBadge
             tone="success"
             className="absolute bottom-3 left-3 z-10"
-            aria-label={t('For publishing: ready')}
           >
             {t('For publishing: ready')}
           </AppBadge>

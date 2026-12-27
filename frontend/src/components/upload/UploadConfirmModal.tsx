@@ -25,7 +25,7 @@ import { UploadProgressContent } from '../upload-confirm/UploadProgressContent';
 import { UploadResultContent } from '../upload-confirm/UploadResultContent';
 import { UploadCancelWarning } from '../upload-confirm/UploadModalActions';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 
 export interface UploadConfirmModalProps {
   isOpen: boolean;
@@ -43,18 +43,29 @@ export interface UploadConfirmModalProps {
 const showCompletionToast = (result: PhotoUploadResponse) => {
   if (result.failed_uploads === 0) {
     toast.success(t('Upload complete'), {
-      description: (result.total_files === 1 ? t('{successful_uploads} of {count} file uploaded successfully.', { count: result.total_files, successful_uploads: result.successful_uploads }) : t('{successful_uploads} of {count} files uploaded successfully.', { count: result.total_files, successful_uploads: result.successful_uploads })),
+      description: result.total_files === 1
+        ? t('{successfulCount} of {totalCount} file uploaded successfully.', {
+            totalCount: result.total_files,
+            successfulCount: result.successful_uploads,
+          })
+        : t('{successfulCount} of {totalCount} files uploaded successfully.', {
+            totalCount: result.total_files,
+            successfulCount: result.successful_uploads,
+          }),
     });
     return;
   }
   if (result.successful_uploads > 0) {
     toast.warning(t('Upload finished with issues'), {
-      description: t('{successful_uploads} uploaded and {failed_uploads} need attention.', { successful_uploads: result.successful_uploads, failed_uploads: result.failed_uploads }),
+      description: t('{successfulCount} uploaded and {failedCount} need attention.', {
+        successfulCount: result.successful_uploads,
+        failedCount: result.failed_uploads,
+      }),
     });
     return;
   }
   toast.error(t('Upload failed'), {
-    description: t('None of the {total_files} files could be uploaded. Retry files individually below.', { total_files: result.total_files }),
+    description: t('None of the {totalCount} files could be uploaded. Retry files individually below.', { totalCount: result.total_files }),
   });
 };
 
@@ -71,6 +82,7 @@ export const UploadConfirmModal = memo(
     onModalStateChange,
     onBusyChange,
   }: UploadConfirmModalProps) => {
+    const locale = useLocale();
     const {
       isUploading,
       progress,
@@ -298,7 +310,11 @@ export const UploadConfirmModal = memo(
         ? t('Upload in progress. {uploaded} of {total} files uploaded.', { uploaded: progress.successCount, total: files.length }) +
           (progress.failedCount > 0 ? t(' {count} failed.', { count: progress.failedCount }) : '')
         : result
-          ? t('{successful_uploads} of {total_files} files uploaded. {failed_uploads} failed.', { successful_uploads: result.successful_uploads, total_files: result.total_files, failed_uploads: result.failed_uploads })
+          ? t('{successfulCount} of {totalCount} files uploaded. {failedCount} failed.', {
+              successfulCount: result.successful_uploads,
+              totalCount: result.total_files,
+              failedCount: result.failed_uploads,
+            })
           : t('{validUploadCount} of {length} files ready to upload.', { validUploadCount, length: files.length });
 
     if (!isOpen) return null;
@@ -408,7 +424,7 @@ export const UploadConfirmModal = memo(
                 <p className="min-w-0 flex-1 text-sm font-semibold leading-6 text-text">
                   {validUploadCount === 0
                     ? t('All selected files exceed the maximum size. Resize the images below or remove them.')
-                    : (resizableJobs.length === 1 ? t('{count} oversized image can be compressed to ≤ {MAX_UPLOAD_FILE_SIZE_MB} MB before upload.', { count: resizableJobs.length, MAX_UPLOAD_FILE_SIZE_MB }) : t('{count} oversized images can be compressed to ≤ {MAX_UPLOAD_FILE_SIZE_MB} MB before upload.', { count: resizableJobs.length, MAX_UPLOAD_FILE_SIZE_MB }))}
+                    : (resizableJobs.length === 1 ? t('{count} oversized image can be compressed to ≤ {maxUploadFileSizeMb} MB before upload.', { count: resizableJobs.length, maxUploadFileSizeMb: MAX_UPLOAD_FILE_SIZE_MB }) : t('{count} oversized images can be compressed to ≤ {maxUploadFileSizeMb} MB before upload.', { count: resizableJobs.length, maxUploadFileSizeMb: MAX_UPLOAD_FILE_SIZE_MB }))}
                 </p>
                 <button
                   type="button"
@@ -463,6 +479,7 @@ export const UploadConfirmModal = memo(
               </p>
             )}
             <UploadQueueList
+              locale={locale}
               jobs={visibleJobs}
               jobIds={queueFilter === 'all' ? jobIds : undefined}
               reorderDisabled={

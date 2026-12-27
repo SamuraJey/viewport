@@ -4,7 +4,7 @@ import type { AnalyticsPoint } from './types';
 interface AnalyticsTabProps {
   points: AnalyticsPoint[];
   formatDay: (isoDay: string) => string;
-  numberFormatter: Intl.NumberFormat;
+  numberFormatter: Pick<Intl.NumberFormat, 'format'>;
 }
 
 export const AnalyticsTab = ({ points, formatDay, numberFormatter }: AnalyticsTabProps) => (

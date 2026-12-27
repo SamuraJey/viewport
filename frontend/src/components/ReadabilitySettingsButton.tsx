@@ -9,27 +9,28 @@ import {
 } from '../stores/readabilityStore';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from './ui/AppDialog';
 import { AppSwitch } from './ui/AppSwitch';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 
 interface ReadabilitySettingsButtonProps {
   variant?: 'floating' | 'inline' | 'public-gallery';
 }
 
-const contrastOptions: { value: ReadabilityContrast; label: string }[] = [
-  { value: 'black-on-white', label: t('Black on white') },
-  { value: 'white-on-black', label: t('White on black') },
-];
 
 const fontScaleOptions: ReadabilityFontScale[] = ['100', '125', '150'];
-const lineSpacingOptions: { value: ReadabilityLineSpacing; label: string }[] = [
-  { value: 'normal', label: t('Normal') },
-  { value: 'comfortable', label: t('Relaxed') },
-  { value: 'spacious', label: t('Spacious') },
-];
 
 export const ReadabilitySettingsButton = ({
   variant = 'inline',
 }: ReadabilitySettingsButtonProps) => {
+  useLocale();
+  const contrastOptions: { value: ReadabilityContrast; label: string }[] = [
+    { value: 'black-on-white', label: t('Black on white') },
+    { value: 'white-on-black', label: t('White on black') },
+  ];
+  const lineSpacingOptions: { value: ReadabilityLineSpacing; label: string }[] = [
+    { value: 'normal', label: t('Normal') },
+    { value: 'comfortable', label: t('Relaxed') },
+    { value: 'spacious', label: t('Spacious') },
+  ];
   const [isOpen, setIsOpen] = useState(false);
   const {
     enabled,

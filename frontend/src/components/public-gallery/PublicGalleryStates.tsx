@@ -6,9 +6,10 @@ import { Link } from 'react-router';
 
 interface PublicGalleryErrorProps {
   error: string;
+  onRetry?: () => void;
 }
 
-export const PublicGalleryError = ({ error }: PublicGalleryErrorProps) => (
+export const PublicGalleryError = ({ error, onRetry }: PublicGalleryErrorProps) => (
   <div className="flex min-h-screen items-center justify-center bg-surface p-4 text-text">
     <div className="fixed top-4 right-4 z-30 sm:top-6 sm:right-6">
       <LanguageSelect />
@@ -19,6 +20,15 @@ export const PublicGalleryError = ({ error }: PublicGalleryErrorProps) => (
       </div>
       <h1 className="mb-3 text-3xl font-bold tracking-tight text-text">{t('Gallery Not Available')}</h1>
       <p className="text-lg font-medium text-muted">{error}</p>
+      {onRetry ? (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-6 min-h-11 rounded-xl bg-accent px-5 py-2 text-sm font-semibold text-accent-foreground"
+        >
+          {t('Try Again')}
+        </button>
+      ) : null}
     </div>
   </div>
 );

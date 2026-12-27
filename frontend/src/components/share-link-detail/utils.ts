@@ -1,13 +1,32 @@
-import { locale, t } from '../../i18n';
-const numberFormatter = new Intl.NumberFormat(locale);
+import { getLocale, t } from '../../i18n';
+let numberFormatterLocale = getLocale();
+let numberFormatterInstance = new Intl.NumberFormat(numberFormatterLocale);
+let percentFormatter = new Intl.NumberFormat(numberFormatterLocale, { style: 'percent' });
+
+export const numberFormatter = {
+  format(value?: number | bigint) {
+    const currentLocale = getLocale();
+    if (currentLocale !== numberFormatterLocale) {
+      numberFormatterLocale = currentLocale;
+      numberFormatterInstance = new Intl.NumberFormat(currentLocale);
+      percentFormatter = new Intl.NumberFormat(currentLocale, { style: 'percent' });
+    }
+    return numberFormatterInstance.format(value ?? 0);
+  },
+};
 let scrollBehaviorRestorationTimer: ReturnType<typeof setTimeout> | null = null;
 let initialScrollBehavior: string | null = null;
 
-export { numberFormatter };
 
-const percentFormatter = new Intl.NumberFormat(locale, { style: 'percent' });
-export const formatPercent = (value: number) => percentFormatter.format(value / 100);
-
+export const formatPercent = (value: number) => {
+  const currentLocale = getLocale();
+  if (currentLocale !== numberFormatterLocale) {
+    numberFormatterLocale = currentLocale;
+    numberFormatterInstance = new Intl.NumberFormat(currentLocale);
+    percentFormatter = new Intl.NumberFormat(currentLocale, { style: 'percent' });
+  }
+  return percentFormatter.format(value / 100);
+};
 export const parseIsoDayAsLocalDate = (isoDay: string): Date => {
   const [year, month, day] = isoDay.split('-').map((part) => Number.parseInt(part, 10));
   if (!year || !month || !day) {
@@ -16,7 +35,8 @@ export const parseIsoDayAsLocalDate = (isoDay: string): Date => {
   return new Date(year, month - 1, day);
 };
 
-export const formatDay = (isoDay: string) => parseIsoDayAsLocalDate(isoDay).toLocaleDateString(locale);
+export const formatDay = (isoDay: string) =>
+  parseIsoDayAsLocalDate(isoDay).toLocaleDateString(getLocale());
 
 export const formatDateTime = (value?: string | null, fallback = t('Not set')) => {
   if (!value) {
@@ -28,7 +48,7 @@ export const formatDateTime = (value?: string | null, fallback = t('Not set')) =
     return fallback;
   }
 
-  return date.toLocaleString(locale);
+  return date.toLocaleString(getLocale());
 };
 
 export const formatRelativeDateLabel = (value?: string | null) => {

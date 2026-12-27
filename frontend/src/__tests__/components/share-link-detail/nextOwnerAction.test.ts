@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   getNextOwnerAction,
   type NextOwnerActionInput,
 } from '../../../components/share-link-detail/nextOwnerAction';
+import { changeLocale } from '../../../i18n';
 
 const activeLinkWithoutActivity: NextOwnerActionInput = {
   status: 'active',
@@ -12,6 +13,16 @@ const activeLinkWithoutActivity: NextOwnerActionInput = {
 };
 
 describe('getNextOwnerAction', () => {
+  afterEach(() => changeLocale('en-US'));
+
+  it('translates the recommendation without changing the action', async () => {
+    await changeLocale('ru-RU');
+    expect(getNextOwnerAction(activeLinkWithoutActivity)).toMatchObject({
+      action: 'copy-client-link',
+      label: 'Копировать ссылку для клиента',
+    });
+  });
+
   it.each([
     {
       name: 'edits expiration for an expired link',

@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog';
 import { formatFileSize } from '../../lib/utils';
-import { handleApiError } from '../../lib/errorHandling';
+import { handleApiError, localizeApiError, type ApiError } from '../../lib/errorHandling';
 import type { DownloadEstimate, DownloadOptions, DownloadQuality } from '../../types/download';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 
 interface DownloadOptionsDialogProps {
   open: boolean;
@@ -20,7 +20,7 @@ interface EstimateResult {
   includeVideos: boolean;
   retry: number;
   estimate: DownloadEstimate | null;
-  error: string;
+  error: ApiError | null;
 }
 
 // Mount a fresh choice for every opening; never persist delivery preferences.
@@ -35,11 +35,12 @@ const DownloadOptionsContent = ({
   onDownload,
   isDemo = false,
 }: DownloadOptionsDialogProps) => {
+  useLocale();
   const [quality, setQuality] = useState<DownloadQuality>('original');
   const [includeVideos, setIncludeVideos] = useState(true);
   const [estimateResult, setEstimateResult] = useState<EstimateResult | null>(null);
   const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState('');
+  const [downloadError, setDownloadError] = useState<ApiError | null>(null);
   const [retry, setRetry] = useState(0);
   const radioName = useId();
   const mounted = useRef(false);
@@ -53,12 +54,13 @@ const DownloadOptionsContent = ({
     void loadEstimate(includeVideos).then(
       (estimate) => {
         if (!current) return;
-        setEstimateResult({ loadEstimate, includeVideos, retry, estimate, error: '' });
+        setEstimateResult({ loadEstimate, includeVideos, retry, estimate, error: null });
       },
       (reason: unknown) => {
         if (!current) return;
         setEstimateResult({
-          loadEstimate, includeVideos, retry, estimate: null, error: t(handleApiError(reason).message),
+          loadEstimate, includeVideos, retry, estimate: null,
+          error: handleApiError(reason),
         });
       },
     );
@@ -71,25 +73,28 @@ const DownloadOptionsContent = ({
     estimateResult.retry !== retry;
   // Keep the available-video checkbox stable while its next estimate is in flight.
   const estimate = estimateResult?.estimate ?? null;
-  const error = downloadError || (!loading ? estimateResult?.error : '') || '';
+  const error = downloadError ?? (!loading ? estimateResult?.error : null);
 
   const empty = estimate !== null && estimate.image_count + estimate.video_count === 0;
   const publicationUnavailable = estimate?.publication_size_bytes === null;
   const videoOnly = estimate !== null && estimate.image_count === 0;
   const confirmDisabled = loading || downloading || !estimate || empty ||
     (!videoOnly && quality === 'publication' && publicationUnavailable);
-  const sizeLabel = (bytes: number | null | undefined) =>
-    bytes === null || bytes === undefined ? t('Unavailable') : `${isArchive ? t('Approx. ') : ''}${formatFileSize(bytes)}`;
+  const sizeLabel = (bytes: number | null | undefined) => {
+    if (bytes === null || bytes === undefined) return t('Unavailable');
+    const size = formatFileSize(bytes);
+    return isArchive ? t('Approx. {size}', { size }) : size;
+  };
 
   const confirm = async () => {
     if (confirmDisabled) return;
     setDownloading(true);
-    setDownloadError('');
+    setDownloadError(null);
     try {
       await onDownload({ quality: videoOnly ? 'original' : quality, includeVideos });
       if (mounted.current) onClose();
     } catch (reason) {
-      if (mounted.current) setDownloadError(t(handleApiError(reason).message));
+      if (mounted.current) setDownloadError(handleApiError(reason));
     } finally {
       if (mounted.current) setDownloading(false);
     }
@@ -128,7 +133,7 @@ const DownloadOptionsContent = ({
         {isArchive && (estimate?.available_video_count ?? 0) > 0 ? (
           <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1">
             <input type="checkbox" checked={includeVideos} disabled={downloading}
-              onChange={(event) => { setDownloadError(''); setIncludeVideos(event.target.checked); }}
+              onChange={(event) => { setDownloadError(null); setIncludeVideos(event.target.checked); }}
               className="mt-1 !h-4 !min-h-0 w-4 shrink-0 accent-accent" />
             <span className="text-sm font-semibold">{t('Include videos')}
               <span className="mt-1 block font-normal text-muted">{t('Videos are included at their original quality')}</span>
@@ -137,15 +142,26 @@ const DownloadOptionsContent = ({
         ) : null}
         {loading ? <p role="status" aria-label={t('Loading download estimate')} className="text-sm text-muted">{t('Loading download estimate…')}</p> : null}
         {!loading && estimate && !empty ? (
-          <p className="text-sm text-muted">{estimate.image_count} {estimate.image_count === 1 ? t('photo') : 'photos'} · {estimate.video_count} {estimate.video_count === 1 ? 'video' : 'videos'}{videoOnly ? ` · ${sizeLabel(estimate.original_size_bytes)}` : ''}</p>
+          <p className="text-sm text-muted">
+            {estimate.image_count === 1
+              ? t('{count} photo', { count: estimate.image_count })
+              : t('{count} photos', { count: estimate.image_count })} · {estimate.video_count === 1
+              ? t('{count} video', { count: estimate.video_count })
+              : t('{count} videos', { count: estimate.video_count })}
+            {videoOnly ? ` · ${sizeLabel(estimate.original_size_bytes)}` : ''}
+          </p>
         ) : null}
         {!loading && estimate && estimate.publication_pending_count > 0 ? (
-          <p className="text-sm text-muted">{estimate.publication_pending_count} {estimate.publication_pending_count === 1 ? 'photo unavailable' : 'photos unavailable'} {t('for publishing. Publishing files are not available yet. Full-size files remain available.')}</p>
+          <p className="text-sm text-muted">
+            {estimate.publication_pending_count === 1
+              ? t('{count} photo unavailable for publishing. Publishing files are not available yet. Full-size files remain available.', { count: estimate.publication_pending_count })
+              : t('{count} photos unavailable for publishing. Publishing files are not available yet. Full-size files remain available.', { count: estimate.publication_pending_count })}
+          </p>
         ) : null}
         {!loading && empty ? <p role="status" className="text-sm text-muted">{t('No downloadable files')}</p> : null}
         {error ? (
           <div role="alert" className="rounded-xl bg-danger/10 p-3 text-sm text-danger">
-            <p>{error}</p>
+            <p>{localizeApiError(error, 'An unexpected error occurred.')}</p>
             {!estimate ? <button type="button" onClick={() => setRetry((value) => value + 1)} className="mt-2 min-h-11 underline underline-offset-4">{t('Retry estimate')}</button> : null}
           </div>
         ) : null}

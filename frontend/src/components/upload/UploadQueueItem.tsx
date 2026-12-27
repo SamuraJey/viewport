@@ -13,9 +13,10 @@ import {
 } from '../../constants/upload';
 import type { UploadJob } from '../../types';
 import { getUploadValidationError, isResizableOversizedImage } from '../../features/upload/intake';
-import { t } from '../../i18n';
+import { t, translateKnownMessage } from '../../i18n';
 
 interface UploadQueueItemProps {
+  locale?: string;
   job: UploadJob;
   index: number;
   totalCount: number;
@@ -156,7 +157,7 @@ export const UploadQueueItem = memo(function UploadQueueItem({
           {...listeners}
           disabled={reorderDisabled}
           className="absolute left-2 top-2 z-20 inline-flex h-10 w-10 touch-none cursor-grab items-center justify-center rounded-full bg-black/55 text-white shadow-sm backdrop-blur-sm transition-colors hover:bg-black/80 focus:cursor-grabbing focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-35"
-          aria-label={t('Reorder {displayedName}, position {value2} of {totalCount}', { displayedName, value2: index + 1, totalCount })}
+          aria-label={t('Reorder {displayedName}, position {position} of {totalCount}', { displayedName, position: index + 1, totalCount })}
           title={t('Drag or use the keyboard to reorder')}
           data-upload-control="reorder"
         >
@@ -215,7 +216,7 @@ export const UploadQueueItem = memo(function UploadQueueItem({
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-muted">
           <span>
             {canResize
-              ? t('{value1} → ≤ {MAX_UPLOAD_FILE_SIZE_MB} MB', { value1: formatFileSize(job.file.size), MAX_UPLOAD_FILE_SIZE_MB })
+              ? t('{formattedFileSize} → ≤ {maxUploadFileSizeMb} MB', { formattedFileSize: formatFileSize(job.file.size), maxUploadFileSizeMb: MAX_UPLOAD_FILE_SIZE_MB })
               : formatFileSize(job.file.size)}
           </span>
           {job.renameWarning && (
@@ -225,7 +226,7 @@ export const UploadQueueItem = memo(function UploadQueueItem({
         </div>
 
         {visibleError && (
-          <p className="mt-1.5 text-xs font-semibold leading-5 text-danger">{t(visibleError)}</p>
+          <p className="mt-1.5 text-xs font-semibold leading-5 text-danger">{translateKnownMessage(visibleError, 'An unexpected error occurred.')}</p>
         )}
 
         {job.status === 'uploading' && (

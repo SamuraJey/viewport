@@ -6,7 +6,7 @@ import { shareLinkService } from '../services/shareLinkService';
 import { useConfirmation } from '../features/confirmation/useConfirmation';
 import { useErrorHandler } from './useErrorHandler';
 import { useModal } from './useModal';
-import { handleApiError } from '../lib/errorHandling';
+import { apiErrorFeedback, handleApiError, localizeError, type ErrorFeedback } from '../lib/errorHandling';
 import { toast } from 'sonner';
 import { OwnerGalleryPageCache } from '../features/gallery-management/ownerGalleryPageCache';
 import type { AppearanceDraft } from '../types/appearance';
@@ -21,7 +21,7 @@ import type {
   ShareLinkUpdateRequest,
   SortOrder,
 } from '../types';
-import { t } from '../i18n';
+import { t, translateKnownMessage } from '../i18n';
 
 interface UseGalleryActionsProps {
   galleryId: string;
@@ -51,7 +51,7 @@ export const useGalleryActions = ({
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isLoadingPhotos, setIsLoadingPhotos] = useState(false);
   const [isLoadingShareLinks, setIsLoadingShareLinks] = useState(false);
-  const [shareLinksError, setShareLinksError] = useState('');
+  const [shareLinksError, setShareLinksError] = useState<ErrorFeedback | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [actionInfo, setActionInfo] = useState('');
   const [isCreatingLink, setIsCreatingLink] = useState(false);
@@ -134,12 +134,12 @@ export const useGalleryActions = ({
       if (isInitial) {
         setIsLoadingShareLinks(true);
       }
-      setShareLinksError('');
+      setShareLinksError(null);
       try {
         const links = await shareLinkService.getShareLinks(galleryId);
         setShareLinks(links);
       } catch (err) {
-        setShareLinksError(t(handleApiError(err).message) || t('Failed to load share links'));
+        setShareLinksError(apiErrorFeedback(err, 'Failed to load share links'));
       } finally {
         if (isInitial) {
           setIsLoadingShareLinks(false);
@@ -224,7 +224,10 @@ export const useGalleryActions = ({
     }
 
     if (result.failed_uploads > 0) {
-      setUploadError(t('{failed_uploads} of {total_files} photos failed to upload', { failed_uploads: result.failed_uploads, total_files: result.total_files }));
+      setUploadError(t('{failedCount} of {totalCount} photos failed to upload', {
+        failedCount: result.failed_uploads,
+        totalCount: result.total_files,
+      }));
     }
   };
 
@@ -332,11 +335,12 @@ export const useGalleryActions = ({
 
   const handleDeleteGallery = () => {
     openConfirm({
-      title: t('Delete Gallery'),
-      message:
-        t('Are you sure you want to delete this gallery and all its contents? This action cannot be undone.'),
+      copy: () => ({
+        title: t('Delete Gallery'),
+        message: t('Are you sure you want to delete this gallery and all its contents? This action cannot be undone.'),
+        confirmText: t('Delete'),
+      }),
       isDangerous: true,
-      confirmText: t('Delete'),
       onConfirm: async () => {
         try {
           await galleryService.deleteGallery(galleryId);
@@ -346,7 +350,7 @@ export const useGalleryActions = ({
           toast.success(t('Gallery deleted'));
         } catch (err) {
           handleError(err);
-          toast.error(t(handleApiError(err).message));
+          toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
           throw err;
         }
       },
@@ -369,7 +373,7 @@ export const useGalleryActions = ({
       toast.success(t('Download started'));
     } catch (err) {
       handleError(err, { redirect: false });
-      toast.error(t(handleApiError(err).message));
+      toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
       throw err;
     } finally {
       releaseZipDownloadLock();
@@ -382,10 +386,11 @@ export const useGalleryActions = ({
     clearError();
     setActionInfo('');
     openConfirm({
-      title: t('Prepare publication files?'),
-      message:
-        t('This will generate publishing JPEGs for every eligible photo in this gallery. Generation uses server processing time; photos that already have publication files are skipped.'),
-      confirmText: t('Prepare files'),
+      copy: () => ({
+        title: t('Prepare publication files?'),
+        message: t('This will generate publishing JPEGs for every eligible photo in this gallery. Generation uses server processing time; photos that already have publication files are skipped.'),
+        confirmText: t('Prepare files'),
+      }),
       onConfirm: async () => {
         await requestPublicationConfirmRef.current?.();
       },
@@ -415,7 +420,7 @@ export const useGalleryActions = ({
         return;
       }
       handleError(err, { redirect: false });
-      toast.error(t(handleApiError(err).message));
+      toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
       throw err;
     } finally {
       setIsPreparingPublication(false);
@@ -440,7 +445,7 @@ export const useGalleryActions = ({
       toast.success(t('Download started'));
     } catch (err) {
       handleError(err, { redirect: false });
-      toast.error(t(handleApiError(err).message));
+      toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
       throw err;
     } finally {
       releaseZipDownloadLock();
@@ -457,7 +462,7 @@ export const useGalleryActions = ({
         toast.success(t('Download started'));
       } catch (err) {
         handleError(err, { redirect: false });
-        toast.error(t(handleApiError(err).message));
+        toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
         throw err;
       }
     },
@@ -488,7 +493,7 @@ export const useGalleryActions = ({
         return;
       }
       handleError(err);
-      toast.error(t(handleApiError(err).message));
+      toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
     }
   };
 
@@ -504,7 +509,7 @@ export const useGalleryActions = ({
       toast.success(t('Cover photo removed'));
     } catch (err) {
       handleError(err);
-      toast.error(t(handleApiError(err).message));
+      toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
     }
   };
 
@@ -516,20 +521,18 @@ export const useGalleryActions = ({
       await fetchShareLinks(false);
       toast.success(t('Share link created'));
       return created;
-    } catch (err) {
-      handleError(err);
-      toast.error(t(handleApiError(err).message));
-      throw err;
     } finally {
       setIsCreatingLink(false);
     }
   };
   const handleDeleteShareLink = (linkId: string) => {
     openConfirm({
-      title: t('Delete Share Link'),
-      message: t('Are you sure you want to delete this share link?'),
+      copy: () => ({
+        title: t('Delete Share Link'),
+        message: t('Are you sure you want to delete this share link?'),
+        confirmText: t('Delete'),
+      }),
       isDangerous: true,
-      confirmText: t('Delete'),
       onConfirm: async () => {
         try {
           await shareLinkService.deleteShareLink(galleryId, linkId);
@@ -537,7 +540,7 @@ export const useGalleryActions = ({
           toast.success(t('Share link deleted'));
         } catch (err) {
           handleError(err);
-          toast.error(t(handleApiError(err).message));
+          toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
           throw err;
         }
       },
@@ -549,15 +552,9 @@ export const useGalleryActions = ({
     payload: ShareLinkUpdateRequest,
   ): Promise<void> => {
     clearError();
-    try {
-      await shareLinkService.updateShareLink(galleryId, linkId, payload);
-      await fetchShareLinks(false);
-      toast.success(t('Share link updated'));
-    } catch (err) {
-      handleError(err);
-      toast.error(t(handleApiError(err).message));
-      throw err;
-    }
+    await shareLinkService.updateShareLink(galleryId, linkId, payload);
+    await fetchShareLinks(false);
+    toast.success(t('Share link updated'));
   };
 
   const handleRenamePhoto = (photoId: string, currentFilename: string) => {
@@ -597,10 +594,12 @@ export const useGalleryActions = ({
 
   const handleDeletePhoto = (photoId: string) => {
     openConfirm({
-      title: t('Delete Photo'),
-      message: t('Are you sure you want to delete this photo? This action cannot be undone.'),
+      copy: () => ({
+        title: t('Delete Photo'),
+        message: t('Are you sure you want to delete this photo? This action cannot be undone.'),
+        confirmText: t('Delete'),
+      }),
       isDangerous: true,
-      confirmText: t('Delete'),
       onConfirm: async () => {
         try {
           await photoService.deletePhoto(galleryId, photoId);
@@ -615,7 +614,7 @@ export const useGalleryActions = ({
             return;
           }
           handleError(err);
-          toast.error(t(handleApiError(err).message));
+          toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
           throw err;
         }
       },
@@ -623,11 +622,16 @@ export const useGalleryActions = ({
   };
 
   const handleDeleteMultiplePhotos = (selectedIds: Set<string>, clearSelection: () => void) => {
+    const count = selectedIds.size;
     openConfirm({
-      title: t('Delete Photos'),
-      message: (selectedIds.size === 1 ? t('Are you sure you want to delete {count} photo? This action cannot be undone.', { count: selectedIds.size }) : t('Are you sure you want to delete {count} photos? This action cannot be undone.', { count: selectedIds.size })),
+      copy: () => ({
+        title: t('Delete Photos'),
+        message: count === 1
+          ? t('Are you sure you want to delete {count} photo? This action cannot be undone.', { count })
+          : t('Are you sure you want to delete {count} photos? This action cannot be undone.', { count }),
+        confirmText: t('Delete'),
+      }),
       isDangerous: true,
-      confirmText: t('Delete'),
       onConfirm: async () => {
         const selectedPhotoIds = Array.from(selectedIds);
         let result: Awaited<ReturnType<typeof photoService.deletePhotos>>;
@@ -635,7 +639,7 @@ export const useGalleryActions = ({
           result = await photoService.deletePhotos(galleryId, selectedPhotoIds);
         } catch (err) {
           handleError(err);
-          toast.error(t(handleApiError(err).message));
+          toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
           throw err;
         }
 
@@ -671,7 +675,7 @@ export const useGalleryActions = ({
             (result.failed_ids.length === 1 ? t('Failed to enqueue deletion for {count} photo.', { count: result.failed_ids.length }) : t('Failed to enqueue deletion for {count} photos.', { count: result.failed_ids.length })),
           );
           handleError(enqueueError);
-          toast.error(t(enqueueError.message));
+          toast.error(enqueueError.message);
           throw enqueueError;
         }
       },
@@ -687,7 +691,7 @@ export const useGalleryActions = ({
     isInitialLoading,
     isLoadingPhotos,
     isLoadingShareLinks,
-    shareLinksError,
+    shareLinksError: localizeError(shareLinksError),
     uploadError,
     setUploadError,
     actionInfo,

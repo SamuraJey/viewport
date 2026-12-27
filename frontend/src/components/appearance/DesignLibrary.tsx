@@ -76,16 +76,14 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
     if (deleting) requestAnimationFrame(() => saveButton.current?.focus());
   }
 
-  function card(item: Pick<AppearanceTemplate, 'name' | 'style'> | AppearanceTemplate) {
-    const { name, style } = item;
-    const template = 'id' in item ? item : null;
+  function card(id: string, name: string, style: AppearanceTemplate['style'], template?: AppearanceTemplate) {
     const block = style.cover_display_option === 'text_block';
     const active = sameStyle(draft, style);
-    const isDefault = !template && name === 'Default';
+    const isDefault = !template && id === 'default';
     const Scheme = style.public_color_scheme === 'dark' ? Moon : Sun;
     return (
       <li
-        key={template?.id ?? name}
+        key={id}
         className={`relative min-w-0 ${isDefault ? 'col-span-2' : ''}`}
       >
         <button
@@ -155,7 +153,7 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
           <h3 className="font-bold">{t('Presets')}</h3>
           <span className="text-sm text-muted">{getStyleName(draft)}</span>
         </div>
-        <ul className="grid grid-cols-2 gap-3">{APPEARANCE_PRESETS.map(card)}</ul>
+        <ul className="grid grid-cols-2 gap-3">{APPEARANCE_PRESETS.map(({ id, name, style }) => card(id, name, style))}</ul>
       </section>
       <section className="space-y-3">
         <h3 className="font-bold">{t('My templates')}</h3>
@@ -188,7 +186,9 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
             </button>
           </div>
         )}
-        {templates.length > 0 && <ul className="grid grid-cols-2 gap-2">{templates.map(card)}</ul>}
+        {templates.length > 0 && (
+          <ul className="grid grid-cols-2 gap-2">{templates.map(template => card(template.id, template.name, template.style, template))}</ul>
+        )}
       </section>
       {dialog.isOpen && (
         <TemplateDialog

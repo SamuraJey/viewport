@@ -14,8 +14,8 @@ interface CoverToolsProps extends Pick<AppearanceEditorProps, 'onLoadCoverPhotos
 }
 
 const axes = [
-  ['cover_focal_x', t('Horizontal focus')],
-  ['cover_focal_y', t('Vertical focus')],
+  ['cover_focal_x', 'Horizontal focus'],
+  ['cover_focal_y', 'Vertical focus'],
 ] as const;
 
 const option =
@@ -122,26 +122,29 @@ export function CoverTools({
               style={{ left: `${draft.cover_focal_x}%`, top: `${draft.cover_focal_y}%` }}
             />
           </div>
-          {axes.map(([key, label]) => (
-            <label key={key} className="block text-sm">
-              <span className="flex justify-between gap-2">
-                {label}
-                <span aria-hidden="true" className="tabular-nums text-muted">
-                  {draft[key]}%
+          {axes.map(([key, message]) => {
+            const label = t(message);
+            return (
+              <label key={key} className="block text-sm">
+                <span className="flex justify-between gap-2">
+                  {label}
+                  <span aria-hidden="true" className="tabular-nums text-muted">
+                    {draft[key]}%
+                  </span>
                 </span>
-              </span>
-              <input
-                type="range"
-                aria-label={label}
-                min={0}
-                max={100}
-                step={0.1}
-                value={draft[key]}
-                className="block h-11 w-full cursor-pointer accent-accent focus-visible:ring-2 focus-visible:ring-accent"
-                onChange={(event) => onChange({ [key]: event.currentTarget.valueAsNumber })}
-              />
-            </label>
-          ))}
+                <input
+                  type="range"
+                  aria-label={label}
+                  min={0}
+                  max={100}
+                  step={0.1}
+                  value={draft[key]}
+                  className="block h-11 w-full cursor-pointer accent-accent focus-visible:ring-2 focus-visible:ring-accent"
+                  onChange={(event) => onChange({ [key]: event.currentTarget.valueAsNumber })}
+                />
+              </label>
+            );
+          })}
         </section>
       )}
 

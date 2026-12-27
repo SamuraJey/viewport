@@ -1,8 +1,9 @@
 import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { CommandPalette } from '../../../components/command/CommandPalette';
+import { changeLocale } from '../../../i18n';
 import type { ProjectListResponse, ShareLinksDashboardResponse } from '../../../types';
 
 vi.mock('../../../services/projectService', () => ({
@@ -34,6 +35,8 @@ describe('CommandPalette', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+
+  afterEach(async () => { await act(() => changeLocale('en-US')); });
 
   it('renders the command palette with sections and dynamic data', async () => {
     getProjects.mockResolvedValue({
@@ -108,6 +111,28 @@ describe('CommandPalette', () => {
     // Clicking 'Go to dashboard' closes the palette
     await userEvent.click(screen.getByRole('option', { name: /go to dashboard/i }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('matches translated command names after switching while the palette is open', async () => {
+    getProjects.mockResolvedValue({ projects: [], total: 0, page: 1, size: 5 });
+    getOwnerShareLinks.mockResolvedValue({
+      share_links: [], total: 0, page: 1, size: 5,
+      has_daily_history: false,
+      summary: { views: 0, zip_downloads: 0, single_downloads: 0, active_links: 0 },
+    });
+    const user = userEvent.setup();
+    render(<MemoryRouter><CommandPalette open onOpenChange={vi.fn()} /></MemoryRouter>);
+    const input = screen.getByRole('combobox');
+    await user.type(input, 'переключить тему');
+    expect(screen.queryByRole('option', { name: /toggle theme/i })).not.toBeInTheDocument();
+
+    await act(() => changeLocale('ru-RU'));
+
+    expect(screen.getByRole('combobox')).toBe(input);
+    expect(input).toHaveValue('переключить тему');
+    expect(await screen.findByRole('option', { name: /Переключить тему/ })).toBeInTheDocument();
+    expect(getProjects).toHaveBeenCalledOnce();
+    expect(getOwnerShareLinks).toHaveBeenCalledOnce();
   });
 
   it('surfaces a role=alert error message when both sources fail', async () => {

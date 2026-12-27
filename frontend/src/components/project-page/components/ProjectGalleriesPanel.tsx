@@ -110,7 +110,7 @@ export const ProjectGalleriesPanel = ({
           </p>
           <AppPopover
             className="relative shrink-0"
-            buttonAriaLabel="Project share delivery rules"
+            buttonAriaLabel={t('Project share delivery rules')}
             buttonClassName="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-border/45 bg-surface-1 px-3 text-sm font-semibold text-text transition-colors hover:border-accent/40 hover:text-accent focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent dark:border-border/30 dark:bg-surface-dark-1"
             buttonContent={
               <>

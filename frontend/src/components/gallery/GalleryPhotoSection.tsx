@@ -9,7 +9,7 @@ import type { PhotoUploaderHandle } from '../PhotoUploader';
 import { formatFileSize } from '../../lib/utils';
 import type { GalleryPhoto } from '../../types';
 import { Skeleton } from '../ui/Skeleton';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 
 interface GalleryPagination {
   page: number;
@@ -113,6 +113,7 @@ const GalleryPhotoSectionComponent = ({
   actions,
   rotation,
 }: GalleryPhotoSectionProps) => {
+  const locale = useLocale();
   // Keep existing content available during refresh/upload/rotation revalidation.
   const shouldShowGridSkeleton = state.isLoadingPhotos && state.photoUrls.length === 0;
   const latestActions = React.useRef(actions);
@@ -218,6 +219,7 @@ const GalleryPhotoSectionComponent = ({
               // while replacing all photo props; image state is URL-scoped.
               key={`photo-slot-${index}`}
               photo={photo}
+              locale={locale}
               index={index}
               isSelectionMode={state.isSelectionMode}
               isSelected={selection.isPhotoSelected(photo.id)}

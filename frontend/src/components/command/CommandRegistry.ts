@@ -24,7 +24,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
   return [
     {
       id: 'go-dashboard',
-      label: t('Go to dashboard'),
+      get label() { return t('Go to dashboard'); },
       group: 'navigation',
       icon: Home,
       shortcut: ['g', 'd'],
@@ -33,7 +33,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'go-share-links',
-      label: t('Go to share links'),
+      get label() { return t('Go to share links'); },
       group: 'navigation',
       icon: Share2,
       shortcut: ['g', 's'],
@@ -42,7 +42,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'new-project',
-      label: t('Create new project'),
+      get label() { return t('Create new project'); },
       group: 'actions',
       icon: FolderPlus,
       shortcut: ['n'],
@@ -51,7 +51,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'focus-search',
-      label: t('Focus search'),
+      get label() { return t('Focus search'); },
       group: 'actions',
       icon: Search,
       shortcut: ['/'],
@@ -60,7 +60,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'toggle-theme',
-      label: t('Toggle theme'),
+      get label() { return t('Toggle theme'); },
       group: 'theme',
       icon: Moon,
       shortcut: ['shift', 't'],
@@ -69,7 +69,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'open-shortcuts',
-      label: t('Keyboard shortcuts'),
+      get label() { return t('Keyboard shortcuts'); },
       group: 'settings',
       icon: Keyboard,
       shortcut: ['?'],
@@ -78,7 +78,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'go-accessibility',
-      label: t('Accessibility settings'),
+      get label() { return t('Accessibility settings'); },
       group: 'settings',
       icon: Accessibility,
       keywords: ['accessibility', 'a11y', 'settings'],
@@ -86,7 +86,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'sign-out',
-      label: t('Sign out'),
+      get label() { return t('Sign out'); },
       group: 'settings',
       icon: LogOut,
       keywords: ['sign out', 'logout', 'exit'],

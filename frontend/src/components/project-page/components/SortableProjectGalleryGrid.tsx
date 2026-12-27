@@ -151,7 +151,10 @@ export const SortableProjectGalleryGrid = ({
           onDragOver: ({ active, over }) => {
             if (!over) return undefined;
             const position = findGalleryPosition(galleries, over.id);
-            return t('{value1} is over{value2}.', { value1: findGallery(galleries, active.id)?.name ?? t('Gallery'), value2: position ? ` position ${position} of ${galleries.length}` : ' another gallery' });
+            const name = findGallery(galleries, active.id)?.name ?? t('Gallery');
+            return position
+              ? t('{name} is over position {position} of {length}.', { name, position, length: galleries.length })
+              : t('{name} is over another gallery.', { name });
           },
           onDragEnd: ({ active, over }) => {
             const name = findGallery(galleries, active.id)?.name ?? t('Gallery');
@@ -161,12 +164,16 @@ export const SortableProjectGalleryGrid = ({
             }
             const position = findGalleryPosition(galleries, over.id);
             if (requiresConfirmation) {
-              return t('{name} reorder requested{value2}. Confirm to apply it.', { name, value2: position ? ` for position ${position} of ${galleries.length}` : '' });
+              return position
+                ? t('{name} reorder requested for position {position} of {length}. Confirm to apply it.', { name, position, length: galleries.length })
+                : t('{name} reorder requested. Confirm to apply it.', { name });
             }
-            return t('{name} was dropped{value2}.', { name, value2: position ? ` at position ${position} of ${galleries.length}` : '' });
+            return position
+              ? t('{name} was dropped at position {position} of {length}.', { name, position, length: galleries.length })
+              : t('{name} was dropped.', { name });
           },
           onDragCancel: ({ active }) =>
-            t('Moving {value1} was cancelled.', { value1: findGallery(galleries, active.id)?.name ?? 'gallery' }),
+            t('Moving {name} was cancelled.', { name: findGallery(galleries, active.id)?.name ?? t('Gallery') }),
         },
       }}
     >

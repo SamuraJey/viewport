@@ -1,15 +1,40 @@
-import { locale, t } from '../../i18n';
+import { getLocale, t } from '../../i18n';
 import type { ShareLinkDashboardItem } from '../../types';
 import { resetScrollForBreadcrumbNavigation } from '../share-link-detail/utils';
 
 export { resetScrollForBreadcrumbNavigation };
 
-export const numberFormatter = new Intl.NumberFormat(locale);
-
-export const compactFormatter = new Intl.NumberFormat(locale, {
+let formatterLocale = getLocale();
+let numberInstance = new Intl.NumberFormat(formatterLocale);
+let compactInstance = new Intl.NumberFormat(formatterLocale, {
   notation: 'compact',
   maximumFractionDigits: 1,
 });
+
+const refreshFormatters = () => {
+  const currentLocale = getLocale();
+  if (formatterLocale === currentLocale) return;
+  formatterLocale = currentLocale;
+  numberInstance = new Intl.NumberFormat(currentLocale);
+  compactInstance = new Intl.NumberFormat(currentLocale, {
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  });
+};
+
+export const numberFormatter = {
+  format(value?: number | bigint) {
+    refreshFormatters();
+    return numberInstance.format(value ?? 0);
+  },
+};
+
+export const compactFormatter = {
+  format(value?: number | bigint) {
+    refreshFormatters();
+    return compactInstance.format(value ?? 0);
+  },
+};
 
 const parseDateLabelValue = (value: string) => {
   const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -35,7 +60,7 @@ export const formatDateLabel = (value?: string | null, fallback = t('Not set')) 
   if (!value) return fallback;
   const date = parseDateLabelValue(value);
   if (Number.isNaN(date.getTime())) return fallback;
-  return date.toLocaleDateString(locale, {
+  return date.toLocaleDateString(getLocale(), {
     month: 'short',
     day: 'numeric',
     year: 'numeric',

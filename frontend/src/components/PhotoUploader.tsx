@@ -17,7 +17,7 @@ import {
   VIDEO_EXTENSIONS,
 } from '../constants/upload';
 import type { PhotoUploadResponse } from '../types';
-import { t } from '../i18n';
+import { t, translateKnownMessage } from '../i18n';
 
 interface PhotoUploaderProps {
   galleryId: string;
@@ -111,8 +111,8 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
           setError(t('Some files were skipped. Use JPG, PNG, or a supported video format.'));
         } else if (acceptedFiles.length < supportedFiles.length) {
           setError(
-            t('Video files may be up to {MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB.', {
-              MAX_VIDEO_UPLOAD_FILE_SIZE_MB: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
+            t('Video files may be up to {maxVideoUploadFileSizeMb} MB.', {
+              maxVideoUploadFileSizeMb: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
             }),
           );
         } else {
@@ -241,8 +241,8 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
               );
               if (hasOversizedVideo) {
                 setError(
-                  t('Video files may be up to {MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB.', {
-                    MAX_VIDEO_UPLOAD_FILE_SIZE_MB: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
+                  t('Video files may be up to {maxVideoUploadFileSizeMb} MB.', {
+                    maxVideoUploadFileSizeMb: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
                   }),
                 );
               } else if (hasInvalidType) {
@@ -251,14 +251,16 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
                 );
               } else {
                 setError(
-                  rejections[0]?.errors[0]?.message ??
-                    t('Some files could not be added to the upload queue.'),
+                  translateKnownMessage(
+                    rejections[0]?.errors[0]?.message ?? '',
+                    'Some files could not be added to the upload queue.',
+                  ),
                 );
               }
             }}
             noClick={false}
             noKeyboard={false}
-            rootAriaLabel="Upload photos or videos"
+            rootAriaLabel={t('Upload photos or videos')}
             className="block focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface"
           >
             {({ isDragActive, isDragReject, open }) => (

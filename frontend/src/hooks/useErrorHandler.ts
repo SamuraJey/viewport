@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import { useNavigate } from 'react-router';
-import { handleApiError, shouldShowErrorPage, formatErrorMessage } from '../lib/errorHandling';
+import { useLocale } from '../i18n';
+import { handleApiError, shouldShowErrorPage, formatErrorMessage, type ApiError } from '../lib/errorHandling';
 
 interface UseErrorHandlerResult {
   error: string | null;
@@ -11,7 +12,8 @@ interface UseErrorHandlerResult {
 }
 
 export const useErrorHandler = (): UseErrorHandlerResult => {
-  const [error, setError] = useState<string | null>(null);
+  useLocale();
+  const [error, setError] = useState<ApiError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
 
@@ -26,13 +28,12 @@ export const useErrorHandler = (): UseErrorHandlerResult => {
       const apiError = handleApiError(error);
 
       // For certain errors, redirect to error page
-      if (options.redirect !== false && shouldShowErrorPage(error)) {
+      if (options.redirect !== false && shouldShowErrorPage(apiError)) {
         navigate(`/error/${apiError.statusCode}`, { replace: true });
         return;
       }
 
-      // For other errors, show inline error message
-      setError(formatErrorMessage(error));
+      setError(apiError);
     },
     [navigate],
   );
@@ -48,7 +49,7 @@ export const useErrorHandler = (): UseErrorHandlerResult => {
   );
 
   return {
-    error,
+    error: error ? formatErrorMessage(error) : null,
     clearError,
     handleError,
     isLoading,

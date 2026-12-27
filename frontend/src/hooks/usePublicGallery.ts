@@ -1,19 +1,9 @@
-import { t } from '../i18n';
+import { ApiError, handleApiError } from '../lib/errorHandling';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { shareLinkService } from '../services/shareLinkService';
 import type { PublicPhoto, SharedGallery } from '../types';
 
-const PUBLIC_GALLERY_FATAL_STATUSES = new Set([404, 410]);
-const PUBLIC_GALLERY_PASSWORD_STATUS = 401;
-
-const getErrorStatus = (error: unknown): number | undefined => {
-  const status = (error as { response?: { status?: number } } | null)?.response?.status;
-  return typeof status === 'number' ? status : undefined;
-};
-
-const isExpectedPublicGalleryStatus = (status: number | undefined): boolean =>
-  status === PUBLIC_GALLERY_PASSWORD_STATUS ||
-  (typeof status === 'number' && PUBLIC_GALLERY_FATAL_STATUSES.has(status));
+const GALLERY_ACCESS_STATUSES = new Set([401, 404, 410]);
 
 interface UsePublicGalleryProps {
   shareId: string | undefined;
@@ -31,12 +21,13 @@ export const usePublicGallery = ({
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
-  const [error, setError] = useState<string>('');
-  const [errorStatus, setErrorStatus] = useState<number | null>(null);
-  const [isPasswordRequired, setIsPasswordRequired] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [paginationError, setPaginationError] = useState<ApiError | null>(null);
+  const [unlockError, setUnlockError] = useState<ApiError | null>(null);
   const [isVerifyingPassword, setIsVerifyingPassword] = useState(false);
   const [passwordVersion, setPasswordVersion] = useState(0);
   const requestControllerRef = useRef<AbortController | null>(null);
+  const unlockControllerRef = useRef<AbortController | null>(null);
 
   const startRequest = useCallback(() => {
     requestControllerRef.current?.abort();
@@ -45,21 +36,19 @@ export const usePublicGallery = ({
     return controller;
   }, []);
 
-  const fetchGalleryData = useCallback(async (): Promise<boolean> => {
+  const fetchGalleryData = useCallback(async () => {
     if (!shareId) {
-      setError(t('Invalid share link'));
-      setErrorStatus(400);
+      setError(new ApiError(400, 'Invalid share link'));
       setHasMore(false);
       setIsLoading(false);
-      return false;
+      return;
     }
 
     const controller = startRequest();
     try {
       setIsLoading(true);
-      setError('');
-      setErrorStatus(null);
-      setIsPasswordRequired(false);
+      setError(null);
+      setPaginationError(null);
       setIsLoadingMore(false);
       setHasMore(false);
       const data = await shareLinkService.getSharedGallery(
@@ -71,45 +60,36 @@ export const usePublicGallery = ({
         },
         controller.signal,
       );
+      if (controller.signal.aborted) return;
 
       setGallery(data);
       const loadedPhotos = data.scope_type === 'project' ? [] : data.photos || [];
       setPhotos(loadedPhotos);
       setHasMore(loadedPhotos.length === photosPerPage);
-      return true;
     } catch (err) {
       if (controller.signal.aborted) {
-        return false;
+        return;
       }
 
-      const status = getErrorStatus(err);
-      if (!isExpectedPublicGalleryStatus(status)) {
+      const apiError = handleApiError(err);
+      if (!GALLERY_ACCESS_STATUSES.has(apiError.statusCode) && apiError.statusCode !== 429) {
         console.error('Failed to fetch shared gallery:', err);
       }
-      setErrorStatus(status ?? null);
-      if (status === PUBLIC_GALLERY_PASSWORD_STATUS) {
-        setIsPasswordRequired(true);
-        setHasMore(false);
-        setError(t('Password required'));
-      } else {
-        if (status && PUBLIC_GALLERY_FATAL_STATUSES.has(status)) {
-          setHasMore(false);
-        }
-        setError(status === 410 ? t('Share link has expired') : t('Gallery not found'));
-      }
-      return false;
+      setError(apiError);
     } finally {
       if (!controller.signal.aborted) {
+        requestControllerRef.current = null;
         setIsLoading(false);
       }
     }
   }, [galleryId, shareId, photosPerPage, startRequest]);
 
   const loadMorePhotos = useCallback(async () => {
-    if (isLoadingMore || !hasMore || !shareId) return;
+    if (requestControllerRef.current || !hasMore || !shareId) return;
 
     const controller = startRequest();
     setIsLoadingMore(true);
+    setPaginationError(null);
     try {
       const currentOffset = photos.length;
       const moreData = await shareLinkService.getSharedGallery(
@@ -121,6 +101,7 @@ export const usePublicGallery = ({
         },
         controller.signal,
       );
+      if (controller.signal.aborted) return;
 
       const newPhotos = moreData.scope_type === 'project' ? [] : moreData.photos || [];
       setPhotos((prev) => [...prev, ...newPhotos]);
@@ -130,22 +111,16 @@ export const usePublicGallery = ({
         return;
       }
 
-      const status = getErrorStatus(err);
-      if (!isExpectedPublicGalleryStatus(status)) {
-        console.error('Failed to load more photos:', err);
-      }
-      if (status === PUBLIC_GALLERY_PASSWORD_STATUS) {
-        setErrorStatus(status);
-        setIsPasswordRequired(true);
+      const apiError = handleApiError(err);
+      if (GALLERY_ACCESS_STATUSES.has(apiError.statusCode)) {
+        setError(apiError);
         setHasMore(false);
-        setError(t('Password required'));
-      } else if (status && PUBLIC_GALLERY_FATAL_STATUSES.has(status)) {
-        setErrorStatus(status);
-        setHasMore(false);
-        setError(status === 410 ? t('Share link has expired') : t('Gallery not found'));
+      } else {
+        setPaginationError(apiError);
       }
     } finally {
       if (!controller.signal.aborted) {
+        requestControllerRef.current = null;
         setIsLoadingMore(false);
       }
     }
@@ -153,7 +128,6 @@ export const usePublicGallery = ({
     galleryId,
     shareId,
     photos.length,
-    isLoadingMore,
     hasMore,
     photosPerPage,
     startRequest,
@@ -162,38 +136,48 @@ export const usePublicGallery = ({
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
-      if (!cancelled) void fetchGalleryData();
+      if (cancelled) return;
+      setUnlockError(null);
+      setIsVerifyingPassword(false);
+      void fetchGalleryData();
     });
     return () => {
       cancelled = true;
       requestControllerRef.current?.abort();
+      requestControllerRef.current = null;
+      unlockControllerRef.current?.abort();
+      unlockControllerRef.current = null;
     };
   }, [fetchGalleryData]);
 
   const submitPassword = useCallback(
     async (password: string) => {
-      if (!shareId) return false;
+      if (!shareId || unlockControllerRef.current) return false;
+      const controller = new AbortController();
+      unlockControllerRef.current = controller;
+      setUnlockError(null);
       setIsVerifyingPassword(true);
       try {
         await shareLinkService.unlockSharedGallery(shareId, password);
-        const unlocked = await fetchGalleryData();
-        if (unlocked) {
-          setPasswordVersion((current) => current + 1);
-        }
-        return unlocked;
+        if (controller.signal.aborted) return false;
+        setPasswordVersion((current) => current + 1);
+        await fetchGalleryData();
+        return !controller.signal.aborted;
       } catch (err) {
-        const status = getErrorStatus(err);
-        setErrorStatus(status ?? null);
-        if (status === PUBLIC_GALLERY_PASSWORD_STATUS) {
-          setIsPasswordRequired(true);
-          setError(t('Password required'));
-        } else if (status && PUBLIC_GALLERY_FATAL_STATUSES.has(status)) {
-          setError(status === 410 ? t('Share link has expired') : t('Gallery not found'));
+        if (controller.signal.aborted) return false;
+        const apiError = handleApiError(err);
+        if (apiError.statusCode === 404 || apiError.statusCode === 410) {
+          setError(apiError);
           setHasMore(false);
+        } else {
+          setUnlockError(apiError);
         }
         return false;
       } finally {
-        setIsVerifyingPassword(false);
+        if (!controller.signal.aborted) {
+          unlockControllerRef.current = null;
+          setIsVerifyingPassword(false);
+        }
       }
     },
     [fetchGalleryData, shareId],
@@ -206,11 +190,12 @@ export const usePublicGallery = ({
     isLoadingMore,
     hasMore,
     error,
-    errorStatus,
-    isPasswordRequired,
+    paginationError,
+    unlockError,
     isVerifyingPassword,
     passwordVersion,
     submitPassword,
     loadMorePhotos,
+    reloadGallery: fetchGalleryData,
   };
 };

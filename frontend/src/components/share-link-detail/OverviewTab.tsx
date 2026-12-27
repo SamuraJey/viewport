@@ -34,7 +34,7 @@ export interface OverviewTabProps {
   latestPoint: AnalyticsPoint | null;
   onNavigateToAnalytics: () => void;
   onNavigateToSelection: () => void;
-  numberFormatter: Intl.NumberFormat;
+  numberFormatter: Pick<Intl.NumberFormat, 'format'>;
   formatDay: (isoDay: string) => string;
 }
 

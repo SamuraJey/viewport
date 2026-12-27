@@ -20,6 +20,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../i18n';
 
 interface UploadQueueListProps {
+  locale?: string;
   jobs: UploadJob[];
   jobIds?: string[];
   reorderDisabled?: boolean;
@@ -46,6 +47,7 @@ const KEYBOARD_OPTIONS = {
 };
 
 export const UploadQueueList = ({
+  locale,
   jobs,
   jobIds,
   reorderDisabled = false,
@@ -57,6 +59,7 @@ export const UploadQueueList = ({
   onRemove,
   onResize,
 }: UploadQueueListProps) => {
+  const currentLocale = locale;
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const latestActions = useRef({ onRetry, onRemove, onResize });
@@ -117,6 +120,7 @@ export const UploadQueueList = ({
           key={job.id}
           job={job}
           index={start + offset}
+          locale={currentLocale}
           totalCount={jobs.length}
           reorderDisabled={reorderDisabled}
           actionsDisabled={actionsDisabled}
@@ -142,20 +146,20 @@ export const UploadQueueList = ({
         },
         announcements: {
           onDragStart: ({ active }) =>
-            t('Picked up {value1}.', { value1: jobs.find((job) => job.id === active.id)?.filename ?? 'file' }),
+            t('Picked up {fileName}.', { fileName: jobs.find((job) => job.id === active.id)?.filename ?? t('File') }),
           onDragOver: ({ active, over }) => {
             if (!over) return undefined;
             const name = jobs.find((job) => job.id === active.id)?.filename ?? t('File');
             const position = findPosition(jobs, over.id);
-            return t('{name} is over position {value2} of {length}.', { name, value2: position ?? 'unknown', length: jobs.length });
+            return t('{name} is over position {position} of {length}.', { name, position: position ?? t('Unknown'), length: jobs.length });
           },
           onDragEnd: ({ active, over }) => {
             const name = jobs.find((job) => job.id === active.id)?.filename ?? t('File');
             if (!over) return t('{name} was not moved.', { name });
-            return t('{name} was placed at position {value2} of {length}.', { name, value2: findPosition(jobs, over.id) ?? 'unknown', length: jobs.length });
+            return t('{name} was placed at position {position} of {length}.', { name, position: findPosition(jobs, over.id) ?? t('Unknown'), length: jobs.length });
           },
           onDragCancel: ({ active }) =>
-            t('Moving {value1} was cancelled.', { value1: jobs.find((job) => job.id === active.id)?.filename ?? 'file' }),
+            t('Moving {fileName} was cancelled.', { fileName: jobs.find((job) => job.id === active.id)?.filename ?? t('File') }),
         },
       }}
     >

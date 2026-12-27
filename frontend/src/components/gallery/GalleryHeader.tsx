@@ -29,7 +29,7 @@ import { formatDateOnly, formatFileSize } from '../../lib/utils';
 import type { GalleryDetail, GalleryPhotoSortBy, SortOrder } from '../../types';
 import { AppPopover } from '../ui/AppPopover';
 import { GallerySortControl } from './GallerySortControl';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 
 interface SortOption {
   value: `${GalleryPhotoSortBy}:${SortOrder}`;
@@ -44,7 +44,7 @@ const toSortValue = ({ sortBy, sortOrder }: { sortBy: GalleryPhotoSortBy; sortOr
   `${sortBy}:${sortOrder}` as SortOption['value'];
 const DEFAULT_PRIVATE_SORT = toSortValue(DEFAULT_PRIVATE_SORT_STATE);
 
-const SORT_OPTIONS: SortOption[] = [
+const getSortOptions = (): SortOption[] => [
   { value: 'original_filename:asc', label: t('Filename (A to Z)'), shortLabel: t('Name A–Z') },
   { value: 'original_filename:desc', label: t('Filename (Z to A)'), shortLabel: t('Name Z–A') },
   { value: 'uploaded_at:desc', label: t('Date (new to old)'), shortLabel: t('Newest') },
@@ -280,11 +280,13 @@ export const GalleryHeader = ({
     return () => observer.disconnect();
   }, []);
 
+  useLocale();
+  const sortOptions = getSortOptions();
   const activeSortValue = `${sortBy}:${sortOrder}` as SortOption['value'];
   const activePublicSortValue = `${publicSortBy}:${publicSortOrder}` as SortOption['value'];
   const activeSortLabel =
-    SORT_OPTIONS.find((option) => option.value === activeSortValue)?.label ||
-    SORT_OPTIONS.find((option) => option.value === DEFAULT_PRIVATE_SORT)!.label;
+    sortOptions.find((option) => option.value === activeSortValue)?.label ||
+    sortOptions.find((option) => option.value === DEFAULT_PRIVATE_SORT)!.label;
 
   const resolvedTitle = title || gallery.name || t('Gallery #{id}', { id: gallery.id });
   const shownPhotoCount = isLoadingPhotos
@@ -389,7 +391,7 @@ export const GalleryHeader = ({
                   <AppPopover
                     className="relative"
                     buttonRef={uploadSplitButtonRef}
-                    buttonAriaLabel="Add photos or folder"
+                    buttonAriaLabel={t('Add photos or folder')}
                     buttonClassName={(open) =>
                       `inline-flex h-11 cursor-pointer items-center justify-center border-l border-accent-foreground/20 min-w-11 px-2.5 text-accent-foreground transition-colors hover:bg-accent-foreground/10 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-accent-foreground ${
                         open ? 'bg-accent-foreground/10' : ''
@@ -439,7 +441,7 @@ export const GalleryHeader = ({
             <AppPopover
               className="relative"
               buttonRef={moreActionsButtonRef}
-              buttonAriaLabel="More gallery actions"
+              buttonAriaLabel={t('More gallery actions')}
               buttonClassName={(open) =>
                 `${compactButtonClass} w-11 px-0 sm:w-auto sm:px-3 border-border/55 bg-surface-1 text-text hover:border-accent/40 hover:text-accent dark:border-border/45 dark:bg-surface-dark-1 ${
                   open ? 'border-accent/45 text-accent' : ''
@@ -613,18 +615,18 @@ export const GalleryHeader = ({
             </button>
             <GallerySortControl
               label={t('My view')}
-              ariaLabel="Sort photos"
+              ariaLabel={t('Sort photos')}
               description={t('Only changes your view of this gallery.')}
               value={activeSortValue}
-              options={SORT_OPTIONS}
+              options={sortOptions}
               onChange={(value) => onSortChange(parseSortValue(value, DEFAULT_PRIVATE_SORT_STATE))}
             />
             <GallerySortControl
               label={t('Public view')}
-              ariaLabel="Public sort"
+              ariaLabel={t('Public sort')}
               description={t('Sets the photo order visitors see on shared links.')}
               value={activePublicSortValue}
-              options={SORT_OPTIONS}
+              options={sortOptions}
               buttonRef={filtersButtonRef}
               isSaving={isSavingPublicSortSettings}
               onChange={(value) =>

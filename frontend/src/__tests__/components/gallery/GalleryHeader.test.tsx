@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode, type RefObject } from 'react';
 import { Link, MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type MockPopoverCloseTarget = HTMLElement | RefObject<HTMLElement | null>;
 type MockPopoverClose = (focusableElement?: MockPopoverCloseTarget) => void;
@@ -66,6 +66,7 @@ vi.mock('../../../components/ui/AppPopover', () => {
 });
 
 import { GalleryHeader } from '../../../components/gallery/GalleryHeader';
+import { changeLocale } from '../../../i18n';
 
 const gallery = {
   id: 'gallery-1',
@@ -97,6 +98,8 @@ const createProps = () => ({
 });
 
 describe('GalleryHeader', () => {
+  afterEach(async () => { await act(() => changeLocale('en-US')); });
+
   it('opens search with focus and clears the filter when closed', async () => {
     const user = userEvent.setup();
     const props = createProps();
@@ -158,7 +161,7 @@ describe('GalleryHeader', () => {
     expect(screen.getByRole('group', { name: /public sort/i })).toBeInTheDocument();
   });
 
-  it('selects public sort directly and closes the popover', async () => {
+  it('keeps the public sort popover and its selected value while translating its options', async () => {
     const user = userEvent.setup();
     const onPublicSortChange = vi.fn();
 
@@ -173,8 +176,11 @@ describe('GalleryHeader', () => {
       'aria-pressed',
       'true',
     );
-    await user.click(screen.getByRole('button', { name: 'Size (small to large)' }));
-    expect(screen.queryByRole('group', { name: /public sort/i })).not.toBeInTheDocument();
+    await act(() => changeLocale('ru-RU'));
+
+    expect(screen.getByRole('button', { name: 'Имя файла: по возрастанию' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Размер: сначала маленькие' }));
+    expect(screen.queryByRole('group', { name: 'Порядок фото для посетителей' })).not.toBeInTheDocument();
 
     await waitFor(() => {
       expect(onPublicSortChange).toHaveBeenCalledWith({ sortBy: 'file_size', sortOrder: 'asc' });

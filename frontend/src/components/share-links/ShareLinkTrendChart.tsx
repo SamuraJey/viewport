@@ -1,4 +1,5 @@
-import { locale, t } from '../../i18n';
+import { useMemo } from 'react';
+import { getLocale, t, useLocale } from '../../i18n';
 import type { ShareLinkDailyPoint } from '../../types';
 
 interface ShareLinkTrendChartProps {
@@ -15,7 +16,6 @@ const PADDING_BOTTOM = 42;
 const DRAWABLE_WIDTH = CHART_WIDTH - PADDING_LEFT - PADDING_RIGHT;
 const DRAWABLE_HEIGHT = CHART_HEIGHT - PADDING_TOP - PADDING_BOTTOM;
 
-const numberFormatter = new Intl.NumberFormat(locale);
 
 const parseIsoDayAsLocalDate = (isoDay: string): Date => {
   const [year, month, day] = isoDay.split('-').map((part) => Number.parseInt(part, 10));
@@ -53,12 +53,14 @@ const pickXAxisLabelIndexes = (pointCount: number): number[] => {
 };
 
 const formatDayShort = (isoDay: string) =>
-  parseIsoDayAsLocalDate(isoDay).toLocaleDateString(locale, {
+  parseIsoDayAsLocalDate(isoDay).toLocaleDateString(getLocale(), {
     month: 'short',
     day: 'numeric',
   });
 
 export const ShareLinkTrendChart = ({ points }: ShareLinkTrendChartProps) => {
+  const locale = useLocale();
+  const numberFormatter = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   if (points.length === 0) {
     return (
       <div className="rounded-2xl border border-border/50 bg-surface-1 p-6 text-sm text-muted dark:bg-surface-dark-1">

@@ -1,4 +1,5 @@
-import { t } from '../../../i18n';
+import { t, useLocale } from '../../../i18n';
+import { apiErrorFeedback, localizeError, type ErrorFeedback } from '../../../lib/errorHandling';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -26,7 +27,7 @@ import type {
 } from './types';
 import {
   DEFAULT_SELECTION_DRAFT,
-  SETTINGS_TABS,
+  getSettingsTabs,
   SHARE_LINK_PASSWORD_MIN_LENGTH,
   SHARE_LINK_PASSWORD_MAX_BYTES,
 } from './constants';
@@ -50,7 +51,7 @@ export type {
   ShareLinkSettingsModalProps,
 } from './types';
 
-const nonFutureExpiryError = t('Choose a future expiration date and time (UTC).');
+const nonFutureExpiryError = 'Choose a future expiration date and time (UTC).';
 
 export const ShareLinkSettingsModal = ({
   isOpen,
@@ -64,19 +65,19 @@ export const ShareLinkSettingsModal = ({
   onSaveSelectionConfig,
   onManageCreated,
 }: ShareLinkSettingsModalProps) => {
+  useLocale();
   const [label, setLabel] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [ttlPreset, setTtlPreset] = useState<TtlPreset>('none');
   const [customExpiresAt, setCustomExpiresAt] = useState('');
   const [passwordMode, setPasswordMode] = useState<PasswordMode>('none');
   const [password, setPassword] = useState('');
-  const [selectionDraft, setSelectionDraft] =
-    useState<SelectionSettingsDraft>(DEFAULT_SELECTION_DRAFT);
+  const [selectionDraft, setSelectionDraft] = useState<SelectionSettingsDraft>(DEFAULT_SELECTION_DRAFT);
   const [createdLink, setCreatedLink] = useState<ShareLink | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isRetryingSelection, setIsRetryingSelection] = useState(false);
-  const [error, setError] = useState('');
-  const [selectionSaveError, setSelectionSaveError] = useState('');
+  const [error, setError] = useState<ErrorFeedback | null>(null);
+  const [selectionSaveError, setSelectionSaveError] = useState<ErrorFeedback | null>(null);
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<SettingsTabId>('link');
   const labelInputRef = useRef<HTMLInputElement>(null);
@@ -100,8 +101,8 @@ export const ShareLinkSettingsModal = ({
   if (isOpen && lastResetKey !== resetKey) {
     setLastResetKey(resetKey);
 
-    setError('');
-    setSelectionSaveError('');
+    setError(null);
+    setSelectionSaveError(null);
     setCopied(false);
     setCreatedLink(null);
     setSelectionDraft(DEFAULT_SELECTION_DRAFT);
@@ -142,10 +143,11 @@ export const ShareLinkSettingsModal = ({
     [selectionDraft],
   );
 
+  const selectionTitle = selectionDraft.list_title.trim();
   const selectionPayload = useMemo<SelectionConfigUpdateRequest>(
     () => ({
       is_enabled: selectionDraft.is_enabled,
-      list_title: selectionDraft.list_title.trim() || DEFAULT_SELECTION_DRAFT.list_title,
+      ...(selectionTitle ? { list_title: selectionTitle } : {}),
       limit_enabled: selectionDraft.limit_enabled,
       limit_value: selectionDraft.limit_enabled && selectionLimit !== null ? selectionLimit : null,
       allow_photo_comments: selectionDraft.allow_photo_comments,
@@ -153,7 +155,7 @@ export const ShareLinkSettingsModal = ({
       require_phone: selectionDraft.require_phone,
       require_client_note: selectionDraft.require_client_note,
     }),
-    [selectionDraft, selectionLimit],
+    [selectionDraft, selectionLimit, selectionTitle],
   );
 
   const normalizedLabel = label.trim();
@@ -241,14 +243,14 @@ export const ShareLinkSettingsModal = ({
       return;
     }
 
-    setError('');
-    setSelectionSaveError('');
+    setError(null);
+    setSelectionSaveError(null);
     setIsSaving(true);
 
     try {
       if (mode === 'create') {
         if (!onCreate) {
-          throw new Error(t('Create handler is unavailable.'));
+          throw new Error('Create handler is unavailable.');
         }
 
         const created = await onCreate(sharePayload);
@@ -261,11 +263,7 @@ export const ShareLinkSettingsModal = ({
           try {
             await onSaveSelectionConfig(created.id, selectionPayload);
           } catch (err) {
-            setSelectionSaveError(
-              err instanceof Error
-                ? t(err.message)
-                : t('Link was created, but selection settings were not saved.'),
-            );
+            setSelectionSaveError(apiErrorFeedback(err, 'Link was created, but selection settings were not saved.'));
             setCreatedLink(created);
             return;
           }
@@ -275,12 +273,12 @@ export const ShareLinkSettingsModal = ({
       }
 
       if (!onSave) {
-        throw new Error(t('Save handler is unavailable.'));
+        throw new Error('Save handler is unavailable.');
       }
       await onSave(sharePayload);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? t(err.message) : t('Failed to save share link settings.'));
+      setError(apiErrorFeedback(err, 'Failed to save share link settings.'));
     } finally {
       setIsSaving(false);
     }
@@ -297,15 +295,13 @@ export const ShareLinkSettingsModal = ({
     }
 
     setIsRetryingSelection(true);
-    setSelectionSaveError('');
+    setSelectionSaveError(null);
 
     try {
       await onSaveSelectionConfig(createdLink.id, selectionPayload);
       onClose();
     } catch (err) {
-      setSelectionSaveError(
-        err instanceof Error ? t(err.message) : t('Failed to save selection settings.'),
-      );
+      setSelectionSaveError(apiErrorFeedback(err, 'Failed to save selection settings.'));
     } finally {
       setIsRetryingSelection(false);
     }
@@ -396,13 +392,13 @@ export const ShareLinkSettingsModal = ({
       ttlPreset={ttlPreset}
       setTtlPreset={(value) => {
         setTtlPreset(value);
-        if (error === nonFutureExpiryError) setError('');
+        if (error === nonFutureExpiryError) setError(null);
       }}
       customExpiresAt={customExpiresAt}
       expirationErrorId={expirationErrorId}
       setCustomExpiresAt={(value) => {
         setCustomExpiresAt(value);
-        if (error === nonFutureExpiryError) setError('');
+        if (error === nonFutureExpiryError) setError(null);
       }}
       passwordMode={passwordMode}
       setPasswordMode={setPasswordMode}
@@ -444,7 +440,7 @@ export const ShareLinkSettingsModal = ({
             : []),
           { id: 'review' as const, label: t('Review'), Icon: Sparkles, panel: reviewPanel },
         ]
-      : SETTINGS_TABS.filter((tab) => !(tab.createOnly && !showSelectionSettings)).map(
+      : getSettingsTabs().filter((tab) => !(tab.createOnly && !showSelectionSettings)).map(
           ({ id, label: tabLabel, Icon }) => ({
             id,
             label: tabLabel,
@@ -529,7 +525,7 @@ export const ShareLinkSettingsModal = ({
 
           {selectionSaveError ? (
             <div className="rounded-2xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-              <p>{selectionSaveError}</p>
+              <p role="alert">{localizeError(selectionSaveError)}</p>
               <button
                 type="button"
                 onClick={() => void handleRetrySelectionSave()}
@@ -624,7 +620,7 @@ export const ShareLinkSettingsModal = ({
                 role="alert"
                 className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger"
               >
-                {error}
+                {localizeError(error)}
               </p>
             ) : null}
           </div>

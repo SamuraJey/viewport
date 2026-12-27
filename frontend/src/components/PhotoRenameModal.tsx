@@ -4,7 +4,7 @@ import { sanitizeFilenameStem, isValidFilenameStem } from '../lib/filenameUtils'
 import { toast } from 'sonner';
 import { AppDrawer } from './ui/AppDrawer';
 import { AppDrawerSection } from './ui/AppDrawerSection';
-import { t } from '../i18n';
+import { t, translateKnownMessage, useLocale } from '../i18n';
 
 export interface PhotoRenameModalProps {
   isOpen: boolean;
@@ -15,6 +15,7 @@ export interface PhotoRenameModalProps {
 
 export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
   ({ isOpen, onClose, currentFilename, onRename }) => {
+    useLocale();
     const [nameWithoutExtension, setNameWithoutExtension] = useState('');
     const [extension, setExtension] = useState('');
     const [isRenaming, setIsRenaming] = useState(false);
@@ -75,8 +76,8 @@ export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
       } catch (err: unknown) {
         const message =
           (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
-          (err instanceof Error ? err.message : t('Failed to rename photo. Please try again.'));
-        toast.error(message);
+          (err instanceof Error ? err.message : 'Failed to rename photo. Please try again.');
+        toast.error(translateKnownMessage(message, 'Failed to rename photo. Please try again.'));
       } finally {
         setIsRenaming(false);
       }
@@ -106,7 +107,7 @@ export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
         eyebrow="Photo metadata"
         icon={<FileText className="h-5 w-5" />}
         initialFocusRef={inputRef}
-        closeLabel="Close rename photo drawer"
+        closeLabel={t('Close rename photo drawer')}
         footer={
           <div className="flex items-center justify-end gap-3">
             <button

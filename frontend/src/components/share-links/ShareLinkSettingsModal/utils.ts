@@ -1,4 +1,4 @@
-import { locale, t } from '../../../i18n';
+import { getLocale, t } from '../../../i18n';
 import type { SelectionSettingsDraft, TtlPreset } from './types';
 import { DEFAULT_SELECTION_DRAFT } from './constants';
 import { parseUtcDateTimeInputValue } from '../shareLinkDateTime';
@@ -48,7 +48,7 @@ export const formatExpirySummary = (expiresAt: string | null): string => {
     return t('Invalid expiration');
   }
 
-  return `${date.toLocaleString(locale, {
+  return `${date.toLocaleString(getLocale(), {
     month: 'short',
     day: 'numeric',
     year: 'numeric',

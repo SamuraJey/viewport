@@ -43,7 +43,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { galleryService } from '../services/galleryService';
 import { projectService } from '../services/projectService';
 import { shareLinkService } from '../services/shareLinkService';
-import { handleApiError } from '../lib/errorHandling';
+import { apiErrorFeedback, localizeError, type ErrorFeedback } from '../lib/errorHandling';
 import { consumePendingFiles, clearPendingFiles } from '../features/upload/pendingFilesQueue';
 import type {
   GalleryPhotoSortBy,
@@ -52,7 +52,7 @@ import type {
   ShareLink,
   SortOrder,
 } from '../types';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 
 const DEFAULT_SORT_BY: GalleryPhotoSortBy = 'original_filename';
 const DEFAULT_SORT_ORDER: SortOrder = 'asc';
@@ -110,6 +110,7 @@ const isSortOrder = (value: string | null): value is SortOrder =>
   value === 'asc' || value === 'desc';
 
 export const GalleryPage = () => {
+  useLocale();
   const navigate = useNavigate();
   const {
     id,
@@ -154,7 +155,7 @@ export const GalleryPage = () => {
   const [isLoadingSelectionRows, setIsLoadingSelectionRows] = useState(false);
   const [isLoadingSelectionDetail, setIsLoadingSelectionDetail] = useState(false);
   const [isMutatingSelectionSession, setIsMutatingSelectionSession] = useState(false);
-  const [selectionSessionsError, setSelectionSessionsError] = useState('');
+  const [selectionSessionsError, setSelectionSessionsError] = useState<ErrorFeedback | null>(null);
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [, startTabTransition] = useTransition();
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -576,7 +577,7 @@ export const GalleryPage = () => {
 
   const loadDownloadEstimate = useCallback((includeVideos: boolean) => {
     if (!downloadTarget || downloadTarget.galleryId !== galleryId)
-      return Promise.reject(new Error(t('Download target is no longer available')));
+      return Promise.reject(new Error('Download target is no longer available'));
     if (downloadTarget.kind === 'photo')
       return photoService.estimatePhotoDownload(galleryId, downloadTarget.photoId);
     if (downloadTarget.kind === 'selected')
@@ -586,7 +587,7 @@ export const GalleryPage = () => {
 
   const executeDownload = useCallback(async (options: DownloadOptions) => {
     if (!downloadTarget || downloadTarget.galleryId !== currentGalleryId.current)
-      throw new Error(t('Download target is no longer available'));
+      throw new Error('Download target is no longer available');
     if (downloadTarget.kind === 'photo') return handleDownloadPhoto(downloadTarget.photoId, options);
     if (downloadTarget.kind === 'selected')
       return handleDownloadSelectedPhotos(new Set(downloadTarget.photoIds), options);
@@ -703,7 +704,7 @@ export const GalleryPage = () => {
   const fetchSelectionRows = useCallback(async () => {
     if (!galleryId) return;
     setIsLoadingSelectionRows(true);
-    setSelectionSessionsError('');
+    setSelectionSessionsError(null);
     try {
       const rows = await shareLinkService.getGallerySelections(galleryId);
       const shareLinksById = new Map(shareLinks.map((shareLink) => [shareLink.id, shareLink]));
@@ -766,7 +767,7 @@ export const GalleryPage = () => {
         return tabs[0]?.key ?? null;
       });
     } catch (err) {
-      setSelectionSessionsError(t(handleApiError(err).message) || t('Failed to load favorites'));
+      setSelectionSessionsError(apiErrorFeedback(err, 'Failed to load favorites'));
     } finally {
       setIsLoadingSelectionRows(false);
     }
@@ -817,14 +818,14 @@ export const GalleryPage = () => {
       if (cached) {
         if (!silent) {
           setSelectedFavoritesSessionDetail(cached);
-          setSelectionSessionsError('');
+          setSelectionSessionsError(null);
         }
         return cached;
       }
 
       if (!silent) {
         setIsLoadingSelectionDetail(true);
-        setSelectionSessionsError('');
+        setSelectionSessionsError(null);
       }
 
       try {
@@ -836,9 +837,7 @@ export const GalleryPage = () => {
       } catch (err) {
         if (!silent) {
           setSelectedFavoritesSessionDetail(null);
-          setSelectionSessionsError(
-            t(handleApiError(err).message) || t('Failed to load favorites session'),
-          );
+          setSelectionSessionsError(apiErrorFeedback(err, 'Failed to load favorites session'));
         }
         return null;
       } finally {
@@ -861,7 +860,7 @@ export const GalleryPage = () => {
     setFavoritesTabs([]);
     setSelectedFavoritesTabKey(null);
     setSelectedFavoritesSessionDetail(null);
-    setSelectionSessionsError('');
+    setSelectionSessionsError(null);
     setHasLoadedFavorites(false);
     selectionSessionCacheRef.current.clear();
     selectionSessionInFlightRef.current.clear();
@@ -942,7 +941,7 @@ export const GalleryPage = () => {
   const handleCloseSelectionSession = useCallback(async () => {
     if (!selectedFavoritesTab) return;
     setIsMutatingSelectionSession(true);
-    setSelectionSessionsError('');
+    setSelectionSessionsError(null);
     try {
       await shareLinkService.closeOwnerSelectionSession(
         selectedFavoritesTab.shareLinkId,
@@ -955,7 +954,7 @@ export const GalleryPage = () => {
         { force: true },
       );
     } catch (err) {
-      setSelectionSessionsError(t(handleApiError(err).message) || t('Failed to close favorites list'));
+      setSelectionSessionsError(apiErrorFeedback(err, 'Failed to close favorites list'));
     } finally {
       setIsMutatingSelectionSession(false);
     }
@@ -964,7 +963,7 @@ export const GalleryPage = () => {
   const handleReopenSelectionSession = useCallback(async () => {
     if (!selectedFavoritesTab) return;
     setIsMutatingSelectionSession(true);
-    setSelectionSessionsError('');
+    setSelectionSessionsError(null);
     try {
       await shareLinkService.reopenOwnerSelectionSession(
         selectedFavoritesTab.shareLinkId,
@@ -977,7 +976,7 @@ export const GalleryPage = () => {
         { force: true },
       );
     } catch (err) {
-      setSelectionSessionsError(t(handleApiError(err).message) || t('Failed to reopen favorites list'));
+      setSelectionSessionsError(apiErrorFeedback(err, 'Failed to reopen favorites list'));
     } finally {
       setIsMutatingSelectionSession(false);
     }
@@ -1294,7 +1293,7 @@ export const GalleryPage = () => {
           isLoadingRows={isLoadingSelectionRows}
           isLoadingDetail={isLoadingSelectionDetail}
           isMutating={isMutatingSelectionSession}
-          error={selectionSessionsError}
+          error={localizeError(selectionSessionsError)}
           onSelectUserTab={handleSelectFavoritesTab}
           onCloseSession={() => {
             void handleCloseSelectionSession();

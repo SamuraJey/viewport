@@ -6,17 +6,11 @@ import { ApplyAppearance } from './ApplyAppearance';
 import { CoverTools } from './CoverTools';
 import { DesignLibrary } from './DesignLibrary';
 import type { AppearanceEditorProps } from './constants';
-import { t } from '../../i18n';
-import { schemeLabels, spacingLabels, titlePositionLabels } from './labels';
+import { t, useLocale } from '../../i18n';
+import { getSchemeLabels, getSpacingLabels, getTitlePositionLabels } from './labels';
 
 const sections = { Design: Palette, Cover: Image, Type, Gallery: Grid2X2 };
 export type Section = keyof typeof sections;
-const sectionLabels: Record<Section, string> = {
-  Design: t('Design'),
-  Cover: t('Cover'),
-  Type: t('Type'),
-  Gallery: t('Gallery'),
-};
 const names = Object.keys(sections) as Section[];
 const fontNames: Record<TitleFont, string> = {
   pt_sans: 'PT Sans',
@@ -68,6 +62,16 @@ export function AppearanceTools({
   onChange,
   onSelect,
 }: ToolsProps) {
+  useLocale();
+  const titlePositionLabels = getTitlePositionLabels();
+  const schemeLabels = getSchemeLabels();
+  const spacingLabels = getSpacingLabels();
+  const sectionLabels: Record<Section, string> = {
+    Design: t('Design'),
+    Cover: t('Cover'),
+    Type: t('Type'),
+    Gallery: t('Gallery'),
+  };
   const [expanded, setExpanded] = useState(desktop);
 
   const panels = {

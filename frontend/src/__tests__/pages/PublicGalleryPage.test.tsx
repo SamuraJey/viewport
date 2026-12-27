@@ -11,6 +11,7 @@ if (!(global as any).ResizeObserver) {
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
+import { changeLocale } from '../../i18n';
 import { ApiError } from '../../lib/errorHandling';
 import { shareLinkService } from '../../services/shareLinkService';
 const { mockOpenLightbox, mockCloseLightbox, mockLightboxOptions } = vi.hoisted(() => ({
@@ -241,9 +242,9 @@ describe('PublicGalleryPage', () => {
     vi.mocked(shareLinkService.estimateSharedProjectGalleryDownload).mockResolvedValue(estimate);
     vi.mocked(shareLinkService.estimateSharedPhotoDownload).mockResolvedValue({ ...estimate, image_count: 1, video_count: 0 });
     vi.mocked(shareLinkService.downloadSharedPhoto).mockResolvedValue(undefined);
-    vi.mocked(shareLinkService.getPublicSelectionConfig).mockRejectedValue({
-      response: { status: 404, data: { detail: 'Selection is not enabled' } },
-    } as any);
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockRejectedValue(
+      new ApiError(404, 'Selection is not enabled'),
+    );
     // Load component after mocks are configured
     PublicGalleryPage = (await import('../../pages/PublicGalleryPage')).PublicGalleryPage;
   });
@@ -572,26 +573,34 @@ describe('PublicGalleryPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows error state when fetch fails', async () => {
-    const { shareLinkService } = await import('../../services/shareLinkService');
-    vi.mocked(shareLinkService.getSharedGallery).mockRejectedValue(new Error('not found'));
-
+  it('relocalizes a transient gallery failure without another fetch, then retries explicitly', async () => {
+    vi.mocked(shareLinkService.getSharedGallery).mockRejectedValueOnce(new ApiError(503, 'upstream error'));
     render(wrapper());
-
-    await waitFor(() => expect(screen.getByText('Gallery Not Available')).toBeInTheDocument());
-    expect(screen.getByText(/Gallery not found/i)).toBeInTheDocument();
+    try {
+      expect(await screen.findByText('Failed to load gallery')).toBeInTheDocument();
+      await act(() => changeLocale('ru-RU'));
+      expect(screen.getByText('Не удалось загрузить галерею')).toBeInTheDocument();
+      expect(shareLinkService.getSharedGallery).toHaveBeenCalledOnce();
+      await userEvent.click(screen.getByRole('button', { name: 'Попробовать ещё раз' }));
+      await act(() => changeLocale('en-US'));
+      expect(await screen.findByText('Photos')).toBeInTheDocument();
+      expect(shareLinkService.getSharedGallery).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(() => changeLocale('en-US'));
+    }
   });
 
   it('prompts for password on public 401 and retries after submission', async () => {
     const { shareLinkService } = await import('../../services/shareLinkService');
     vi.mocked(shareLinkService.getSharedGallery)
-      .mockRejectedValueOnce({ response: { status: 401 } })
+      .mockRejectedValueOnce(new ApiError(401, 'ShareLink password required'))
       .mockResolvedValueOnce(mockPublicGallery);
     vi.mocked(shareLinkService.unlockSharedGallery).mockResolvedValue(undefined);
 
     render(wrapper());
 
     await waitFor(() => expect(screen.getByText('Password required')).toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fillInput(screen.getByLabelText(/share password/i), 'client-pass');
     await userEvent.click(screen.getByRole('button', { name: /unlock share/i }));
 
@@ -601,12 +610,8 @@ describe('PublicGalleryPage', () => {
 
   it('keeps the password prompt open when unlock is rejected', async () => {
     const { shareLinkService } = await import('../../services/shareLinkService');
-    vi.mocked(shareLinkService.getSharedGallery).mockRejectedValueOnce({
-      response: { status: 401 },
-    });
-    vi.mocked(shareLinkService.unlockSharedGallery).mockRejectedValueOnce({
-      response: { status: 401 },
-    });
+    vi.mocked(shareLinkService.getSharedGallery).mockRejectedValueOnce(new ApiError(401, 'ShareLink password required'));
+    vi.mocked(shareLinkService.unlockSharedGallery).mockRejectedValueOnce(new ApiError(401, 'ShareLink password required'));
 
     render(wrapper());
 
@@ -622,11 +627,7 @@ describe('PublicGalleryPage', () => {
 
   it('shows dedicated expired state for 410 responses', async () => {
     const { shareLinkService } = await import('../../services/shareLinkService');
-    vi.mocked(shareLinkService.getSharedGallery).mockRejectedValue({
-      response: {
-        status: 410,
-      },
-    });
+    vi.mocked(shareLinkService.getSharedGallery).mockRejectedValue(new ApiError(410, 'ShareLink expired'));
 
     render(wrapper());
 
@@ -634,6 +635,51 @@ describe('PublicGalleryPage', () => {
     expect(
       screen.getByText('This share link is no longer active. Ask the photographer for a new one.'),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    [404, 'ShareLink not found', 'This share link is no longer available. Ask the photographer for a new one.'],
+    [410, 'ShareLink expired', 'This share link is no longer active. Ask the photographer for a new one.'],
+  ])('leaves the password prompt when unlock returns terminal status %i', async (status, detail, message) => {
+    vi.mocked(shareLinkService.getSharedGallery).mockRejectedValueOnce(new ApiError(401, 'ShareLink password required'));
+    vi.mocked(shareLinkService.unlockSharedGallery).mockRejectedValueOnce(new ApiError(status, detail));
+    render(wrapper());
+    fillInput(await screen.findByLabelText(/share password/i), 'client-pass');
+    await userEvent.click(screen.getByRole('button', { name: /unlock share/i }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /unlock share/i })).not.toBeInTheDocument();
+    expect(shareLinkService.getSharedGallery).toHaveBeenCalledOnce();
+  });
+
+  it('keeps rate-limited and transient unlock failures distinct and allows explicit retry', async () => {
+    vi.mocked(shareLinkService.getSharedGallery).mockRejectedValueOnce(new ApiError(401, 'ShareLink password required'));
+    vi.mocked(shareLinkService.unlockSharedGallery)
+      .mockRejectedValueOnce(new ApiError(429, 'Too many authentication attempts'))
+      .mockRejectedValueOnce(new ApiError(503, 'upstream error'))
+      .mockResolvedValueOnce(undefined);
+    render(wrapper());
+    const password = await screen.findByLabelText(/share password/i);
+    const unlock = screen.getByRole('button', { name: /unlock share/i });
+    fillInput(password, 'client-pass');
+    await userEvent.click(unlock);
+    try {
+      expect(await screen.findByRole('alert')).toHaveTextContent('Too many authentication attempts. Please wait a moment and try again.');
+      await act(() => changeLocale('ru-RU'));
+      expect(screen.getByRole('alert')).toHaveTextContent('Слишком много попыток. Подождите немного и попробуйте снова.');
+      expect(shareLinkService.unlockSharedGallery).toHaveBeenCalledOnce();
+      expect(shareLinkService.getSharedGallery).toHaveBeenCalledOnce();
+      await act(() => changeLocale('en-US'));
+      fillInput(password, 'client-pass');
+      await userEvent.click(unlock);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not unlock the share. Please try again.');
+      expect(shareLinkService.getSharedGallery).toHaveBeenCalledOnce();
+      fillInput(password, 'client-pass');
+      await userEvent.click(unlock);
+      expect(await screen.findByText('Photos')).toBeInTheDocument();
+      expect(shareLinkService.getSharedGallery).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(() => changeLocale('en-US'));
+    }
   });
 
   it('chooses quality and included videos before starting a public ZIP', async () => {
@@ -1043,9 +1089,9 @@ describe('PublicGalleryPage', () => {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     } as any);
-    vi.mocked(shareLinkService.getPublicSelectionSession).mockRejectedValue({
-      response: { status: 404, data: { detail: 'Selection session not found' } },
-    } as any);
+    vi.mocked(shareLinkService.getPublicSelectionSession).mockRejectedValue(
+      new ApiError(404, 'Selection session not found'),
+    );
 
     render(wrapper());
 
@@ -1164,6 +1210,71 @@ describe('PublicGalleryPage', () => {
       'abc123',
       'resume-token',
     );
+  });
+
+  it.each([
+    ['Selected photos', 'Выбранные фото'],
+    ['Photos for the album', 'Photos for the album'],
+  ])('renders selection title %s in the gallery and favorites after a language switch', async (storedTitle, russianTitle) => {
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockResolvedValue({
+      is_enabled: true,
+      list_title: storedTitle,
+      limit_enabled: false,
+      limit_value: null,
+      allow_photo_comments: false,
+      require_name: true,
+      require_email: false,
+      require_phone: false,
+      require_client_note: false,
+      created_at: '2026-04-15T10:00:00Z',
+      updated_at: '2026-04-15T10:00:00Z',
+    });
+    vi.mocked(shareLinkService.getPublicSelectionSession).mockResolvedValue({
+      id: 'session-1',
+      sharelink_id: 'abc123',
+      status: 'in_progress',
+      client_name: 'Jane Client',
+      client_email: null,
+      client_phone: null,
+      client_note: null,
+      selected_count: 0,
+      submitted_at: null,
+      last_activity_at: '2026-04-15T10:00:00Z',
+      created_at: '2026-04-15T10:00:00Z',
+      updated_at: '2026-04-15T10:00:00Z',
+      resume_token: 'resume-token',
+      items: [],
+    });
+    const { rerender } = render(wrapper());
+    try {
+      expect(await screen.findByText(storedTitle)).toBeInTheDocument();
+      await act(() => changeLocale('ru-RU'));
+      expect(screen.getByText(russianTitle)).toBeInTheDocument();
+      expect(shareLinkService.getPublicSelectionConfig).toHaveBeenCalledOnce();
+
+      mockRouteParams = { shareId: 'abc123', resumeToken: 'resume-token' };
+      rerender(wrapper());
+      expect(await screen.findByRole('heading', { name: russianTitle })).toBeInTheDocument();
+    } finally {
+      await act(() => changeLocale('en-US'));
+    }
+  });
+
+  it('relocalizes a retained favorites session failure without dropping the resume token', async () => {
+    const tokenKey = 'viewport-selection-resume-abc123';
+    window.localStorage.setItem(tokenKey, 'existing-token');
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockResolvedValue({ is_enabled: true } as never);
+    vi.mocked(shareLinkService.getPublicSelectionSession).mockRejectedValueOnce(new ApiError(503, 'favorites unavailable'));
+    render(wrapper());
+    try {
+      expect(await screen.findByText('favorites unavailable')).toBeInTheDocument();
+      await act(() => changeLocale('ru-RU'));
+      expect(screen.getByText('Не удалось загрузить настройки отбора')).toBeInTheDocument();
+      expect(shareLinkService.getPublicSelectionSession).toHaveBeenCalledExactlyOnceWith('abc123', 'existing-token');
+      expect(window.localStorage.getItem(tokenKey)).toBe('existing-token');
+    } finally {
+      await act(() => changeLocale('en-US'));
+    }
   });
 
   it('submits the start selection modal with Enter from the name field', async () => {

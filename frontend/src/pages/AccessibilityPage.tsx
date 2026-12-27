@@ -6,9 +6,9 @@ import { SkipToContentLink } from '../components/a11y/SkipToContentLink';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { MAIN_CONTENT_ID } from '../lib/accessibility';
 import { useAuthStore } from '../stores/authStore';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 
-const shortcuts = [
+const shortcuts = () => [
   { keys: '/', description: t('Focus the gallery search field when available.') },
   { keys: 'Shift + F', description: t('Open public sort settings on the gallery page.') },
   {
@@ -22,7 +22,7 @@ const shortcuts = [
   },
 ];
 
-const supportAreas = [
+const supportAreas = () => [
   t('Keyboard-friendly navigation and visible focus states across core routes.'),
   t('Improved labels, dialog semantics, live status messaging, and form guidance.'),
   t('Route titles, skip navigation, and landmark-based page structure.'),
@@ -30,6 +30,7 @@ const supportAreas = [
 ];
 
 export const AccessibilityPage = () => {
+  useLocale();
   useDocumentTitle(t('Accessibility · Viewport'));
   const { isAuthenticated } = useAuthStore();
   const backHref = isAuthenticated ? '/dashboard' : '/';
@@ -74,7 +75,7 @@ export const AccessibilityPage = () => {
         </section>
 
         <section className="grid gap-4 sm:grid-cols-2">
-          {supportAreas.map((item) => (
+          {supportAreas().map((item) => (
             <article
               key={item}
               className="rounded-2xl border border-border/50 bg-surface p-5 shadow-sm dark:bg-surface-dark-1"
@@ -121,7 +122,7 @@ export const AccessibilityPage = () => {
             <h2 className="text-2xl font-bold">{t('Keyboard shortcuts')}</h2>
           </div>
           <div className="mt-5 space-y-3">
-            {shortcuts.map((item) => (
+            {shortcuts().map((item) => (
               <div
                 key={item.keys}
                 className="flex flex-col gap-2 rounded-2xl border border-border/50 bg-surface-1/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:bg-surface-dark-2/60"

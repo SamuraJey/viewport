@@ -42,7 +42,9 @@ export const PhotoSelectionBar = ({
       aria-label={t('Photo selection actions')}
     >
       <span className="sr-only" aria-live="polite">
-        {t(selectionCount === 1 ? t('{count} photo selected') : t('{count} photos selected'), { count: selectionCount })}
+        {selectionCount === 1
+          ? t('{count} photo selected', { count: selectionCount })
+          : t('{count} photos selected', { count: selectionCount })}
       </span>
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -89,10 +91,16 @@ export const PhotoSelectionBar = ({
               <PhotoRotationButtons
                 onRotate={onRotateSelected}
                 disabled={rotatableCount === 0}
-                labelSuffix={t(rotatableCount === 1 ? t('{count} selected photo') : t('{count} selected photos'), { count: rotatableCount })}
+                labelSuffix={rotatableCount === 1
+                  ? t('{count} selected photo', { count: rotatableCount })
+                  : t('{count} selected photos', { count: rotatableCount })}
                 className="text-text hover:bg-surface-1 focus-visible:outline-accent dark:hover:bg-surface-dark-2"
               />
-              <span className="pr-2 text-xs text-muted">{t(rotatableCount === 1 ? t('{count} photo') : t('{count} photos'), { count: rotatableCount })}</span>
+              <span className="pr-2 text-xs text-muted">
+                {rotatableCount === 1
+                  ? t('{count} photo', { count: rotatableCount })
+                  : t('{count} photos', { count: rotatableCount })}
+              </span>
             </div>
           )}
           <button

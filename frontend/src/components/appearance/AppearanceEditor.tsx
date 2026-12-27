@@ -10,14 +10,9 @@ import { AppearancePreviewFrame, DEVICES, type Device } from './AppearancePrevie
 import { AppearanceTools, type Section } from './AppearanceTools';
 import { PreviewPresentation } from './PreviewPresentation';
 import type { AppearanceEditorProps } from './constants';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 
 const deviceIcons = { Desktop: Monitor, Tablet, Mobile: Smartphone };
-const deviceLabels: Record<Device, string> = {
-  Desktop: t('Desktop'),
-  Tablet: t('Tablet'),
-  Mobile: t('Mobile'),
-};
 const toggle =
   'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold text-muted enabled:hover:bg-surface-1 aria-pressed:bg-surface aria-pressed:text-text aria-pressed:shadow-sm disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-accent';
 const primary =
@@ -44,6 +39,7 @@ function Studio({
   onLoadCoverPhotos,
   onSaveAppearance,
 }: AppearanceEditorProps) {
+  useLocale();
   const [device, setDevice] = useState(initialDevice);
   const [desktop, setDesktop] = useState(() => window.innerWidth >= 1024);
   const [fit, setFit] = useState(true);
@@ -59,7 +55,7 @@ function Studio({
   const [section, setSection] = useState<Section>('Design');
   const gesture = useRef<'start' | 'recorded' | null>(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<'save' | 'cover' | null>(null);
   const confirmClose = useModal();
   const data = useAppearancePreview(scope, id);
   const { preview } = data;
@@ -108,7 +104,7 @@ function Studio({
 
   function show(next: Edit, previous: Edit[], following: Edit[]) {
     setComparing(false);
-    setError('');
+    setError(null);
     setHistory({ edit: next, past: previous, future: following });
   }
 
@@ -152,7 +148,7 @@ function Studio({
   async function save() {
     if (!dirty || saving) return;
     setSaving(true);
-    setError('');
+    setError(null);
     try {
       const result = await onSaveAppearance(patch);
       setBaseline(result);
@@ -162,8 +158,8 @@ function Studio({
     } catch (reason) {
       setError(
         handleApiError(reason).statusCode === 404 && patch.cover_photo_id
-          ? t('Cover unavailable. Choose another photo or Automatic cover, then save again.')
-          : t('Could not save changes. Your edits are still here.'),
+          ? 'cover'
+          : 'save',
       );
     } finally {
       setSaving(false);
@@ -174,18 +170,19 @@ function Studio({
     <div role="group" aria-label={t('Preview device')} className="flex rounded-xl bg-surface-1 p-0.5">
       {(Object.keys(DEVICES) as Device[]).map((key) => {
         const Icon = deviceIcons[key];
+        const label = t(key);
         return (
           <button
             key={key}
             type="button"
-            aria-label={deviceLabels[key]}
-            title={deviceLabels[key]}
+            aria-label={label}
+            title={label}
             aria-pressed={device === key}
             onClick={() => setDevice(key)}
             className={toggle}
           >
             <Icon size={18} aria-hidden="true" />
-            <span className="hidden sm:inline">{deviceLabels[key]}</span>
+            <span className="hidden sm:inline">{label}</span>
           </button>
         );
       })}
@@ -269,7 +266,9 @@ function Studio({
       </header>
       {error && (
         <p role="alert" className="border-b border-border px-4 py-2 text-sm text-danger">
-          {error}
+          {error === 'cover'
+            ? t('Cover unavailable. Choose another photo or Automatic cover, then save again.')
+            : t('Could not save changes. Your edits are still here.')}
         </p>
       )}
       {fallback && (
