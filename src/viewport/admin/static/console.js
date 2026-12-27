@@ -11,13 +11,22 @@ const theme = document.querySelector('#theme');
 const applyTheme = value => {
   document.documentElement.style.colorScheme = value === 'system' ? 'light dark' : value;
 };
-const preference = localStorage.getItem('viewport-admin-theme') || 'system';
+let preference = 'system';
+try {
+  preference = localStorage.getItem('viewport-admin-theme') || preference;
+} catch {
+  // Storage can be blocked independently of the admin session.
+}
 applyTheme(preference);
 if (theme) {
   theme.value = preference;
   theme.addEventListener('change', () => {
     applyTheme(theme.value);
-    localStorage.setItem('viewport-admin-theme', theme.value);
+    try {
+      localStorage.setItem('viewport-admin-theme', theme.value);
+    } catch {
+      // Keep the selected theme for this page even when it cannot be saved.
+    }
   });
 }
 const menu = document.querySelector('#menu');

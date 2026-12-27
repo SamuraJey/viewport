@@ -153,6 +153,9 @@ class Photo(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Last processing error (null when last processing attempt succeeded)
     processing_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Initial uploads have no attempt ID. Each admin retry supersedes earlier work.
+    processing_attempt: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    retry_dispatch_at: Mapped[datetime | None] = mapped_column(DateTime)
 
     # S3 multipart upload ID when status is PENDING (video uploads)
     multipart_upload_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -178,6 +181,7 @@ class Photo(Base):
         CheckConstraint("rotation_revision >= 0", name="ck_photos_rotation_revision"),
         CheckConstraint("rotation_status IN ('ready', 'pending', 'processing', 'failed')", name="ck_photos_rotation_status"),
         Index("ix_photos_rotation_status_updated_at", rotation_status, rotation_updated_at),
+        Index("ix_photos_retry_dispatch_at", retry_dispatch_at, postgresql_where=retry_dispatch_at.is_not(None)),
         CheckConstraint("duration_ms >= 0", name="ck_photos_duration_ms_nonnegative"),
         Index(
             "ix_photos_gallery_id_display_name_lower",

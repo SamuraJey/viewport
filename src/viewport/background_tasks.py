@@ -9,7 +9,7 @@ import tempfile
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 from botocore.exceptions import ClientError, ConnectionClosedError, ConnectTimeoutError, EndpointConnectionError, ReadTimeoutError, SSLError
 from celery.exceptions import SoftTimeLimitExceeded
@@ -73,6 +73,19 @@ class VideoTaskPayload(TypedDict):
 
     photo_id: str
     object_key: str
+    processing_attempt: NotRequired[str]
+
+
+def _attempt_key(key: str, attempt: str | None) -> str:
+    """Keep an in-flight write from overwriting a newer attempt's immutable asset."""
+    if attempt is None:
+        return key
+    stem, extension = os.path.splitext(key)
+    return f"{stem}_{attempt}{extension}"
+
+
+def _attempt_id(photo: Photo) -> str | None:
+    return str(photo.processing_attempt) if photo.processing_attempt is not None else None
 
 
 def _is_retryable_s3_error(error: Exception) -> bool:
@@ -184,6 +197,7 @@ def _decrement_used_for_owner_totals(db, owner_totals: list[tuple[uuid.UUID, int
 def _matches_thumbnail_snapshot(photo: Photo, snapshot: dict[str, Any]) -> bool:
     return (
         photo.status == snapshot["expected_status"]
+        and _attempt_id(photo) == snapshot.get("processing_attempt")
         and str(photo.gallery_id) == snapshot["gallery_id"]
         and photo.media_type == MediaType.IMAGE.value
         and photo.rotation_revision == snapshot["rotation_revision"]
@@ -217,6 +231,9 @@ def _process_single_photo(
                 if photo is None:
                     result_tracker.add_skipped(photo_id, "Photo deleted during processing")
                     return
+                if _attempt_id(photo) != photo_data.get("processing_attempt"):
+                    result_tracker.add_skipped(photo_id, "Superseded processing attempt")
+                    return
                 if photo.media_type != MediaType.IMAGE.value or is_rotation_pending(photo):
                     result_tracker.add_skipped(photo_id, "Video or pending rotation")
                     return
@@ -228,6 +245,7 @@ def _process_single_photo(
                 snapshot = {
                     "gallery_id": str(photo.gallery_id),
                     "expected_status": photo.status,
+                    "processing_attempt": photo_data.get("processing_attempt"),
                     "delivery_object_key": get_photo_delivery_key(photo),
                     "rotation_revision": photo.rotation_revision,
                 }
@@ -309,20 +327,21 @@ def _process_single_photo(
             result_tracker.add_error(photo_id, "S3 read failed")
             return
 
-        prefix = f"{snapshot['gallery_id']}/{photo_id}_rotations/{snapshot['rotation_revision']}-{uuid.uuid4().hex}"
-        thumbnail_object_key = generate_thumbnail_object_key(object_key) if snapshot["expected_status"] == PhotoUploadStatus.PROCESSING else f"{prefix}/thumbnail.avif"
+        if snapshot["expected_status"] == PhotoUploadStatus.PROCESSING:
+            thumbnail_object_key = _attempt_key(generate_thumbnail_object_key(object_key), snapshot["processing_attempt"])
+        else:
+            thumbnail_object_key = f"{snapshot['gallery_id']}/{photo_id}_rotations/{snapshot['rotation_revision']}-{uuid.uuid4().hex}/thumbnail.avif"
 
         # CRITICAL: Check again if photo still exists before uploading thumbnail
         try:
             with task_db_session() as db_check:
-                photo_check_stmt = select(Photo.id).join(Photo.gallery).where(Photo.id == photo_id, Gallery.is_deleted.is_(False))
-                exists = db_check.execute(photo_check_stmt).scalar_one_or_none()
+                current = db_check.scalar(select(Photo).join(Photo.gallery).where(Photo.id == photo_id, Gallery.is_deleted.is_(False)))
+                matches = current is not None and _matches_thumbnail_snapshot(current, snapshot)
         except Exception as db_error:
             del thumbnail_bytes
             raise ThumbnailTransientError(f"Retryable DB error checking photo existence for {photo_id}") from db_error
-        if not exists:
-            logger.warning("Photo %s deleted during processing, skipping upload", photo_id)
-            result_tracker.add_skipped(photo_id, "Photo deleted during processing")
+        if not matches:
+            result_tracker.add_skipped(photo_id, "Photo changed or deleted during processing")
             del thumbnail_bytes
             return
 
@@ -505,12 +524,13 @@ def _batch_update_photo_results(results: list[dict], result_tracker: BatchTaskRe
                     photo.width, photo.height = result["width"], result["height"]
                     photo.status = PhotoUploadStatus.SUCCESSFUL
                     photo.processing_error = None
-                elif photo.status == PhotoUploadStatus.PROCESSING:
+                else:
+                    db.add(AdminEvent(owner_id=gallery.owner_id, target_id=photo.id, action="image_error", before=photo.display_name[:255], after=result["message"][:255]))
                     # Repairs never withdraw an already published photo or its quota.
-                    photo.status = PhotoUploadStatus.FAILED
-                    photo.processing_error = result["message"]
-                    db.add(AdminEvent(owner_id=gallery.owner_id, target_id=photo.id, action="image_error", before=photo.display_name[:255], after=result["message"]))
-                    _decrement_used_for_owner_totals(db, [(gallery.owner_id, photo.file_size)])
+                    if photo.status == PhotoUploadStatus.PROCESSING:
+                        photo.status = PhotoUploadStatus.FAILED
+                        photo.processing_error = result["message"]
+                        _decrement_used_for_owner_totals(db, [(gallery.owner_id, photo.file_size)])
 
     except Exception as exc:
         logger.exception("Failed to batch update photo results: %s", exc)
@@ -614,6 +634,8 @@ def _cleanup_video_failure(
     bucket: str,
     error_message: str,
     derivative_keys: list[str] | None = None,
+    *,
+    processing_attempt: str | None = None,
 ) -> None:
     """Delete original S3 object + derivatives and mark photo as FAILED with decremented quota.
 
@@ -623,7 +645,8 @@ def _cleanup_video_failure(
     # Claim the failure before deleting anything. A late duplicate cannot remove
     # the successfully published original. Orphan cleanup handles interrupted S3 work.
     with task_db_session() as db_cleanup:
-        if not _fail_videos(db_cleanup, {uuid.UUID(photo_id): error_message}):
+        failure = {"photo_id": photo_id, "object_key": object_key, "processing_attempt": processing_attempt, "status": "error", "message": error_message}
+        if not _apply_video_results(db_cleanup, [failure]):
             return
     try:
         s3_client.delete_object(Bucket=bucket, Key=object_key)
@@ -638,19 +661,33 @@ def _cleanup_video_failure(
                 logger.warning("Failed to delete derivative S3 object %s: %s", dkey, delete_error)
 
 
-def _fail_videos(db: Session, failures: dict[uuid.UUID, str]) -> bool:
-    """Account each failure once, including when cleanup precedes the batch result."""
+def _apply_video_results(db: Session, results: list[dict]) -> bool:
+    """Apply matching attempts under lock and report whether a failure was claimed."""
+    pending = {(uuid.UUID(result["photo_id"]), result.get("processing_attempt")): result for result in results if result["status"] != "skipped"}
+    if not pending:
+        return False
     stmt = (
         select(Photo, Gallery.owner_id)
         .join(Photo.gallery)
-        .where(Photo.id.in_(failures), Photo.status == PhotoUploadStatus.PROCESSING, Photo.media_type == MediaType.VIDEO.value)
+        .where(Photo.id.in_([photo_id for photo_id, _ in pending]), Photo.status == PhotoUploadStatus.PROCESSING, Photo.media_type == MediaType.VIDEO.value, Gallery.is_deleted.is_(False))
         .order_by(Photo.id)
         .with_for_update(of=Photo)
     )
     totals: dict[uuid.UUID, int] = {}
     for photo, owner_id in db.execute(stmt):
+        result = pending.get((photo.id, _attempt_id(photo)))
+        if result is None or result.get("object_key", photo.object_key) != photo.object_key:
+            continue
+        if result["status"] == "success":
+            photo.playback_object_key = result["playback_object_key"]
+            photo.thumbnail_object_key = result["thumbnail_object_key"]
+            photo.duration_ms = result["duration_ms"]
+            photo.width, photo.height = result["width"], result["height"]
+            photo.status = PhotoUploadStatus.SUCCESSFUL
+            photo.processing_error = None
+            continue
         photo.status = PhotoUploadStatus.FAILED
-        photo.processing_error = failures[photo.id]
+        photo.processing_error = result["message"]
         db.add(AdminEvent(owner_id=owner_id, target_id=photo.id, action="video_error", before=photo.display_name[:255], after=photo.processing_error[:255]))
         totals[owner_id] = totals.get(owner_id, 0) + photo.file_size
     _decrement_used_for_owner_totals(db, list(totals.items()))
@@ -668,6 +705,8 @@ def _process_single_video(
 
     photo_id = video_data["photo_id"]
     object_key = video_data["object_key"]
+    attempt = video_data.get("processing_attempt")
+    result_count = len(result_tracker.results)
 
     try:
         # Check if photo was deleted
@@ -676,12 +715,21 @@ def _process_single_video(
             result_tracker.add_skipped(photo_id, "Photo deleted")
             return
 
-        # Verify media type
+        current_video = (
+            select(Photo.id)
+            .join(Photo.gallery)
+            .where(
+                Photo.id == photo_id,
+                Photo.object_key == object_key,
+                Photo.media_type == MediaType.VIDEO.value,
+                Photo.status == PhotoUploadStatus.PROCESSING,
+                Photo.processing_attempt == (uuid.UUID(attempt) if attempt is not None else None),
+                Gallery.is_deleted.is_(False),
+            )
+        )
         with task_db_session() as db_check:
-            media_row = db_check.execute(select(Photo.media_type).where(Photo.id == photo_id)).one_or_none()
-            if not media_row or media_row[0] != MediaType.VIDEO.value:
-                logger.warning("Photo %s is not a video, skipping", photo_id)
-                result_tracker.add_skipped(photo_id, "Not a video")
+            if db_check.scalar(current_video) is None:
+                result_tracker.add_skipped(photo_id, "Video changed or deleted")
                 return
 
         # Tag upload confirmed
@@ -738,7 +786,7 @@ def _process_single_video(
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as probe_error:
                 logger.error("ffprobe failed for video %s: %s", photo_id, probe_error)
                 report_processing_error("ffprobe_validation_failed", object_key)
-                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "ffprobe validation failed")
+                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "ffprobe validation failed", processing_attempt=attempt)
                 result_tracker.add_error(photo_id, "ffprobe validation failed")
                 return
 
@@ -746,7 +794,7 @@ def _process_single_video(
             if not streams:
                 logger.error("No video stream found in %s", photo_id)
                 report_processing_error("no_video_stream", object_key)
-                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "No video stream found")
+                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "No video stream found", processing_attempt=attempt)
                 result_tracker.add_error(photo_id, "No video stream found")
                 return
 
@@ -768,7 +816,7 @@ def _process_single_video(
             if duration <= 0:
                 logger.error("Video %s has zero or negative duration", photo_id)
                 report_processing_error("invalid_duration", object_key)
-                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "Invalid video duration")
+                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "Invalid video duration", processing_attempt=attempt)
                 result_tracker.add_error(photo_id, "Invalid video duration")
                 return
 
@@ -781,6 +829,7 @@ def _process_single_video(
                     s3_client,
                     bucket,
                     f"Video duration {duration:.1f}s exceeds maximum {MAX_VIDEO_DURATION_SECONDS}s",
+                    processing_attempt=attempt,
                 )
                 result_tracker.add_error(photo_id, "Video too long")
                 return
@@ -788,7 +837,7 @@ def _process_single_video(
             if nb_streams > 20:
                 logger.error("Video %s has %d streams (too many)", photo_id, nb_streams)
                 report_processing_error("too_many_streams", object_key)
-                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "Too many streams")
+                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "Too many streams", processing_attempt=attempt)
                 result_tracker.add_error(photo_id, "Too many streams")
                 return
 
@@ -863,7 +912,7 @@ def _process_single_video(
             except subprocess.CalledProcessError as ffmpeg_error:
                 logger.error("ffmpeg transcode failed for video %s: %s", photo_id, ffmpeg_error.stderr[-2000:] if ffmpeg_error.stderr else str(ffmpeg_error))
                 report_processing_error("transcode_failed", object_key)
-                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "Video transcoding failed")
+                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "Video transcoding failed", processing_attempt=attempt)
                 result_tracker.add_error(photo_id, "Video transcoding failed")
                 return
             except subprocess.TimeoutExpired as timeout_err:
@@ -909,7 +958,7 @@ def _process_single_video(
                 try:
                     subprocess.run(poster_cmd, capture_output=True, text=True, timeout=30, check=True)
                 except subprocess.CalledProcessError, subprocess.TimeoutExpired:
-                    _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "Poster frame generation failed")
+                    _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "Poster frame generation failed", processing_attempt=attempt)
                     raise
 
             # Convert poster PNG to AVIF via create_thumbnail
@@ -919,20 +968,18 @@ def _process_single_video(
                 poster_avif_bytes, poster_w, poster_h = create_thumbnail(poster_png_bytes)
             except Exception as poster_error:
                 logger.error("Poster AVIF creation failed for %s: %s", photo_id, poster_error)
-                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "Poster frame generation failed")
+                _cleanup_video_failure(photo_id, object_key, s3_client, bucket, "Poster frame generation failed", processing_attempt=attempt)
                 result_tracker.add_error(photo_id, "Poster generation failed")
                 return
 
             # --- Check photo still exists before uploading derivatives ---
             with task_db_session() as db_check:
-                photo_exists = db_check.execute(select(Photo.id).join(Photo.gallery).where(Photo.id == photo_id, Gallery.is_deleted.is_(False))).scalar_one_or_none()
-                if not photo_exists:
-                    logger.warning("Video %s deleted during processing, skipping upload", photo_id)
-                    result_tracker.add_skipped(photo_id, "Photo deleted during processing")
+                if db_check.scalar(current_video) is None:
+                    result_tracker.add_skipped(photo_id, "Video changed or deleted during processing")
                     return
 
             # --- Upload playback MP4 ---
-            playback_key = generate_playback_object_key(object_key)
+            playback_key = _attempt_key(generate_playback_object_key(object_key), attempt)
             try:
                 with open(tmp_output_path, "rb") as mp4_file:
                     s3_client.upload_fileobj(
@@ -950,7 +997,7 @@ def _process_single_video(
                 raise
 
             # --- Upload poster AVIF ---
-            poster_key = generate_thumbnail_object_key(object_key)
+            poster_key = _attempt_key(generate_thumbnail_object_key(object_key), attempt)
             poster_io = io.BytesIO(poster_avif_bytes)
             try:
                 s3_client.upload_fileobj(
@@ -972,6 +1019,7 @@ def _process_single_video(
                     bucket,
                     "Poster upload failed",
                     derivative_keys=[playback_key],
+                    processing_attempt=attempt,
                 )
                 result_tracker.add_error(photo_id, "Poster upload failed")
                 return
@@ -1005,37 +1053,17 @@ def _process_single_video(
     except Exception as e:
         logger.exception("Failed to process video %s: %s", photo_id, e)
         result_tracker.add_error(photo_id, "Video processing failed", exception=e)
+    finally:
+        if len(result_tracker.results) > result_count:
+            result_tracker.results[-1].update(object_key=object_key, processing_attempt=attempt)
 
 
 def _batch_update_video_results(results: list[dict], result_tracker: BatchTaskResult) -> None:
     """Update database records for processed videos."""
 
-    successful_results = [r for r in results if r["status"] == "success"]
-    failed_results = [r for r in results if r["status"] == "error"]
-
     try:
         with task_db_session() as db:
-            if successful_results:
-                update_mappings = [
-                    {
-                        "id": r["photo_id"],
-                        "playback_object_key": r["playback_object_key"],
-                        "thumbnail_object_key": r["thumbnail_object_key"],
-                        "duration_ms": r["duration_ms"],
-                        "width": r["width"],
-                        "height": r["height"],
-                        "status": PhotoUploadStatus.SUCCESSFUL,
-                        "processing_error": None,
-                    }
-                    for r in successful_results
-                ]
-                logger.info("Batch updating %s videos with metadata in DB", len(update_mappings))
-                db.execute(update(Photo).where(Photo.status == PhotoUploadStatus.PROCESSING).execution_options(synchronize_session=False), update_mappings)
-
-            if failed_results:
-                _fail_videos(db, {uuid.UUID(str(r["photo_id"])): r["message"] for r in failed_results})
-
-            db.commit()
+            _apply_video_results(db, results)
 
     except Exception as exc:
         logger.exception("Failed to batch update video results: %s", exc)
@@ -1076,16 +1104,12 @@ def process_videos_batch_task(self, videos: list[VideoTaskPayload]) -> dict:
     except SoftTimeLimitExceeded:
         logger.warning("Video batch soft time limit exceeded; persisting completed, requeuing remainder")
 
-        # Persist results for videos that completed before the limit hit
-        completed_results = list(result_tracker.results)
-        if completed_results:
-            _batch_update_video_results(completed_results, result_tracker)
-
-        # Identify unfinished payloads (not tracked as success/error/skipped)
-        processed_ids = {r["photo_id"] for r in completed_results}
-        unfinished = [v for v in videos if v["photo_id"] not in processed_ids]
+        # Completed results follow input order; two attempts may share a photo ID.
+        unfinished = videos[len(result_tracker.results) :]
 
         if unfinished and self.request.retries < self.max_retries:
+            if result_tracker.results:
+                _batch_update_video_results(result_tracker.results, result_tracker)
             logger.info(
                 "Requeuing %d unfinished videos (retry %d/%d)",
                 len(unfinished),
@@ -1102,6 +1126,7 @@ def process_videos_batch_task(self, videos: list[VideoTaskPayload]) -> dict:
             )
             for v in unfinished:
                 result_tracker.add_error(v["photo_id"], "Video processing timed out after max retries")
+                result_tracker.results[-1].update(object_key=v["object_key"], processing_attempt=v.get("processing_attempt"))
 
     if result_tracker.results:
         _batch_update_video_results(result_tracker.results, result_tracker)
@@ -1394,58 +1419,36 @@ def reconcile_storage_quotas_task() -> dict:
     This is a safety task that ensures DB counters match the actual photo records.
     Can be run periodically (e.g., once a day).
     """
-    reconciled_users = 0
+    from itertools import batched
+
+    from viewport.repositories.user_repository import storage_by_owner
+
     updated_users = 0
-
     with task_db_session() as db:
-        # Precompute aggregated file sizes per user and status to avoid N+1 queries.
-        # Start FROM Photo to make JOIN semantics explicit and portable across SQLAlchemy versions.
-        usage_rows = db.execute(
-            select(
-                Gallery.owner_id,
-                Photo.status,
-                func.coalesce(func.sum(Photo.file_size), 0),
-            )
-            .select_from(Photo)
-            .join(Gallery, Photo.gallery_id == Gallery.id)
-            .where(
-                Gallery.is_deleted.is_(False),
-                Photo.status.in_([PhotoUploadStatus.SUCCESSFUL, PhotoUploadStatus.THUMBNAIL_CREATING, PhotoUploadStatus.PENDING]),
-            )
-            .group_by(Gallery.owner_id, Photo.status)
-        ).all()
+        # Find drift in one snapshot. A full scan must not lock every uploader.
+        totals = storage_by_owner().subquery()
+        used, held = func.coalesce(totals.c.used, 0), func.coalesce(totals.c.held, 0)
+        drift = or_(User.storage_used != used, User.storage_reserved != held)
+        reconciled_users, candidates = db.execute(
+            select(func.count(User.id), func.array_agg(User.id).filter(drift))
+            .outerjoin(totals, totals.c.owner_id == User.id)
+            .where(totals.c.deleting.is_not(True), or_(used != 0, held != 0, User.storage_used != 0, User.storage_reserved != 0))
+        ).one()
 
-        used_by_user: dict[uuid.UUID, int] = {}
-        reserved_by_user: dict[uuid.UUID, int] = {}
-
-        for owner_id, status, total_size in usage_rows:
-            if status in (PhotoUploadStatus.SUCCESSFUL, PhotoUploadStatus.THUMBNAIL_CREATING):
-                used_by_user[owner_id] = used_by_user.get(owner_id, 0) + total_size
-            elif status == PhotoUploadStatus.PENDING:
-                reserved_by_user[owner_id] = reserved_by_user.get(owner_id, 0) + total_size
-
-        owner_ids = set(used_by_user) | set(reserved_by_user)
-        users = (
-            db.execute(
-                select(User).where(
-                    or_(
-                        User.id.in_(owner_ids),
-                        User.storage_used != 0,
-                        User.storage_reserved != 0,
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-
-        for user in users:
-            reconciled_users += 1
-
-            actual_used = used_by_user.get(user.id, 0)
-            actual_reserved = reserved_by_user.get(user.id, 0)
-
-            if user.storage_used != actual_used or user.storage_reserved != actual_reserved:
+        for owner_ids in batched(candidates or (), 100, strict=False):
+            # An upload may have committed since the scan. Lock before taking
+            # a fresh snapshot, in stable order, and only for this batch.
+            users = db.scalars(select(User).where(User.id.in_(owner_ids)).order_by(User.id).with_for_update()).all()
+            rows = db.execute(storage_by_owner().where(Gallery.owner_id.in_(owner_ids)))
+            by_owner = {row.owner_id: row for row in rows}
+            for user in users:
+                row = by_owner.get(user.id)
+                if row and row.deleting:
+                    continue
+                actual_used = int(row.used or 0) if row else 0
+                actual_reserved = int(row.held or 0) if row else 0
+                if (user.storage_used, user.storage_reserved) == (actual_used, actual_reserved):
+                    continue
                 logger.warning(
                     "Quota drift detected for user %s: used (%s -> %s), reserved (%s -> %s)",
                     user.id,
@@ -1457,26 +1460,49 @@ def reconcile_storage_quotas_task() -> dict:
                 user.storage_used = actual_used
                 user.storage_reserved = actual_reserved
                 updated_users += 1
-
-        db.commit()
+            db.commit()
 
     return {"reconciled_users": reconciled_users, "updated_users": updated_users}
 
 
+def publish_media_retry(target: uuid.UUID, object_key: str, kind: str, attempt: uuid.UUID) -> None:
+    task = process_videos_batch_task if kind == MediaType.VIDEO else create_thumbnails_batch_task
+    task.delay([ThumbnailTaskItem(target, object_key, attempt).to_payload()])
+
+
+def _dispatch_pending_retries(threshold: datetime, limit: int) -> None:
+    # The API normally publishes immediately. Recover a crash or lost broker acknowledgement
+    # without holding database locks across network calls or charging the owner again.
+    with task_db_session() as db:
+        pending = db.execute(
+            select(Photo.id, Photo.object_key, Photo.media_type, Photo.processing_attempt)
+            .join(Photo.gallery)
+            .where(Photo.retry_dispatch_at <= threshold, Photo.status == PhotoUploadStatus.PROCESSING, Gallery.is_deleted.is_(False))
+            .order_by(Photo.retry_dispatch_at)
+            .limit(limit)
+        ).all()
+    for target, key, kind, attempt in pending:
+        assert attempt is not None
+        publish_media_retry(target, key, kind, attempt)
+        with task_db_session() as db:
+            db.execute(update(Photo).where(Photo.id == target, Photo.processing_attempt == attempt).values(retry_dispatch_at=None))
+
+
 @celery_app.task(name="reconcile_successful_uploads")
 def reconcile_successful_uploads_task() -> dict:
-    """Repair metadata for successful uploads missing thumbnails/metadata."""
+    """Recover pending retry dispatches and repair missing image metadata."""
 
     now = datetime.now(UTC).replace(tzinfo=None)
     threshold = now - timedelta(minutes=5)
     max_batch = 500
+    _dispatch_pending_retries(threshold, max_batch)
 
     with task_db_session() as db:
         stmt = (
-            select(Photo.id, Photo.object_key)
+            select(Photo.id, Photo.object_key, Photo.processing_attempt)
             .join(Photo.gallery)
             .where(
-                Photo.status.in_([PhotoUploadStatus.SUCCESSFUL, PhotoUploadStatus.THUMBNAIL_CREATING]),
+                or_(Photo.status == PhotoUploadStatus.SUCCESSFUL, and_(Photo.status == PhotoUploadStatus.PROCESSING, Photo.processing_attempt.is_(None))),
                 Gallery.is_deleted.is_(False),
                 Photo.media_type == MediaType.IMAGE.value,
                 Photo.rotation_status.not_in(ROTATION_PENDING_STATUSES),
@@ -1491,7 +1517,7 @@ def reconcile_successful_uploads_task() -> dict:
         )
         rows = db.execute(stmt).all()
 
-    photos = to_thumbnail_task_payloads(ThumbnailTaskItem(row[0], row[1]) for row in rows)
+    photos = to_thumbnail_task_payloads(ThumbnailTaskItem(row[0], row[1], row[2]) for row in rows)
     for batch in chunk_thumbnail_task_payloads(photos):
         create_thumbnails_batch_task.delay(batch)
     logger.info("Requeued %s successful uploads missing thumbnails/metadata", len(photos))

@@ -12,12 +12,12 @@ from starlette.requests import Request
 
 from viewport.models import AdminEvent, Gallery, Photo, Project, RefreshTokenSession, ShareLink, User
 from viewport.models.gallery import PhotoUploadStatus as Status
+from viewport.repositories.user_repository import CHARGED, storage_by_owner
 
 PAGE_SIZE = 30
 USAGE = User.storage_used + User.storage_reserved
 FREE = User.storage_quota - USAGE
 FILL = case((User.storage_quota == 0, 1), else_=USAGE.cast(Numeric) / func.nullif(User.storage_quota, 0))
-CHARGED = (Status.SUCCESSFUL, Status.PROCESSING)
 USER_FILTERS = {"admins": User.is_admin, "80": FILL >= 0.8, "95": FILL >= 0.95, "full": FREE <= 0, "reserved": User.storage_reserved > 0}
 USER_SORTS = {"fill": FILL, "used": User.storage_used, "free": FREE, "quota": User.storage_quota, "date": User.created_at, "email": User.email}
 
@@ -83,21 +83,6 @@ async def overview(db: AsyncSession, now: datetime) -> dict[str, Any]:
     ).one()
     top = (await db.execute(users("", "80", "fill", False).limit(6))).all()
     return {"totals": totals, "counts": counts._mapping, "rows": top}
-
-
-def storage_by_owner() -> Select:
-    # Deleted galleries remain charged until their worker releases the bytes.
-    return (
-        select(
-            Gallery.owner_id,
-            func.sum(Photo.file_size).filter(Photo.status.in_(CHARGED)).label("used"),
-            func.sum(Photo.file_size).filter(Photo.status == Status.PENDING).label("held"),
-            func.bool_or(Gallery.is_deleted).label("deleting"),
-        )
-        .select_from(Gallery)
-        .outerjoin(Gallery.photos)
-        .group_by(Gallery.owner_id)
-    )
 
 
 async def accounting(db: AsyncSession, owner: UUID) -> tuple[int, int, bool]:

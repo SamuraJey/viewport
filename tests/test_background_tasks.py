@@ -4,12 +4,13 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from botocore.exceptions import ClientError, ConnectionClosedError, ConnectTimeoutError, EndpointConnectionError, ReadTimeoutError, SSLError
 from PIL import Image
-from sqlalchemy import delete
+from sqlalchemy import delete, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import Session, sessionmaker
@@ -31,6 +32,7 @@ from viewport.background_tasks import (
     reconcile_storage_quotas_task,
     reconcile_successful_uploads_task,
 )
+from viewport.models.admin_event import AdminEvent
 from viewport.models.gallery import Gallery, Photo, PhotoUploadStatus
 from viewport.models.sharelink import ShareLink
 from viewport.models.user import User
@@ -266,9 +268,12 @@ def test_reconcile_storage_quotas_recomputes_from_active_successful_and_pending(
         user = User(email=f"reconcile-{uuid4()}@example.com", password_hash="hashed", display_name="reconcile", storage_used=999, storage_reserved=999)
         session.add(user)
         session.flush()
+        deleting_owner = User(email=f"deleting-{uuid4()}@example.com", password_hash="hashed", storage_used=777, storage_reserved=0)
+        session.add(deleting_owner)
+        session.flush()
 
         active_gallery = Gallery(owner_id=user.id, name="active")
-        deleted_gallery = Gallery(owner_id=user.id, name="deleted", is_deleted=True)
+        deleted_gallery = Gallery(owner_id=deleting_owner.id, name="deleted", is_deleted=True)
         session.add(active_gallery)
         session.add(deleted_gallery)
         session.flush()
@@ -294,7 +299,7 @@ def test_reconcile_storage_quotas_recomputes_from_active_successful_and_pending(
                     object_key=f"{active_gallery.id}/creating.jpg",
                     thumbnail_object_key=f"{active_gallery.id}/creating.jpg",
                     file_size=60,
-                    status=PhotoUploadStatus.THUMBNAIL_CREATING,
+                    status=PhotoUploadStatus.PROCESSING,
                 ),
                 Photo(
                     gallery_id=active_gallery.id,
@@ -314,6 +319,7 @@ def test_reconcile_storage_quotas_recomputes_from_active_successful_and_pending(
         )
         session.flush()
         user_id = user.id
+        deleting_id = deleting_owner.id
 
     result = reconcile_storage_quotas_task.run()
     assert result["updated_users"] == 1
@@ -323,6 +329,41 @@ def test_reconcile_storage_quotas_recomputes_from_active_successful_and_pending(
         assert refreshed is not None
         assert refreshed.storage_used == 180
         assert refreshed.storage_reserved == 80
+        deleting = session.get(User, deleting_id)
+        assert deleting is not None
+        assert deleting.storage_used == 777
+
+
+def test_reconcile_storage_quotas_preserves_upload_committed_after_scan(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    with session_scope(engine) as session:
+        user = User(email=f"reconcile-{uuid4()}@example.com", password_hash="hashed", storage_used=999)
+        session.add(user)
+        session.flush()
+        gallery = Gallery(owner_id=user.id, name="active")
+        session.add(gallery)
+        session.flush()
+        owner_id, gallery_id = user.id, gallery.id
+
+    def upload(*args) -> None:
+        with session_scope(engine) as writer:
+            owner = writer.get(User, owner_id, with_for_update={"nowait": True})
+            assert owner is not None
+            owner.storage_reserved += 80
+            writer.add(Photo(gallery_id=gallery_id, object_key="pending.jpg", thumbnail_object_key="pending.jpg", file_size=80, status=PhotoUploadStatus.PENDING))
+
+    @contextmanager
+    def interleaved_session() -> Generator[Session]:
+        with session_scope(engine) as reader:
+            event.listen(reader.connection(), "after_cursor_execute", upload, once=True)
+            yield reader
+
+    monkeypatch.setattr(background_tasks, "task_db_session", interleaved_session)
+    reconcile_storage_quotas_task.run()
+
+    with session_scope(engine) as session:
+        owner = session.get(User, owner_id)
+        assert owner is not None
+        assert (owner.storage_used, owner.storage_reserved) == (0, 80)
 
 
 def test_reconcile_storage_quotas_includes_users_without_photos(engine: Engine) -> None:
@@ -589,6 +630,7 @@ def test_reconcile_successful_uploads_requeue_then_process_keeps_successful_stat
             photo = session.get(Photo, ctx.photo_id)
             assert photo is not None
             photo.status = PhotoUploadStatus.SUCCESSFUL
+            photo.processing_attempt = uuid4()
             photo.uploaded_at = datetime.now(UTC) - timedelta(minutes=10)
             photo.width = None
             photo.height = None
@@ -1969,7 +2011,91 @@ def test_failed_metadata_repair_preserves_successful_photo_and_quota(engine, s3_
             assert photo.status == PhotoUploadStatus.SUCCESSFUL
             assert (photo.publication_object_key, photo.publication_file_size) == ("published.jpg", 50)
             assert db.get(User, ctx.user_id).storage_used == photo.file_size
+            event = db.query(AdminEvent).filter_by(target_id=photo.id).one()
+            assert (event.owner_id, event.action, event.after) == (ctx.user_id, "image_error", "Invalid image file")
         get_s3_client().head_object(Bucket=get_s3_settings().bucket, Key=ctx.object_key)
+
+
+@pytest.mark.parametrize("outcome", ["success", "error", "invalid"])
+def test_thumbnail_superseded_while_processing_cannot_publish_fail_or_delete(engine, s3_container, monkeypatch, outcome):
+    with photo_context(engine, "retry-image", "source.jpg", status=PhotoUploadStatus.PROCESSING) as ctx:
+        target = str(ctx.photo_id)
+        attempt = uuid4()
+
+        def retry():
+            with session_scope(engine) as db:
+                photo = db.get(Photo, ctx.photo_id)
+                photo.processing_attempt = attempt
+                db.get(User, ctx.user_id).storage_used = photo.file_size
+
+        def invalidate(_path):
+            retry()
+            return False
+
+        def fail(_path):
+            retry()
+            raise ValueError("encoding failed")
+
+        with monkeypatch.context() as patch:
+            if outcome == "invalid":
+                patch.setattr(background_tasks, "_is_valid_image", invalidate)
+            elif outcome == "error":
+                patch.setattr(background_tasks, "create_thumbnail_from_path", fail)
+            tracker = BatchTaskResult(1)
+            _process_single_photo({"photo_id": target, "object_key": ctx.object_key}, get_s3_client(), get_s3_settings().bucket, {target}, tracker)
+            if outcome == "success":
+                assert tracker.successful == 1
+                retry()
+            background_tasks._batch_update_photo_results(tracker.results, tracker)
+
+        assert_batch_counts(_execute_thumbnail_task(target, ctx.object_key), skipped=1)
+        with session_scope(engine) as db:
+            photo = db.get(Photo, ctx.photo_id)
+            assert photo.status == PhotoUploadStatus.PROCESSING and photo.thumbnail_object_key == ctx.object_key
+            assert db.get(User, ctx.user_id).storage_used == photo.file_size
+            assert not db.query(AdminEvent).filter_by(target_id=photo.id).count()
+
+        result = create_thumbnails_batch_task.run([{"photo_id": target, "object_key": ctx.object_key, "processing_attempt": str(attempt)}])
+        assert_batch_counts(result, successful=1)
+        assert str(attempt) in result["results"][0]["thumbnail_object_key"]
+
+
+def test_stale_video_attempt_cannot_publish_delete_or_release_quota(engine, s3_container, monkeypatch):
+    with photo_context(engine, "retry-video", "source.mp4", status=PhotoUploadStatus.PROCESSING) as ctx:
+        attempt = uuid4()
+        target = str(ctx.photo_id)
+        with session_scope(engine) as db:
+            photo = db.get(Photo, ctx.photo_id)
+            photo.media_type = "video"
+            photo.processing_attempt = attempt
+            db.get(User, ctx.user_id).storage_used = photo.file_size
+
+        s3 = Mock()
+        monkeypatch.setattr(background_tasks, "get_s3_client", lambda: s3)
+        task = background_tasks.process_videos_batch_task
+        payload = {"photo_id": target, "object_key": ctx.object_key}
+        assert_batch_counts(task.run([payload]), skipped=1)
+        s3.download_fileobj.assert_not_called()
+        background_tasks._cleanup_video_failure(target, ctx.object_key, s3, "test", "Invalid video duration")
+        s3.delete_object.assert_not_called()
+        tracker = BatchTaskResult(1)
+        tracker.add_success(target, playback_object_key="old.mp4", thumbnail_object_key="old.avif", duration_ms=100, width=60, height=60)
+        background_tasks._batch_update_video_results(tracker.results, tracker)
+
+        monkeypatch.setattr(background_tasks, "_process_single_video", Mock(side_effect=background_tasks.SoftTimeLimitExceeded))
+        monkeypatch.setattr(task.request, "retries", task.max_retries)
+        task.run([{**payload, "processing_attempt": str(uuid4())}])
+        with session_scope(engine) as db:
+            photo = db.get(Photo, ctx.photo_id)
+            assert photo.status == PhotoUploadStatus.PROCESSING and photo.playback_object_key is None
+            assert db.get(User, ctx.user_id).storage_used == photo.file_size
+            assert not db.query(AdminEvent).filter_by(target_id=photo.id).count()
+
+        task.run([{**payload, "processing_attempt": str(attempt)}])
+        with session_scope(engine) as db:
+            assert db.get(Photo, ctx.photo_id).status == PhotoUploadStatus.FAILED
+            assert db.get(User, ctx.user_id).storage_used == 0
+            assert db.query(AdminEvent).filter_by(target_id=ctx.photo_id).one().action == "video_error"
 
 
 def test_delete_photo_removes_current_publication_object(engine, s3_container):

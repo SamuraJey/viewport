@@ -1,15 +1,15 @@
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from botocore.exceptions import BotoCoreError, ClientError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
 from starlette.exceptions import HTTPException
 
 from viewport.admin.operations import STALE, expect
-from viewport.background_tasks import create_thumbnails_batch_task, process_videos_batch_task
+from viewport.background_tasks import publish_media_retry
 from viewport.dependencies import get_s3_client_instance
 from viewport.models import AdminEvent, Gallery, Photo, User
 from viewport.models.gallery import PhotoUploadStatus as Status
@@ -30,7 +30,8 @@ def retry_action(photo: Photo, now: datetime) -> str | None:
 
 
 def media_version(photo: Photo) -> str:
-    return f"{int(photo.status)}:{photo.rotation_revision}:{photo.rotation_status}"
+    version = f"{int(photo.status)}:{photo.rotation_revision}:{photo.rotation_status}"
+    return f"{version}:{photo.processing_attempt}" if photo.processing_attempt else version
 
 
 async def object_state(key: str, size: int | None = None) -> str:
@@ -72,16 +73,22 @@ async def recover(db: AsyncSession, actor: UUID, target: UUID, action: str, form
             raise HTTPException(409, "Для повторной обработки не хватает квоты.")
         user.storage_used += photo.file_size
         photo.status, photo.processing_error = Status.PROCESSING, None
+    if action == "retry":
+        photo.processing_attempt = uuid4()
+        photo.retry_dispatch_at = now
+    attempt = photo.processing_attempt
     db.add(event)
     await db.commit()
     try:
         if action == "rotate":
             await run_in_threadpool(rotate_photo_task.delay, str(target), revision)
         else:
-            task = process_videos_batch_task if kind == "video" else create_thumbnails_batch_task
-            await run_in_threadpool(task.delay, [{"photo_id": str(target), "object_key": snapshot.object_key}])
+            assert attempt is not None
+            await run_in_threadpool(publish_media_retry, target, snapshot.object_key, kind, attempt)
     except Exception as exc:
         # Publishing is not transactional. Keep the charged PROCESSING row retryable, not FAILED (subject to cleanup).
         db.add(AdminEvent(actor_id=actor, owner_id=owner, target_id=target, action="enqueue_error", before=action, after="Нет подтверждения очереди"))
         await db.commit()
         raise HTTPException(503, "Очередь не подтвердила приём. Состояние сохранено. Проверьте воркер перед повтором.") from exc
+    if action == "retry":
+        await db.execute(update(Photo).where(Photo.id == target, Photo.processing_attempt == attempt).values(retry_dispatch_at=None))

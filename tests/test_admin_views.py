@@ -191,7 +191,7 @@ def test_retry_requires_original_and_charges_only_once(console, sync_engine, mon
     head = AsyncMock(return_value={"ContentLength": 12})
     delay = Mock()
     monkeypatch.setattr(recovery, "get_s3_client_instance", lambda: SimpleNamespace(head_object=head))
-    monkeypatch.setattr(recovery.create_thumbnails_batch_task, "delay", delay)
+    monkeypatch.setattr(background_tasks.create_thumbnails_batch_task, "delay", delay)
     url = f"/admin/actions/retry/{console.photo.id}"
     form = {**console.form, "version": "3:0:ready"}
     assert console.client.post(url, data=form).status_code == 409
@@ -199,9 +199,42 @@ def test_retry_requires_original_and_charges_only_once(console, sync_engine, mon
     head.return_value = {"ContentLength": 900}
     assert console.client.post(url, data=form).status_code == 303
     assert console.client.post(url, data=form).status_code == 409
-    delay.assert_called_once_with([{"photo_id": str(console.photo.id), "object_key": console.photo.object_key}])
     with Session(sync_engine) as db:
-        assert db.get(Photo, console.photo.id).status == Status.PROCESSING
+        photo = db.get(Photo, console.photo.id)
+        assert photo.status == Status.PROCESSING and photo.processing_attempt and photo.retry_dispatch_at is None
+        delay.assert_called_once_with([{"photo_id": str(photo.id), "object_key": photo.object_key, "processing_attempt": str(photo.processing_attempt)}])
+        assert db.get(User, console.owner.id).storage_used == 8 * GIB + 900
+
+
+@pytest.mark.parametrize("media_type", ["image", "video"])
+def test_retry_dispatch_recovers_after_broker_failure(console, sync_engine, monkeypatch, media_type):
+    monkeypatch.setattr("viewport.task_utils.get_sync_session_maker", lambda: sessionmaker(sync_engine))
+    with Session(sync_engine) as db:
+        photo = db.get(Photo, console.photo.id)
+        photo.status, photo.media_type = Status.FAILED, media_type
+        photo.processing_error = "Processing failed" if media_type == "image" else "Video processing failed"
+        photo.uploaded_at = datetime.now(UTC) - timedelta(minutes=20)
+        db.commit()
+    head = AsyncMock(return_value={"ContentLength": 900})
+    monkeypatch.setattr(recovery, "get_s3_client_instance", lambda: SimpleNamespace(head_object=head))
+    task = background_tasks.create_thumbnails_batch_task if media_type == "image" else background_tasks.process_videos_batch_task
+    delay = Mock(side_effect=ConnectionError)
+    monkeypatch.setattr(task, "delay", delay)
+    response = console.client.post(f"/admin/actions/retry/{console.photo.id}", data={**console.form, "version": "3:0:ready"})
+    assert response.status_code == 503
+    with Session(sync_engine) as db:
+        photo = db.get(Photo, console.photo.id)
+        assert photo.retry_dispatch_at and photo.processing_attempt
+        photo.retry_dispatch_at -= timedelta(minutes=6)
+        attempt = photo.processing_attempt
+        db.commit()
+    delay.side_effect = None
+    delay.reset_mock()
+    background_tasks.reconcile_successful_uploads_task.run()
+    background_tasks.reconcile_successful_uploads_task.run()
+    delay.assert_called_once_with([{"photo_id": str(console.photo.id), "object_key": console.photo.object_key, "processing_attempt": str(attempt)}])
+    with Session(sync_engine) as db:
+        assert db.get(Photo, console.photo.id).retry_dispatch_at is None
         assert db.get(User, console.owner.id).storage_used == 8 * GIB + 900
 
 

@@ -67,6 +67,8 @@ HTTP(S) dashboard URL to show a Grafana shortcut.
   direct-only galleries. Processing and ready originals count as used; pending
   ones count as reserved. Reconciliation is separate from preview, rejects
   changed figures, and waits for gallery deletion to finish.
+  Upload preparation reserves space in the same transaction that creates the
+  pending files, so a quota check cannot discard an in-flight reservation.
 - Sessions can be revoked without exposing tokens. Existing access tokens
   remain valid until expiry. Another admin must change your own role.
   Extend a time-limited link from its expiry or from now if expired. Disabling
@@ -74,8 +76,12 @@ HTTP(S) dashboard URL to show a Grafana shortcut.
 - **Diagnostics** flags failures and uploads or processing older than 30 minutes.
   Check the queue before retrying: processing can be retried after an hour.
   Selected worker failures and failed rotations allow a retry with a verifiable
-  original. Rejected or removed sources need a fresh upload. Thumbnails and
-  storage checks are requested explicitly. Worker failures remain in **Activity log**
+  original. Rejected or removed sources need a fresh upload. If the queue
+  does not acknowledge a processing retry, the scheduled repair job checks
+  for unsent requests every ten minutes after a five-minute grace period.
+  It resends the same attempt without charging again. Late results from older
+  attempts do not replace the retry. Failed thumbnail repairs appear in
+  **Activity log** without taking the published file offline. Worker failures remain there
   for 30 days even after cleanup; confirmed administrative operations have
   separate persistent audit entries. There is no generic database editor,
   bulk action or delete button.
