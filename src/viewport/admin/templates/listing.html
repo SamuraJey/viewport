@@ -1,0 +1,54 @@
+{% from 'macros.html' import users, ref, events, link_state %}
+{% set params = request.query_params %}
+{% if kind not in ['sessions','storage'] %}
+<form class="toolbar" method="get" role="search">
+  {% if section == 'user' and user %}<input type="hidden" name="tab" value="{{ kind }}">{% endif %}
+  {% if kind == 'share-link' %}{% for key in ['project','gallery'] if params.get(key) %}<input type="hidden" name="{{ key }}" value="{{ params[key] }}">{% endfor %}{% endif %}
+  {% if kind != 'history' %}<input type="search" aria-label="Поиск" name="q" value="{{ search }}" placeholder="{{ {'user':'Почта, имя или ID…','share-link':'Ссылка, метка или владелец…','photo':'Имя файла, почта или ID…','issues':'Имя файла, почта или ID…'}.get(kind,'Название, почта или ID…') }}">{% endif %}
+  <select name="filter" aria-label="Фильтр"><option value="">{{ 'Активные' if kind in ['gallery','project'] else 'Все' }}</option>
+  {% for key,label in filters[kind].items() %}<option value="{{ key }}" {% if key == group %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  {% if kind == 'user' %}
+    <select name="sort" aria-label="Сортировка">{% for key,label in [('fill','Заполнение'),('used','Занято'),('free','Свободно'),('quota','Лимит'),('date','Дата регистрации'),('email','Почта')] %}<option value="{{ key }}" {% if key == params.get('sort') %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <select name="dir" aria-label="Порядок"><option value="desc">По убыванию</option><option value="asc" {% if params.get('dir') == 'asc' %}selected{% endif %}>По возрастанию</option></select>
+  {% endif %}
+  <button>Применить</button>
+  {% if search or group or params.get('sort') %}<a href="?{% if user %}tab={{ kind }}#records{% endif %}">Сбросить</a>{% endif %}
+</form>
+{% endif %}
+{% if not rows %}<p class="empty">{{ 'По этим условиям ничего не найдено.' if search or group else 'Записей нет.' }}</p>
+{% elif kind == 'storage' %}
+<table><thead><tr><th>Пользователь</th><th>Занято → по файлам</th><th>Резерв → по файлам</th><th>Сверка</th></tr></thead><tbody>
+{% for record in rows %}<tr><td>{{ ref('user',record.id,record.email) }}</td>
+<td data-label="Занято">{{ record.storage_used|size }} → {{ record.used|size }}</td>
+<td data-label="Резерв">{{ record.storage_reserved|size }} → {{ record.held|size }}</td>
+<td><a href="{{ root }}/user/details/{{ record.id }}?check=1#check">Проверить расчёт</a></td></tr>{% endfor %}
+</tbody></table>
+{% elif kind == 'user' %}{{ users(rows) }}
+{% elif kind == 'history' %}{{ events(rows) }}
+{% elif kind == 'sessions' %}
+<table><thead><tr><th>Последний выпуск токена</th><th>Продление доступно до</th></tr></thead><tbody>{% for row in rows %}<tr><td>{{ row.issued_at|stamp }}</td><td data-label="До">{{ row.expires_at|stamp }}</td></tr>{% endfor %}</tbody></table>
+{% elif kind in ['project','gallery'] %}
+<table><thead><tr><th>Название</th><th>Владелец</th><th>{{ 'Видимость' if kind == 'gallery' else 'Галереи' }}</th><th>Файлы</th><th>Занято</th><th>Создано</th></tr></thead><tbody>
+{% for record in rows %}{% set obj = record[0] %}{% set info = sizes.get(obj.id) %}
+<tr><td>{{ ref(kind,obj.id,obj.name) }}{% if obj.is_deleted %}<small class="warn">Удалено</small>{% endif %}{% if record.project_name %}<small>{{ ref('project',obj.project_id,record.project_name) }}</small>{% endif %}</td>
+<td data-label="Владелец">{{ ref('user',obj.owner_id,record.email) }}</td>
+{% if kind == 'gallery' %}<td data-label="Видимость">{{ 'В проекте' if obj.project_visibility == 'listed' else 'Прямая ссылка' }}</td>{% else %}<td data-label="Галереи">{{ info.galleries if info else 0 }}</td>{% endif %}
+<td data-label="Файлы">{{ info.files if info else 0 }}</td><td data-label="Занято">{{ (info.size if info else 0)|size }}</td><td data-label="Создано">{{ obj.created_at|stamp }}</td></tr>
+{% endfor %}</tbody></table>
+{% elif kind in ['photo','issues'] %}
+<table><thead><tr><th>Файл</th><th>Галерея / владелец</th><th>Состояние</th><th>Размер</th><th>Начало загрузки</th></tr></thead><tbody>
+{% for record in rows %}{% set obj = record[0] %}
+<tr><td>{{ ref('photo',obj.id,obj.display_name) }}<small>{{ 'Видео' if obj.media_type == 'video' else 'Фото' }}{% if obj.publication_object_key %} · Есть JPEG{% endif %}</small></td>
+<td data-label="Галерея"><div>{{ ref('gallery',obj.gallery_id,record.gallery_name) }}<small>{{ ref('user',record.owner_id,record.email) }}</small></div></td>
+<td data-label="Статус"><div class="{{ 'bad' if obj.status == 3 or obj.rotation_status == 'failed' else 'warn' if obj.status != 2 }}">{{ statuses[obj.status] }}{% if obj.rotation_status != 'ready' %}<small>Поворот: {{ rotations[obj.rotation_status] }}</small>{% endif %}{% if obj.processing_error %}<small>{{ reasons.get(obj.processing_error, obj.processing_error)|truncate(80) }}</small>{% endif %}</div></td>
+<td data-label="Размер">{{ obj.file_size|size }}</td><td data-label="Загрузка">{{ obj.uploaded_at|stamp }}</td></tr>
+{% endfor %}</tbody></table>
+{% elif kind == 'share-link' %}
+<table><thead><tr><th>Ссылка</th><th>Объект / владелец</th><th>Состояние</th><th>Действует до</th><th>Просмотры</th><th>Скачивания</th></tr></thead><tbody>
+{% for record in rows %}{% set obj = record[0] %}
+<tr><td>{{ ref(kind,obj.id,obj.label or record.title or obj.id|string) }}<small>{{ 'Проект' if obj.project_id else 'Галерея' }}{% if record.protected %} · Пароль{% endif %}</small></td>
+<td data-label="Объект"><div>{{ ref('project' if obj.project_id else 'gallery',obj.project_id or obj.gallery_id,record.title) }}<small>{{ ref('user',record.owner_id,record.email) }}</small></div></td>
+<td data-label="Статус">{{ link_state(record, now) }}</td><td data-label="До">{{ obj.expires_at|stamp if obj.expires_at else 'Без срока' }}</td><td data-label="Просмотры">{{ obj.views }}</td><td data-label="Скачивания">{{ obj.zip_downloads + obj.single_downloads }}</td></tr>
+{% endfor %}</tbody></table>
+{% endif %}
+{% if page > 1 or more %}<nav class="pages" aria-label="Страницы">{% if page > 1 %}<a href="?{{ request.url.include_query_params(page=page-1).query }}">Назад</a>{% endif %} Страница {{ page }} {% if more %}<a href="?{{ request.url.include_query_params(page=page+1).query }}">Далее</a>{% endif %}</nav>{% endif %}

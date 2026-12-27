@@ -15,9 +15,11 @@ from botocore.exceptions import ClientError, ConnectionClosedError, ConnectTimeo
 from celery.exceptions import SoftTimeLimitExceeded
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy.orm import Session
 
 from viewport.auth_metrics import REFRESH_SESSION_CLEANUP_DURATION, REFRESH_SESSION_CLEANUP_ROWS
 from viewport.celery_app import celery_app
+from viewport.models.admin_event import AdminEvent
 from viewport.models.gallery import Gallery, MediaType, Photo, PhotoUploadStatus
 from viewport.models.refresh_token_session import RefreshTokenSession
 from viewport.models.sharelink import ShareLink
@@ -137,10 +139,10 @@ def _stream_s3_object_to_tempfile(s3_client: "S3Client", bucket: str, object_key
 
 
 def _get_existing_photo_ids(photo_ids: list[str]) -> set[str]:
-    """Check which photo IDs still exist in the database."""
+    """Avoid reprocessing a completed video on late or duplicate delivery."""
 
     with task_db_session() as db:
-        stmt = select(Photo.id).join(Photo.gallery).where(Photo.id.in_(photo_ids), Gallery.is_deleted.is_(False))
+        stmt = select(Photo.id).join(Photo.gallery).where(Photo.id.in_(photo_ids), Gallery.is_deleted.is_(False), Photo.status == PhotoUploadStatus.PROCESSING)
         return {str(row[0]) for row in db.execute(stmt).all()}
 
 
@@ -276,6 +278,7 @@ def _process_single_photo(
                                     logger.error("Could not delete invalid source %s; retaining photo and quota: %s", object_key, delete_error)
                                     return
                             db_cleanup.execute(update(User).where(User.id == gallery.owner_id).values(storage_used=func.greatest(User.storage_used - photo.file_size, 0)))
+                            db_cleanup.add(AdminEvent(owner_id=gallery.owner_id, target_id=photo.id, action="image_error", before=photo.display_name[:255], after="Invalid image file"))
                             db_cleanup.delete(photo)
                     except ThumbnailTransientError:
                         raise
@@ -501,9 +504,12 @@ def _batch_update_photo_results(results: list[dict], result_tracker: BatchTaskRe
                     photo.thumbnail_object_key = result["thumbnail_object_key"]
                     photo.width, photo.height = result["width"], result["height"]
                     photo.status = PhotoUploadStatus.SUCCESSFUL
+                    photo.processing_error = None
                 elif photo.status == PhotoUploadStatus.PROCESSING:
                     # Repairs never withdraw an already published photo or its quota.
                     photo.status = PhotoUploadStatus.FAILED
+                    photo.processing_error = result["message"]
+                    db.add(AdminEvent(owner_id=gallery.owner_id, target_id=photo.id, action="image_error", before=photo.display_name[:255], after=result["message"]))
                     _decrement_used_for_owner_totals(db, [(gallery.owner_id, photo.file_size)])
 
     except Exception as exc:
@@ -614,6 +620,11 @@ def _cleanup_video_failure(
     This is a best-effort cleanup. The hourly cleanup_orphaned_uploads_task
     sweeps any S3 objects left behind.
     """
+    # Claim the failure before deleting anything. A late duplicate cannot remove
+    # the successfully published original. Orphan cleanup handles interrupted S3 work.
+    with task_db_session() as db_cleanup:
+        if not _fail_videos(db_cleanup, {uuid.UUID(photo_id): error_message}):
+            return
     try:
         s3_client.delete_object(Bucket=bucket, Key=object_key)
     except ClientError as delete_error:
@@ -626,12 +637,24 @@ def _cleanup_video_failure(
             except ClientError as delete_error:
                 logger.warning("Failed to delete derivative S3 object %s: %s", dkey, delete_error)
 
-    with task_db_session() as db_cleanup:
-        photo_row = db_cleanup.execute(select(Photo.file_size, Gallery.owner_id).select_from(Photo).join(Gallery, Photo.gallery_id == Gallery.id).where(Photo.id == photo_id)).one_or_none()
-        if photo_row:
-            file_size, owner_id = photo_row
-            db_cleanup.execute(update(User).where(User.id == owner_id).values(storage_used=func.greatest(User.storage_used - file_size, 0)))
-        db_cleanup.execute(update(Photo).where(Photo.id == photo_id).values(status=PhotoUploadStatus.FAILED, processing_error=error_message))
+
+def _fail_videos(db: Session, failures: dict[uuid.UUID, str]) -> bool:
+    """Account each failure once, including when cleanup precedes the batch result."""
+    stmt = (
+        select(Photo, Gallery.owner_id)
+        .join(Photo.gallery)
+        .where(Photo.id.in_(failures), Photo.status == PhotoUploadStatus.PROCESSING, Photo.media_type == MediaType.VIDEO.value)
+        .order_by(Photo.id)
+        .with_for_update(of=Photo)
+    )
+    totals: dict[uuid.UUID, int] = {}
+    for photo, owner_id in db.execute(stmt):
+        photo.status = PhotoUploadStatus.FAILED
+        photo.processing_error = failures[photo.id]
+        db.add(AdminEvent(owner_id=owner_id, target_id=photo.id, action="video_error", before=photo.display_name[:255], after=photo.processing_error[:255]))
+        totals[owner_id] = totals.get(owner_id, 0) + photo.file_size
+    _decrement_used_for_owner_totals(db, list(totals.items()))
+    return bool(totals)
 
 
 def _process_single_video(
@@ -1007,35 +1030,10 @@ def _batch_update_video_results(results: list[dict], result_tracker: BatchTaskRe
                     for r in successful_results
                 ]
                 logger.info("Batch updating %s videos with metadata in DB", len(update_mappings))
-                db.execute(update(Photo), update_mappings)
+                db.execute(update(Photo).where(Photo.status == PhotoUploadStatus.PROCESSING).execution_options(synchronize_session=False), update_mappings)
 
             if failed_results:
-                failed_ids = [r["photo_id"] for r in failed_results]
-                logger.info("Batch marking %s videos as FAILED in DB", len(failed_ids))
-
-                owner_totals = [
-                    (owner_id, int(total_size))
-                    for owner_id, total_size in db.execute(
-                        select(Gallery.owner_id, func.coalesce(func.sum(Photo.file_size), 0))
-                        .select_from(Photo)
-                        .join(Gallery, Photo.gallery_id == Gallery.id)
-                        .where(
-                            Photo.id.in_(failed_ids),
-                            Photo.status.in_([PhotoUploadStatus.PROCESSING, PhotoUploadStatus.SUCCESSFUL]),
-                        )
-                        .group_by(Gallery.owner_id)
-                    ).all()
-                ]
-
-                db.execute(
-                    update(Photo)
-                    .where(
-                        Photo.id.in_(failed_ids),
-                        Photo.status.in_([PhotoUploadStatus.PROCESSING, PhotoUploadStatus.SUCCESSFUL]),
-                    )
-                    .values(status=PhotoUploadStatus.FAILED)
-                )
-                _decrement_used_for_owner_totals(db, owner_totals)
+                _fail_videos(db, {uuid.UUID(str(r["photo_id"])): r["message"] for r in failed_results})
 
             db.commit()
 
@@ -1219,6 +1217,9 @@ def cleanup_orphaned_uploads_task(self) -> dict:
     s3_client = get_s3_client()
     bucket = get_s3_settings().bucket
     batch_size = 250
+    with task_db_session() as db:
+        db.execute(delete(AdminEvent).where(AdminEvent.actor_id.is_(None), AdminEvent.created_at < datetime.now(UTC) - timedelta(days=30)))
+
     total_deleted = 0
 
     while True:
@@ -1230,6 +1231,7 @@ def cleanup_orphaned_uploads_task(self) -> dict:
                     Photo.uploaded_at < threshold,
                 )
                 .order_by(Photo.uploaded_at)
+                .with_for_update(skip_locked=True)
                 .limit(batch_size)
             )
             chunk = db.execute(stmt).scalars().all()
@@ -1308,6 +1310,10 @@ def cleanup_orphaned_uploads_task(self) -> dict:
             # not decrement storage_used here because their quota transition is
             # handled at the point they become FAILED.
             _release_reserved_for_photos(db, pending_ids)
+            if pending_ids:
+                pending = select(Photo.id, Photo.display_name, Gallery.owner_id).join(Photo.gallery).where(Photo.id.in_(pending_ids))
+                for target_id, name, owner_id in db.execute(pending):
+                    db.add(AdminEvent(owner_id=owner_id, target_id=target_id, action="expired_upload", before=name[:255], after="Резерв освобождён"))
             delete_stmt = delete(Photo).where(Photo.id.in_(photo_ids))
             db.execute(delete_stmt)
             db.commit()  # Explicitly commit within the loop if needed, though session context handles it

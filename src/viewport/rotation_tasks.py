@@ -14,6 +14,7 @@ from sqlalchemy import select, update
 
 from viewport.background_tasks import _stream_s3_object_to_tempfile
 from viewport.celery_app import celery_app
+from viewport.models.admin_event import AdminEvent
 from viewport.models.gallery import Gallery, Photo
 from viewport.models.project import Project
 from viewport.photo_rotation import compose_exif_rotation, rotate_focal_point
@@ -127,7 +128,7 @@ def rotate_photo_task(self, photo_id: str, revision: int) -> None:
         permanent = isinstance(error, (ValueError, subprocess.CalledProcessError))
         retry = not permanent and self.request.retries < self.max_retries
         with task_db_session() as db:
-            db.execute(
+            changed = db.scalar(
                 update(Photo)
                 .where(Photo.id == photo_uuid, Photo.rotation_revision == revision, Photo.rotation_status == "processing")
                 .values(
@@ -135,7 +136,12 @@ def rotate_photo_task(self, photo_id: str, revision: int) -> None:
                     rotation_error=None if retry else "Could not save rotation. Please retry.",
                     rotation_updated_at=datetime.now(UTC).replace(tzinfo=None),
                 )
+                .returning(Photo.id)
             )
+            if changed and not retry:
+                owner_id = db.scalar(select(Gallery.owner_id).where(Gallery.id == gallery_id))
+                if owner_id:
+                    db.add(AdminEvent(owner_id=owner_id, target_id=photo_uuid, action="rotation_error", after=f"Версия {revision}"))
         if retry:
             raise self.retry(exc=error, countdown=10 * (self.request.retries + 1)) from error
 
