@@ -288,6 +288,7 @@ describe('PublicGalleryPage', () => {
     expect(
       screen.queryByRole('button', { name: /open low-vision settings/i }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Language: ENG' })).not.toBeInTheDocument();
     const utilityControls = screen.getByTestId('public-gallery-utility-controls');
     expect(utilityControls).toHaveAttribute('data-state', 'hidden');
     expect(utilityControls).toHaveAttribute('aria-hidden', 'true');
@@ -307,6 +308,7 @@ describe('PublicGalleryPage', () => {
     const readabilityButton = screen.getByRole('button', {
       name: /open low-vision settings/i,
     });
+    expect(within(utilityControls).getByRole('button', { name: 'Language: ENG' })).toBeInTheDocument();
     expect(utilityControls).toHaveAttribute('data-state', 'visible');
     expect(utilityControls).not.toHaveAttribute('aria-hidden');
     expect(utilityControls).not.toHaveAttribute('inert');

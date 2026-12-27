@@ -53,6 +53,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const firstFieldRef = useRef<HTMLInputElement>(null);
   const confirmPassRef = useRef<HTMLInputElement>(null);
+  const languageButtonRef = useRef<HTMLButtonElement>(null);
 
   const [showStorageTooltip, setShowStorageTooltip] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
@@ -96,10 +97,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
         onProfileSave={handleProfileSave}
       />
       <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
-        <div>
-          <span className="text-sm font-medium text-text">{t('Language')}</span>
-        </div>
-        <LanguageSelect disabled={savingProfile || changingPassword} />
+        <span className="text-sm font-medium text-text">{t('Language')}</span>
+        <LanguageSelect
+          placement="drawer"
+          buttonRef={languageButtonRef}
+          disabled={savingProfile || changingPassword}
+        />
       </div>
     </>
   );
@@ -176,6 +179,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
       open={isOpen}
       onOpenChange={(open) => {
         if (!open) onClose();
+      }}
+      onEscapeKeyDown={(event) => {
+        // The drawer handles Escape on document capture, before the nested popover.
+        const trigger = languageButtonRef.current;
+        if (trigger?.getAttribute('aria-expanded') === 'true') {
+          event.preventDefault();
+          trigger.click();
+        }
       }}
       canClose={!savingProfile && !changingPassword}
       width="md"

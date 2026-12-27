@@ -62,13 +62,16 @@ describe('useProfileActions', () => {
     vi.mocked(authService.getCurrentUser).mockReturnValueOnce(profile.promise);
     const user = userEvent.setup();
     render(<ProfileModal isOpen onClose={vi.fn()} />, { wrapper: MemoryRouter });
+    const trigger = screen.getByRole('button', { name: 'Language: ENG' });
+    const triggerRect = vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(8, 8, 88, 44));
 
     try {
       expect(screen.getByRole('textbox', { name: 'Email address' })).toHaveValue(cachedUser.email);
       const name = screen.getByRole('textbox', { name: 'Display name' });
       expect(name).toHaveValue(cachedUser.display_name);
       await user.clear(name);
-      await user.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'ru-RU');
+      await user.click(trigger);
+      await user.click(screen.getByRole('button', { name: 'Русский' }));
       const editedName = await screen.findByRole('textbox', { name: 'Отображаемое имя' });
       expect(editedName).toHaveValue('');
 
@@ -78,6 +81,7 @@ describe('useProfileActions', () => {
       expect(useAuthStore.getState().user?.storage_used).toBe(20);
       expect(authService.getCurrentUser).toHaveBeenCalledOnce();
     } finally {
+      triggerRect.mockRestore();
       await act(() => changeLocale('en-US'));
     }
   });
@@ -86,16 +90,27 @@ describe('useProfileActions', () => {
     const user = userEvent.setup();
     vi.mocked(authService.getCurrentUser).mockRejectedValueOnce(new ApiError(503, 'profile unavailable'));
     render(<ProfileModal isOpen onClose={vi.fn()} />, { wrapper: MemoryRouter });
+    const trigger = screen.getByRole('button', { name: 'Language: ENG' });
+    const triggerRect = vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(8, 8, 88, 44));
     try {
       expect(await screen.findByRole('alert')).toHaveTextContent('profile unavailable');
       const name = screen.getByRole('textbox', { name: 'Display name' });
       await user.clear(name);
       await user.type(name, 'Unsaved name');
-      await user.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'ru-RU');
+      await user.click(trigger);
+      await screen.findByRole('button', { name: 'English' });
+      await user.keyboard('{Escape}');
+      expect(trigger).toHaveFocus();
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+      await user.click(trigger);
+      await user.click(screen.getByRole('button', { name: 'Русский' }));
       expect(await screen.findByText('Не удалось загрузить профиль')).toBeInTheDocument();
       expect(name).toHaveValue('Unsaved name');
       expect(authService.getCurrentUser).toHaveBeenCalledOnce();
     } finally {
+      triggerRect.mockRestore();
       await act(() => changeLocale('en-US'));
     }
   });

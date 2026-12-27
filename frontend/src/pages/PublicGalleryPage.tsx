@@ -857,7 +857,7 @@ export const PublicGalleryPage = () => {
           <span className="hidden sm:inline">{t('Share')}</span>
         </button>
         <ReadabilitySettingsButton variant="public-gallery" />
-        <LanguageSelect />
+        <LanguageSelect placement="scoped" />
       </div>
     </>
   );

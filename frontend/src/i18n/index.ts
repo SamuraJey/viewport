@@ -7,13 +7,15 @@ const preferenceKey = 'viewport-language';
 export type LocaleDefinition = {
   tag: string;
   label: string;
+  code: string;
+  flag: string;
   load?: () => Promise<CatalogModule>;
 };
 
 // English needs no catalog; keep it first and load translated chunks only when selected.
 export const languages = [
-  { tag: 'en-US', label: 'English' },
-  { tag: 'ru-RU', label: 'Русский', load: () => import('./ru/index.ts') },
+  { tag: 'en-US', label: 'English', code: 'ENG', flag: 'gb.svg' },
+  { tag: 'ru-RU', label: 'Русский', code: 'RU', flag: 'ru.svg', load: () => import('./ru/index.ts') },
 ] as const satisfies readonly [Omit<LocaleDefinition, 'load'>, ...Required<LocaleDefinition>[]];
 
 export type Locale = (typeof languages)[number]['tag'];

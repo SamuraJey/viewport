@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router';
 import { Layout } from '../../components/Layout';
+import { changeLocale } from '../../i18n';
 import { useAuthStore } from '../../stores/authStore';
 
 // Mock the auth store
@@ -60,6 +61,42 @@ describe('Layout', () => {
     expect(screen.getByText('Viewport')).toBeInTheDocument();
     // The Camera icon should be rendered
     expect(screen.getByText('Viewport').closest('a')).toHaveAttribute('href', '/dashboard');
+  });
+
+  it('switches language from the signed-in header without leaving the page', async () => {
+    vi.mocked(useAuthStore).mockReturnValue({
+      user: {
+        id: '123',
+        email: 'test@example.com',
+        display_name: 'Demo User',
+        storage_used: 0,
+        storage_quota: 1000,
+      },
+      tokens: null,
+      isAuthenticated: true,
+      login: vi.fn(),
+      logout: mockLogout,
+      setUser: vi.fn(),
+      updateTokens: vi.fn(),
+    });
+    renderWithRouter(<Layout><div>Page content</div></Layout>);
+    const user = userEvent.setup();
+    const header = within(screen.getByRole('banner'));
+    const content = screen.getByText('Page content');
+    const trigger = header.getByRole('button', { name: 'Language: ENG' });
+    const triggerRect = vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(8, 8, 88, 44));
+
+    try {
+      await user.click(trigger);
+      await user.click(screen.getByRole('button', { name: 'Русский' }));
+      expect(await header.findByRole('button', { name: 'Язык: RU' })).toHaveFocus();
+      expect(header.getByRole('switch', { name: 'Тёмная тема' })).toBeInTheDocument();
+      expect(screen.getByText('Page content')).toBe(content);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    } finally {
+      triggerRect.mockRestore();
+      await act(() => changeLocale('en-US'));
+    }
   });
 
   it('should show user email when logged in', () => {

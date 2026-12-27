@@ -70,7 +70,7 @@ export const ReadabilitySettingsButton = ({
             className={
               variant === 'public-gallery'
                 ? 'hidden sm:inline'
-                : 'ml-2 hidden text-xs font-semibold sm:inline'
+                : 'ml-2 hidden text-xs font-semibold lg:inline'
             }
           >
             {enabled ? t('Low vision on') : t('Low vision')}

@@ -35,8 +35,8 @@ vi.mock('../../components/ui/AppPopover', () => {
       panel,
     }: {
       buttonAriaLabel?: string;
-      buttonClassName?: string;
-      buttonContent: ReactNode;
+      buttonClassName?: string | ((open: boolean) => string);
+      buttonContent: ReactNode | ((open: boolean) => ReactNode);
       panelClassName?: string;
       panel: ReactNode | ((close: () => void) => ReactNode);
     }) => {
@@ -47,10 +47,10 @@ vi.mock('../../components/ui/AppPopover', () => {
           <button
             type="button"
             aria-label={buttonAriaLabel}
-            className={buttonClassName}
+            className={typeof buttonClassName === 'function' ? buttonClassName(open) : buttonClassName}
             onClick={() => setOpen((prev) => !prev)}
           >
-            {buttonContent}
+            {typeof buttonContent === 'function' ? buttonContent(open) : buttonContent}
           </button>
           {open ? (
             <div className={panelClassName}>

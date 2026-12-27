@@ -185,15 +185,16 @@ export const LandingPage = () => {
     <div className="relative min-h-screen overflow-hidden bg-surface text-text dark:bg-surface-dark dark:text-accent-foreground">
       <SkipToContentLink />
       <header className="sticky top-0 z-50 border-b border-border/40 bg-surface/90 backdrop-blur-xl dark:border-border/30 dark:bg-surface-dark/85">
-        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
+        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:gap-3 sm:px-6">
           <Link
             to="/"
+            aria-label={t('Viewport home')}
             className="flex items-center gap-2.5 font-oswald text-xl font-bold uppercase tracking-wider text-text transition-opacity hover:opacity-80 dark:text-accent-foreground"
           >
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-accent/10 text-accent shadow-xs">
               <Camera className="h-5 w-5" />
             </span>
-            Viewport
+            <span className="hidden min-[420px]:inline">Viewport</span>
           </Link>
           <nav className="hidden items-center gap-7 text-sm font-bold text-muted lg:flex">
             <a href="#features" className="transition-colors hover:text-accent">
@@ -209,7 +210,7 @@ export const LandingPage = () => {
               {t('FAQ')}
             </a>
           </nav>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
             <LanguageSelect />
             <ReadabilitySettingsButton />
             <ThemeSwitch variant="inline" />

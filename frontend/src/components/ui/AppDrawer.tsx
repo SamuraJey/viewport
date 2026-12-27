@@ -40,6 +40,7 @@ interface AppDrawerProps {
   bodyClassName?: string;
   footerClassName?: string;
   closeLabel?: string;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
 }
 
 const DESKTOP_MEDIA_QUERY = '(min-width: 768px)';
@@ -101,6 +102,7 @@ export const AppDrawer = ({
   bodyClassName,
   footerClassName,
   closeLabel = t('Close drawer'),
+  onEscapeKeyDown,
 }: AppDrawerProps) => {
   const viewport = useOverlayViewport(open && !snapPoints);
   const direction = useResolvedDirection(side);
@@ -194,6 +196,7 @@ export const AppDrawer = ({
                   ? { height: '96dvh' }
                   : undefined
             }
+            onEscapeKeyDown={onEscapeKeyDown}
             onOpenAutoFocus={(event) => {
               if (isBottom && getIsCompactLayout()) {
                 event.preventDefault();
