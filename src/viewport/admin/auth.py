@@ -99,6 +99,7 @@ class AdminAuth(AuthenticationBackend):
 
         user_id = str(user.id)
         if user_id:
+            request.session.clear()
             # Store user_id in session for authentication
             request.session.update({"user_id": user_id})
             return True

@@ -1,0 +1,54 @@
+{% from 'macros.html' import users, ref, events, link_state with context %}
+{% set params = request.query_params %}
+{% if kind not in ['sessions','storage'] %}
+<form class="toolbar" method="get" role="search">
+  {% if section == 'user' and user %}<input type="hidden" name="tab" value="{{ kind }}">{% endif %}
+  {% if kind == 'share-link' %}{% for key in ['project','gallery'] if params.get(key) %}<input type="hidden" name="{{ key }}" value="{{ params[key] }}">{% endfor %}{% endif %}
+  {% if kind != 'history' %}<input type="search" aria-label="{{ t('Поиск') }}" name="q" value="{{ search }}" placeholder="{{ {'user':t('Почта, имя или ID…'),'share-link':t('Ссылка, метка или владелец…'),'photo':t('Имя файла, почта или ID…'),'issues':t('Имя файла, почта или ID…')}.get(kind,t('Название, почта или ID…')) }}">{% endif %}
+  <select name="filter" aria-label="{{ t('Фильтр') }}"><option value="">{{ t('Активные') if kind in ['gallery','project'] else t('Все') }}</option>
+  {% for key,label in filters[kind].items() %}<option value="{{ key }}" {% if key == group %}selected{% endif %}>{{ t(label) }}</option>{% endfor %}</select>
+  {% if kind == 'user' %}
+    <select name="sort" aria-label="{{ t('Сортировка') }}">{% for key,label in [('fill',t('Заполнение')),('used',t('Занято')),('free',t('Свободно')),('quota',t('Лимит')),('date',t('Дата регистрации')),('email',t('Почта'))] %}<option value="{{ key }}" {% if key == params.get('sort') %}selected{% endif %}>{{ t(label) }}</option>{% endfor %}</select>
+    <select name="dir" aria-label="{{ t('Порядок') }}"><option value="desc">{{ t('По убыванию') }}</option><option value="asc" {% if params.get('dir') == 'asc' %}selected{% endif %}>{{ t('По возрастанию') }}</option></select>
+  {% endif %}
+  <button>{{ t('Применить') }}</button>
+  {% if search or group or params.get('sort') %}<a href="?{% if user %}tab={{ kind }}#records{% endif %}">{{ t('Сбросить') }}</a>{% endif %}
+</form>
+{% endif %}
+{% if not rows %}<p class="empty">{{ t('По этим условиям ничего не найдено.') if search or group else t('Записей нет.') }}</p>
+{% elif kind == 'storage' %}
+<table><thead><tr><th>{{ t('Пользователь') }}</th><th>{{ t('Занято → по файлам') }}</th><th>{{ t('Резерв → по файлам') }}</th><th>{{ t('Сверка') }}</th></tr></thead><tbody>
+{% for record in rows %}<tr><td>{{ ref('user',record.id,record.email) }}</td>
+<td data-label="{{ t('Занято') }}">{{ record.storage_used|size }} → {{ record.used|size }}</td>
+<td data-label="{{ t('Резерв') }}">{{ record.storage_reserved|size }} → {{ record.held|size }}</td>
+<td><a href="{{ root }}/user/details/{{ record.id }}?check=1#check">{{ t('Проверить расчёт') }}</a></td></tr>{% endfor %}
+</tbody></table>
+{% elif kind == 'user' %}{{ users(rows) }}
+{% elif kind == 'history' %}{{ events(rows) }}
+{% elif kind == 'sessions' %}
+<table><thead><tr><th>{{ t('Последний выпуск токена') }}</th><th>{{ t('Продление доступно до') }}</th></tr></thead><tbody>{% for row in rows %}<tr><td>{{ row.issued_at|stamp }}</td><td data-label="{{ t('До') }}">{{ row.expires_at|stamp }}</td></tr>{% endfor %}</tbody></table>
+{% elif kind in ['project','gallery'] %}
+<table><thead><tr><th>{{ t('Название') }}</th><th>{{ t('Владелец') }}</th><th>{{ t('Видимость') if kind == 'gallery' else t('Галереи') }}</th><th>{{ t('Файлы') }}</th><th>{{ t('Занято') }}</th><th>{{ t('Создано') }}</th></tr></thead><tbody>
+{% for record in rows %}{% set obj = record[0] %}{% set info = sizes.get(obj.id) %}
+<tr><td>{{ ref(kind,obj.id,obj.name) }}{% if obj.is_deleted %}<small class="warn">{{ t('Удалено') }}</small>{% endif %}{% if record.project_name %}<small>{{ ref('project',obj.project_id,record.project_name) }}</small>{% endif %}</td>
+<td data-label="{{ t('Владелец') }}">{{ ref('user',obj.owner_id,record.email) }}</td>
+{% if kind == 'gallery' %}<td data-label="{{ t('Видимость') }}">{{ t('В проекте') if obj.project_visibility == 'listed' else t('Прямая ссылка') }}</td>{% else %}<td data-label="{{ t('Галереи') }}">{{ info.galleries if info else 0 }}</td>{% endif %}
+<td data-label="{{ t('Файлы') }}">{{ info.files if info else 0 }}</td><td data-label="{{ t('Занято') }}">{{ (info.size if info else 0)|size }}</td><td data-label="{{ t('Создано') }}">{{ obj.created_at|stamp }}</td></tr>
+{% endfor %}</tbody></table>
+{% elif kind in ['photo','issues'] %}
+<table><thead><tr><th>{{ t('Файл') }}</th><th>{{ t('Галерея / владелец') }}</th><th>{{ t('Состояние') }}</th><th>{{ t('Размер') }}</th><th>{{ t('Начало загрузки') }}</th></tr></thead><tbody>
+{% for record in rows %}{% set obj = record[0] %}
+<tr><td>{{ ref('photo',obj.id,obj.display_name) }}<small>{{ t('Видео') if obj.media_type == 'video' else t('Фото') }}{% if obj.publication_object_key %} · {{ t('Есть JPEG') }}{% endif %}</small></td>
+<td data-label="{{ t('Галерея') }}"><div>{{ ref('gallery',obj.gallery_id,record.gallery_name) }}<small>{{ ref('user',record.owner_id,record.email) }}</small></div></td>
+<td data-label="{{ t('Статус') }}"><div class="{{ 'bad' if obj.status == 3 or obj.rotation_status == 'failed' else 'warn' if obj.status != 2 }}">{{ t(statuses[obj.status]) }}{% if obj.rotation_status != 'ready' %}<small>{{ t('Поворот:') }} {{ t(rotations[obj.rotation_status]) }}</small>{% endif %}{% if obj.processing_error %}<small>{{ t(reasons.get(obj.processing_error, obj.processing_error))|truncate(80) }}</small>{% endif %}</div></td>
+<td data-label="{{ t('Размер') }}">{{ obj.file_size|size }}</td><td data-label="{{ t('Загрузка') }}">{{ obj.uploaded_at|stamp }}</td></tr>
+{% endfor %}</tbody></table>
+{% elif kind == 'share-link' %}
+<table><thead><tr><th>{{ t('Ссылка') }}</th><th>{{ t('Объект / владелец') }}</th><th>{{ t('Состояние') }}</th><th>{{ t('Действует до') }}</th><th>{{ t('Просмотры') }}</th><th>{{ t('Скачивания') }}</th></tr></thead><tbody>
+{% for record in rows %}{% set obj = record[0] %}
+<tr><td>{{ ref(kind,obj.id,obj.label or record.title or obj.id|string) }}<small>{{ t('Проект') if obj.project_id else t('Галерея') }}{% if record.protected %} · {{ t('Пароль') }}{% endif %}</small></td>
+<td data-label="{{ t('Объект') }}"><div>{{ ref('project' if obj.project_id else 'gallery',obj.project_id or obj.gallery_id,record.title) }}<small>{{ ref('user',record.owner_id,record.email) }}</small></div></td>
+<td data-label="{{ t('Статус') }}">{{ link_state(record, now) }}</td><td data-label="{{ t('До') }}">{{ obj.expires_at|stamp if obj.expires_at else t('Без срока') }}</td><td data-label="{{ t('Просмотры') }}">{{ obj.views }}</td><td data-label="{{ t('Скачивания') }}">{{ obj.zip_downloads + obj.single_downloads }}</td></tr>
+{% endfor %}</tbody></table>
+{% endif %}
+{% if page > 1 or more %}<nav class="pages" aria-label="{{ t('Страницы') }}">{% if page > 1 %}<a href="?{{ request.url.include_query_params(page=page-1).query }}">{{ t('Назад') }}</a>{% endif %} {{ t('Страница') }} {{ page }} {% if more %}<a href="?{{ request.url.include_query_params(page=page+1).query }}">{{ t('Далее') }}</a>{% endif %}</nav>{% endif %}

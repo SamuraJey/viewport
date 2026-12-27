@@ -63,10 +63,12 @@ def test_alembic_upgrade_and_downgrade(postgres_container) -> None:
             assert {"private_notes", "public_description"} <= gallery_columns
             photo_columns = {column["name"] for column in inspector.get_columns("photos")}
             assert "publication_attempted_at" not in photo_columns
+            assert {"processing_attempt", "retry_dispatch_at"} <= photo_columns
             assert {"rotation", "requested_rotation", "rotation_revision", "rotated_object_key", "rotation_status", "rotation_error", "rotation_updated_at"} <= photo_columns
             photo_checks = {check["name"] for check in inspector.get_check_constraints("photos")}
             assert {"ck_photos_rotation", "ck_photos_requested_rotation", "ck_photos_rotation_revision", "ck_photos_rotation_status"} <= photo_checks
             assert inspector.has_table("refresh_token_sessions")
+            assert {"actor_id", "owner_id", "target_id", "action", "before", "after", "created_at"} <= {column["name"] for column in inspector.get_columns("admin_events")}
             refresh_columns = {column["name"] for column in inspector.get_columns("refresh_token_sessions")}
             assert refresh_columns == {
                 "jti_hash",
@@ -95,6 +97,7 @@ def test_alembic_upgrade_and_downgrade(postgres_container) -> None:
             command.downgrade(config, "base")
 
             inspector = inspect(connection)
+            assert not inspector.has_table("admin_events")
             if inspector.has_table("alembic_version"):
                 remaining = connection.execute(text("SELECT COUNT(*) FROM alembic_version")).scalar_one()
                 assert remaining == 0

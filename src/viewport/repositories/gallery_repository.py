@@ -761,7 +761,7 @@ class GalleryRepository(BaseRepository):
         self,
         photos_data: list[dict],
     ) -> list[Photo]:
-        """Batch create multiple photos efficiently
+        """Insert photos in the caller's transaction without committing the reservation separately.
 
         Args:
             photos_data: List of dicts with keys: gallery_id, object_key, display_name, thumbnail_object_key,
@@ -770,8 +770,6 @@ class GalleryRepository(BaseRepository):
         Returns:
             List of created Photo objects
         """
-        start_time = time.time()
-
         # Add timestamps to all records
         now = datetime.now(UTC)
         for data in photos_data:
@@ -798,13 +796,6 @@ class GalleryRepository(BaseRepository):
 
                 insert_duration = time.time() - insert_start
                 logger.info("INSERT completed in %.2fs (attempt %s)", insert_duration, attempt + 1)
-
-                commit_start = time.time()
-                await self.db.commit()
-                commit_duration = time.time() - commit_start
-
-                total_duration = time.time() - start_time
-                logger.info("Batch INSERT total: %.2fs (INSERT: %.2fs, COMMIT: %.2fs)", total_duration, insert_duration, commit_duration)
 
                 return photos
             except IntegrityError:

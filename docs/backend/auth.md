@@ -51,6 +51,41 @@ Configure `ADMIN_JWT_SECRET_KEY` with a random value of at least 32 characters
 that differs from `JWT_SECRET_KEY`. Admin sessions signed with the
 previous user-token key require a fresh admin login when this change rolls out.
 
+Keep `/admin/` on the private backend listener (LAN or WireGuard). Do not expose
+it through the public API proxy. The console defaults to English. Select **Русский** or **English** on the sign-in
+page or next to the theme setting in the navigation menu. The browser remembers
+the choice for one year in an admin-only cookie, including after sign-out.
+The console uses SQLAdmin sessions and
+checks the admin role on every request. Apply the database migrations before
+starting the backend or workers. Set `ADMIN_GRAFANA_URL` to an optional private
+HTTP(S) dashboard URL to show a Grafana shortcut.
+
+- Start with an email, project title, share URL or ID. **Users** sorts
+  by quota usage including reservations. Open **Quota** to set a GiB/TiB limit
+  or add space. A limit cannot be reduced below used plus reserved bytes.
+- **Check quota usage** compares counters against original files, including
+  direct-only galleries. Processing and ready originals count as used; pending
+  ones count as reserved. Reconciliation is separate from preview, rejects
+  changed figures, and waits for gallery deletion to finish.
+  Upload preparation reserves space in the same transaction that creates the
+  pending files, so a quota check cannot discard an in-flight reservation.
+- Sessions can be revoked without exposing tokens. Existing access tokens
+  remain valid until expiry. Another admin must change your own role.
+  Extend a time-limited link from its expiry or from now if expired. Disabling
+  a link does not delete the underlying files.
+- **Diagnostics** flags failures and uploads or processing older than 30 minutes.
+  Check the queue before retrying: processing can be retried after an hour.
+  Selected worker failures and failed rotations allow a retry with a verifiable
+  original. Rejected or removed sources need a fresh upload. If the queue
+  does not acknowledge a processing retry, the scheduled repair job checks
+  for unsent requests every ten minutes after a five-minute grace period.
+  It resends the same attempt without charging again. Late results from older
+  attempts do not replace the retry. Failed thumbnail repairs appear in
+  **Activity log** without taking the published file offline. Worker failures remain there
+  for 30 days even after cleanup; confirmed administrative operations have
+  separate persistent audit entries. There is no generic database editor,
+  bulk action or delete button.
+
 ## Authorization boundaries
 
 Protected routes resolve the bearer token through `get_current_user()` and use a function-scoped `AsyncSession`. Resource repositories must still enforce owner IDs; a valid JWT does not authorize access to another user's projects, galleries, photos, or share-link management.

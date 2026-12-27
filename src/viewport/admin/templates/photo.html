@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import ref, command with context %}
+{% block content %}
+<h1>{{ title }}</h1>
+<div class="links">{{ ref('user',row.owner_id,row.email) }}{{ ref('gallery',photo.gallery_id,row.gallery_name) }}</div>
+{% if row.is_deleted %}<p class="warn">{{ t('Галерея удаляется') }}</p>{% endif %}
+<dl>
+  <dt>{{ t('Обработка') }}</dt><dd>{{ t(statuses[photo.status]) }}{% if photo.processing_error %} · <span class="bad">{{ t(reasons.get(photo.processing_error, photo.processing_error)) }}</span>{% endif %}</dd>
+  <dt>{{ t('Файл') }}</dt><dd>{{ photo.source_content_type or (t('Фото') if photo.media_type == 'image' else t('Видео')) }} · {{ photo.file_size|size }}{% if photo.width %} · {{ photo.width }} × {{ photo.height }}{% endif %}{% if photo.duration_ms %} · {{ (photo.duration_ms / 1000)|round(1) }} {{ t('сек.') }}{% endif %}</dd>
+  <dt>{{ t('Начало загрузки') }}</dt><dd>{{ photo.uploaded_at|stamp }} · {{ photo.uploaded_at|elapsed(now) }}</dd>
+  {% if photo.status == 1 %}<dt>{{ t('Резерв') }}</dt><dd>{{ photo.file_size|size }} · {{ t('Загрузка по частям') if photo.multipart_upload_id else t('Ожидается подтверждение') }}</dd>{% endif %}
+  {% if photo.media_type == 'image' %}<dt>{{ t('Поворот') }}</dt><dd>{{ photo.rotation }}°{% if photo.rotation_revision %} · {{ t('запрошено') }} {{ photo.requested_rotation }}° · {{ t('версия') }} {{ photo.rotation_revision }} · {{ t(rotations[photo.rotation_status]) }}{% endif %}{% if photo.rotation_error %} · {{ t(reasons.get(photo.rotation_error, photo.rotation_error)) }}{% endif %}</dd>
+  <dt>{{ t('JPEG для публикации') }}</dt><dd>{{ photo.publication_file_size|size if photo.publication_object_key else t('Не подготовлен') }}</dd>
+  {% else %}<dt>{{ t('Воспроизведение') }}</dt><dd>{{ t('MP4 подготовлен') if photo.playback_object_key else t('MP4 не подготовлен') }}</dd>{% endif %}
+  <dt>ID</dt><dd><code>{{ photo.id }}</code></dd>
+</dl>
+<div class="links"><a class="button" href="?inspect=1#storage">{{ t('Проверить объекты в S3') }}</a>
+{% if photo.status == 2 and photo.thumbnail_object_key != photo.object_key %}<a class="button" href="?thumb=1#thumbnail">{{ t('Показать миниатюру') }}</a>{% endif %}</div>
+{% if thumbnail %}<img id="thumbnail" width="320" height="240" src="{{ thumbnail }}" alt="{{ t('Миниатюра') }} {{ title }}" referrerpolicy="no-referrer">{% endif %}
+<details id="storage" {% if checks %}open{% endif %}><summary>{{ t('Объекты S3') }}</summary>
+<dl>{% for label,key in assets.items() %}<dt>{{ t(label) }}</dt><dd>{% if checks %}<strong class="{{ 'bad' if checks[key] != 'Доступен' }}">{{ t(checks[key]) }}</strong><br>{% endif %}<code>{{ key }}</code></dd>{% endfor %}</dl></details>
+{% if retry %}
+<section><h2>{{ t('Восстановление') }}</h2>
+{% if photo.status == 3 %}<p>{{ t('Подтверждённый оригинал снова займёт') }} {{ photo.file_size|size }} {{ t('квоты. Отсутствующий файл восстановить нельзя.') }}</p>{% endif %}
+{{ command(retry,photo.id,version,t('Повторить поворот') if retry == 'rotate' else t('Повторить обработку'),t('Проверил состояние файла и очереди. Отправить одну задачу.'),csrf) }}
+</section>
+{% elif photo.status == 3 %}<p>{{ t('Для этого сбоя повтор недоступен. Нужна новая загрузка оригинала.') }}</p>
+{% elif photo.status == 4 %}<p>{{ t('Повтор доступен через час после начала загрузки. Сначала проверьте воркер.') }}</p>{% endif %}
+{% endblock %}

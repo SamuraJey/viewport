@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 from contextlib import contextmanager
 from unittest.mock import ANY, MagicMock
+from uuid import uuid4
 
 import pytest
 
@@ -97,12 +98,7 @@ def mock_db(mock_db_session):
 def mock_db_session():
     """A MagicMock session that satisfies all DB queries in _process_single_video."""
     s = MagicMock()
-    r = MagicMock()
-    # media_type check  →  one_or_none()
-    r.one_or_none.return_value = ("video",)
-    # photo-exists check  →  scalar_one_or_none()
-    r.scalar_one_or_none.return_value = ("test-photo-abc",)
-    s.execute.return_value = r
+    s.scalar.return_value = "test-photo-abc"
     return s
 
 
@@ -119,8 +115,11 @@ def patch_all(monkeypatch, mock_s3, mock_db):
 # ---------------------------------------------------------------------------
 
 
-def test_video_processing_success(monkeypatch, mock_s3, tracker, payload, patch_all) -> None:
+@pytest.mark.parametrize("retry", [False, True])
+def test_video_processing_success(monkeypatch, mock_s3, tracker, payload, patch_all, retry) -> None:
     """Full happy-path: ffprobe returns valid stream; ffmpeg succeeds; S3 works."""
+    if retry:
+        payload["processing_attempt"] = str(uuid4())
     # -- ffprobe ---------------------------------------------------------
     probe_data = _ffprobe_json(
         streams=[_video_stream(1280, 720, "30.5", codec_name="h264", pix_fmt="yuv420p")],
@@ -180,8 +179,11 @@ def test_video_processing_success(monkeypatch, mock_s3, tracker, payload, patch_
     assert tracker.failed == 0
     res = tracker.results[0]
     assert res["status"] == "success"
-    assert res["playback_object_key"] == "gal-1/vid_playback.mp4"
-    assert res["thumbnail_object_key"] == "gal-1/vid_thumbnail.avif"
+    suffix = f"_{payload['processing_attempt']}" if retry else ""
+    assert res["playback_object_key"] == f"gal-1/vid_playback{suffix}.mp4"
+    assert res["thumbnail_object_key"] == f"gal-1/vid_thumbnail{suffix}.avif"
+    assert res["processing_attempt"] == payload.get("processing_attempt")
+    assert [call.args[2] for call in mock_s3.upload_fileobj.call_args_list] == [res["playback_object_key"], res["thumbnail_object_key"]]
     assert res["duration_ms"] == 30500
     assert res["width"] == 1280
     assert res["height"] == 720
@@ -206,6 +208,7 @@ def test_video_processing_success(monkeypatch, mock_s3, tracker, payload, patch_
 
 def test_video_processing_no_video_stream_fails(monkeypatch, mock_s3, tracker, payload, patch_all) -> None:
     """ffprobe returns no streams → error, cleanup called."""
+    payload["processing_attempt"] = str(uuid4())
     probe_data = _ffprobe_json(streams=[], fmt={"nb_streams": 0})
 
     monkeypatch.setattr(
@@ -234,6 +237,7 @@ def test_video_processing_no_video_stream_fails(monkeypatch, mock_s3, tracker, p
         mock_s3,
         "test-bucket",
         "No video stream found",
+        processing_attempt=payload["processing_attempt"],
     )
 
 
@@ -273,6 +277,7 @@ def test_video_processing_duration_exceeds_maximum_fails(monkeypatch, mock_s3, t
         mock_s3,
         "test-bucket",
         f"Video duration 2000.0s exceeds maximum {MAX_VIDEO_DURATION_SECONDS}s",
+        processing_attempt=None,
     )
 
 
@@ -311,6 +316,7 @@ def test_video_processing_ffprobe_failure_fails(monkeypatch, mock_s3, tracker, p
         mock_s3,
         "test-bucket",
         "ffprobe validation failed",
+        processing_attempt=None,
     )
 
 
@@ -404,6 +410,7 @@ def test_video_processing_ffmpeg_failure_cleans_up(monkeypatch, mock_s3, tracker
         mock_s3,
         "test-bucket",
         "Video transcoding failed",
+        processing_attempt=None,
     )
 
 
@@ -456,6 +463,7 @@ def test_video_processing_poster_fallback_failure_cleans_up(monkeypatch, mock_s3
         mock_s3,
         "test-bucket",
         "Poster frame generation failed",
+        processing_attempt=None,
     )
 
 

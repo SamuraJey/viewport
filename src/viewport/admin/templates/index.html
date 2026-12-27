@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import users with context %}
+{% block content %}
+<header><h1>{{ t('Обзор') }}</h1><form action="{{ root }}/" role="search"><input type="search" name="q" value="{{ search }}" placeholder="{{ t('Почта, проект или ID…') }}" aria-label="{{ t('Поиск по разделам') }}"><button>{{ t('Найти') }}</button></form></header>
+{% if search %}
+<section><header><h2>{{ t('Результаты поиска') }}</h2><a href="{{ root }}/">{{ t('Сбросить') }}</a></header>
+{% for key,items in results.items() if items %}<section><h2><a href="{{ root }}/{{ key }}/list?q={{ search|urlencode }}">{{ t(sections[key]) }}</a></h2>
+{% for id, name in items %}<a class="line" href="{{ root }}/{{ key }}/details/{{ id }}">{{ name or id }}</a>{% endfor %}</section>
+{% else %}<p class="empty">{{ t('Ничего не найдено.') }}</p>{% endfor %}</section>
+{% else %}
+<div class="overview">
+  <div><a href="{{ root }}/user/list">{{ t('Пользователи') }}</a><strong>{{ totals.users }}</strong></div>
+  <div><span>{{ t('Занято оригиналами') }}</span><strong>{{ totals.used|size }}</strong></div>
+  <div><a href="{{ root }}/user/list?filter=reserved">{{ t('В резерве') }}</a><strong>{{ totals.reserved|size }}</strong></div>
+  <div><a href="{{ root }}/issues/list">{{ t('Требуют проверки') }}</a><strong {% if counts.values()|sum %}class="warn"{% endif %}>{{ counts.values()|sum }}</strong></div>
+</div>
+<section>
+  <header><h2>{{ t('Занято от 80% квоты') }}</h2><a href="{{ root }}/user/list?filter=80">{{ t('Весь список') }}</a></header>
+  {% if rows %}{{ users(rows, true) }}{% else %}<p class="empty">{{ t('У всех пользователей есть запас места.') }}</p>{% endif %}
+</section>
+<section>
+  <header><h2>{{ t('Требуют проверки') }}</h2><a href="{{ root }}/issues/list">{{ t('Диагностика') }}</a></header>
+  {% for key, count in counts.items() if count %}<a class="line" href="{{ root }}/issues/list?filter={{ key }}"><span>{{ t(issues[key]) }}</span><b class="{{ 'bad' if key in ['failed','rotation'] else 'warn' }}">{{ count }}</b></a>
+  {% else %}<p class="empty">{{ t('Нет ошибок и затянувшихся загрузок.') }}</p>{% endfor %}
+</section>
+{% endif %}
+{% endblock %}

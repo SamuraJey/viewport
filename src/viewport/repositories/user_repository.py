@@ -1,12 +1,29 @@
 import uuid
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
 from viewport.models.gallery import Gallery, Photo, PhotoUploadStatus
 from viewport.models.user import User
 from viewport.repositories.base_repository import BaseRepository
+
+CHARGED = (PhotoUploadStatus.SUCCESSFUL, PhotoUploadStatus.PROCESSING)
+
+
+def storage_by_owner() -> Select:
+    # Deleted galleries remain charged until their worker releases the bytes.
+    return (
+        select(
+            Gallery.owner_id,
+            func.sum(Photo.file_size).filter(Photo.status.in_(CHARGED)).label("used"),
+            func.sum(Photo.file_size).filter(Photo.status == PhotoUploadStatus.PENDING).label("held"),
+            func.bool_or(Gallery.is_deleted).label("deleting"),
+        )
+        .select_from(Gallery)
+        .outerjoin(Gallery.photos)
+        .group_by(Gallery.owner_id)
+    )
 
 
 class UserRepository(BaseRepository):
@@ -70,6 +87,7 @@ class UserRepository(BaseRepository):
         return user
 
     async def reserve_storage(self, user_id: uuid.UUID, bytes_to_reserve: int) -> bool:
+        """Reserve capacity in the caller's transaction with the pending photo inserts."""
         if bytes_to_reserve <= 0:
             return True
 
@@ -83,12 +101,7 @@ class UserRepository(BaseRepository):
             .returning(User.id)
         )
         result = await self.db.execute(stmt)
-        if result.scalar_one_or_none() is None:
-            await self.db.rollback()
-            return False
-
-        await self.db.commit()
-        return True
+        return result.scalar_one_or_none() is not None
 
     async def release_reserved_storage(self, user_id: uuid.UUID, bytes_to_release: int, commit: bool = True) -> None:
         if bytes_to_release <= 0:
@@ -142,33 +155,15 @@ class UserRepository(BaseRepository):
             await self.db.commit()
 
     async def recalculate_storage(self, user_id: uuid.UUID) -> User | None:
-        stmt = select(User).where(User.id == user_id).with_for_update()
+        stmt = select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)
         user = (await self.db.execute(stmt)).scalar_one_or_none()
         if not user:
             return None
 
-        used_stmt = (
-            select(func.coalesce(func.sum(Photo.file_size), 0))
-            .join(Gallery, Photo.gallery_id == Gallery.id)
-            .where(
-                Gallery.owner_id == user_id,
-                Gallery.is_deleted.is_(False),
-                Photo.status.in_([PhotoUploadStatus.SUCCESSFUL, PhotoUploadStatus.PROCESSING]),
-            )
-        )
-        reserved_stmt = (
-            select(func.coalesce(func.sum(Photo.file_size), 0))
-            .join(Gallery, Photo.gallery_id == Gallery.id)
-            .where(
-                Gallery.owner_id == user_id,
-                Gallery.is_deleted.is_(False),
-                Photo.status == PhotoUploadStatus.PENDING,
-            )
-        )
-
-        user.storage_used = int((await self.db.execute(used_stmt)).scalar_one())
-        user.storage_reserved = int((await self.db.execute(reserved_stmt)).scalar_one())
-        self.db.add(user)
+        totals = (await self.db.execute(storage_by_owner().where(Gallery.owner_id == user_id))).one_or_none()
+        if not totals or not totals.deleting:
+            user.storage_used = int(totals.used or 0) if totals else 0
+            user.storage_reserved = int(totals.held or 0) if totals else 0
         await self.db.commit()
         await self.db.refresh(user)
         return user

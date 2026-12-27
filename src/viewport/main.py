@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import RedirectResponse
 
-from viewport.admin import AdminAuth, GalleryAdmin, PhotoAdmin, ProjectAdmin, ShareLinkAdmin, UserAdmin, ViewportAdmin
+from viewport.admin import AdminAuth, ViewportAdmin
 from viewport.api.appearance import router as appearance_router
 from viewport.api.auth import router as auth_router
 from viewport.api.gallery import router as gallery_router
@@ -150,13 +150,6 @@ admin = ViewportAdmin(
     authentication_backend=authentication_backend,
     title="Viewport Admin",
 )
-
-# Register model views
-admin.add_view(UserAdmin)
-admin.add_view(ProjectAdmin)
-admin.add_view(GalleryAdmin)
-admin.add_view(PhotoAdmin)
-admin.add_view(ShareLinkAdmin)
 
 
 @app.get("/")

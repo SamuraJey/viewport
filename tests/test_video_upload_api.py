@@ -97,6 +97,65 @@ def video_gallery(authenticated_client: TestClient) -> tuple[str, MagicMock]:
 
 
 class TestBatchPresignedVideo:
+    def test_over_quota_batch_never_starts_multipart(self, authenticated_client: TestClient, video_gallery, sync_engine, test_user_data):
+        gallery_id, s3 = video_gallery
+        with sync_engine.begin() as conn:
+            conn.execute(text("UPDATE users SET storage_quota = 1024 WHERE email = :email"), {"email": test_user_data["email"]})
+
+        response = authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-presigned", json={"files": [_video_file(file_size=1025)]})
+
+        assert response.status_code == 507
+        s3.create_multipart_upload.assert_not_awaited()
+
+    def test_quota_changed_during_presign_aborts_all_uploads(self, authenticated_client: TestClient, video_gallery, sync_engine, test_user_data):
+        gallery_id, s3 = video_gallery
+        email = test_user_data["email"]
+        s3.create_multipart_upload.side_effect = ["first", "second"]
+
+        def change_quota(**kwargs):
+            # A concurrent quota edit can acquire the row, and never sees a
+            # committed reservation without corresponding pending photos.
+            with sync_engine.begin() as conn:
+                reserved = conn.scalar(text("SELECT storage_reserved FROM users WHERE email = :email FOR UPDATE NOWAIT"), {"email": email})
+                assert reserved == 0
+                conn.execute(text("UPDATE users SET storage_quota = 1024 WHERE email = :email"), {"email": email})
+            return ["https://s3.example.com/part/1"]
+
+        s3.generate_presigned_upload_parts.side_effect = change_quota
+        files = [_video_file("one.mp4", 1024), _video_file("two.mp4", 1024)]
+        response = authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-presigned", json={"files": files})
+
+        assert response.status_code == 507, response.text
+        assert [call.args[1] for call in s3.abort_multipart_upload.await_args_list] == ["first", "second"]
+        assert _storage_snapshot(sync_engine, email) == (0, 0)
+        with sync_engine.connect() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM photos WHERE gallery_id = :gallery"), {"gallery": gallery_id}) == 0
+
+    def test_partial_presign_reserves_only_successes(self, authenticated_client: TestClient, video_gallery, sync_engine, test_user_data):
+        gallery_id, s3 = video_gallery
+        s3.generate_presigned_upload_parts.side_effect = RuntimeError("presign failed")
+        files = [_video_file(file_size=2048), _image_file(file_size=1024)]
+        response = authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-presigned", json={"files": files})
+
+        assert response.status_code == 200, response.text
+        assert [item["success"] for item in response.json()["items"]] == [False, True]
+        s3.abort_multipart_upload.assert_awaited_once()
+        assert _storage_snapshot(sync_engine, test_user_data["email"]) == (0, 1024)
+
+    def test_insert_failure_rolls_back_reservation_and_aborts_upload(self, authenticated_client: TestClient, video_gallery, sync_engine, test_user_data):
+        gallery_id, s3 = video_gallery
+        email = test_user_data["email"]
+
+        async def fail_insert(photos):
+            assert _storage_snapshot(sync_engine, email) == (0, 0)
+            raise RuntimeError("insert failed")
+
+        with patch("viewport.api.photo.GalleryRepository.create_photos_batch", side_effect=fail_insert), pytest.raises(RuntimeError, match="insert failed"):
+            authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-presigned", json={"files": [_video_file()]})
+
+        s3.abort_multipart_upload.assert_awaited_once()
+        assert _storage_snapshot(sync_engine, email) == (0, 0)
+
     def test_returns_multipart_for_video(self, authenticated_client: TestClient, video_gallery: tuple[str, MagicMock]):
         """Posting a video returns upload_mode='multipart' with upload_id, part_size, and presigned_urls."""
         gallery_id, mock_s3 = video_gallery

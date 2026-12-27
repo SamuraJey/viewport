@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import ref with context %}
+{% block content %}
+<h1>{{ title }}</h1>
+<div class="links">{{ ref('user',item.owner_id,row.email) }}
+{% if section == 'gallery' and item.project_id %}{{ ref('project',item.project_id,row.project_name) }}<span>{{ t('В проекте') if item.project_visibility == 'listed' else t('Только прямая ссылка') }}</span>{% endif %}
+<a href="{{ root }}/share-link/list?{{ section }}={{ item.id }}">{{ t('Ссылки на') }} {{ t('проект') if section == 'project' else t('галерею') }}</a></div>
+{% if item.is_deleted %}<p class="warn">{{ t('Объект удалён') }}</p>{% endif %}
+<dl><dt>ID</dt><dd><code>{{ item.id }}</code></dd><dt>{{ t('Дата съёмки') }}</dt><dd>{{ item.shooting_date|date_only }}</dd>
+<dt>{{ t('Файлы') }}</dt><dd>{{ summary.files if summary else 0 }} · {{ (summary.size if summary else 0)|size }}</dd></dl>
+<section><h2>{{ t(sections[kind]) }}</h2>{% include 'listing.html' %}</section>
+{% endblock %}

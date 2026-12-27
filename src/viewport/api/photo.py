@@ -162,10 +162,9 @@ def _photo_needs_thumbnail_processing(photo: Photo) -> bool:
 
 def _enqueue_media_processing(photo: Photo) -> None:
     """Enqueue the appropriate background task based on media type."""
-    if photo.media_type == MediaType.VIDEO.value:
-        process_videos_batch_task.delay([{"photo_id": str(photo.id), "object_key": photo.object_key}])
-    else:
-        create_thumbnails_batch_task.delay([{"photo_id": str(photo.id), "object_key": photo.object_key}])
+    payload = ThumbnailTaskItem(photo.id, photo.object_key, photo.processing_attempt).to_payload()
+    task = process_videos_batch_task if photo.media_type == MediaType.VIDEO.value else create_thumbnails_batch_task
+    task.delay([payload])
 
 
 def _enqueue_thumbnail_batches(batches: list[list[ThumbnailTaskPayload]]) -> None:
@@ -264,7 +263,7 @@ async def batch_presigned_uploads(
     bytes_to_reserve = 0
     items: dict[int, BatchPresignedUploadItem] = {}
     photos_payload: list[dict] = []
-    failed_presign_bytes = 0
+    multipart_uploads: dict[str, str] = {}
 
     for i, file_request in enumerate(request.files):
         content_type = file_request.content_type.lower()
@@ -304,12 +303,9 @@ async def batch_presigned_uploads(
 
         bytes_to_reserve += file_size
 
-    if bytes_to_reserve > 0:
-        reserved = await user_repo.reserve_storage(current_user.id, bytes_to_reserve)
-        if not reserved:
-            raise HTTPException(status_code=507, detail="Storage quota exceeded")
-
-    reserved_bytes_to_release_on_error = bytes_to_reserve
+    # Reject obviously oversized batches before S3 work, without holding a lock.
+    if bytes_to_reserve > 0 and bytes_to_reserve > current_user.storage_quota - current_user.storage_used - current_user.storage_reserved:
+        raise HTTPException(status_code=507, detail="Storage quota exceeded")
 
     try:
         occupied_display_names = await repo.get_photo_display_names_by_gallery(gallery_id)
@@ -341,7 +337,6 @@ async def batch_presigned_uploads(
                         expires_in=900,
                     )
                 except Exception as exc:
-                    failed_presign_bytes += file_size
                     logger.warning("Failed to generate presigned PUT for %s: %s", object_key, exc)
                     items[i] = BatchPresignedUploadItem(
                         filename=filename,
@@ -384,7 +379,6 @@ async def batch_presigned_uploads(
                 try:
                     upload_id: str = await s3_client.create_multipart_upload(object_key, content_type)
                 except Exception as exc:
-                    failed_presign_bytes += file_size
                     logger.warning("Failed to create multipart upload for %s: %s", object_key, exc)
                     items[i] = BatchPresignedUploadItem(
                         filename=filename,
@@ -394,10 +388,9 @@ async def batch_presigned_uploads(
                     )
                     continue
 
+                multipart_uploads[object_key] = upload_id
                 part_count = _part_count(file_size, VIDEO_PART_SIZE)
                 part_sizes = [min(VIDEO_PART_SIZE, file_size - i * VIDEO_PART_SIZE) for i in range(part_count)]
-                presigned_urls: list[str] = []
-                part_gen_failed = False
                 try:
                     presigned_urls = await s3_client.generate_presigned_upload_parts(
                         object_key=object_key,
@@ -406,7 +399,6 @@ async def batch_presigned_uploads(
                         expires_in=VIDEO_PART_PRESIGN_EXPIRY,
                     )
                 except Exception as exc:
-                    failed_presign_bytes += file_size
                     logger.warning(
                         "Failed to generate presigned upload_part URLs for %s: %s",
                         object_key,
@@ -415,6 +407,7 @@ async def batch_presigned_uploads(
                     # Abort the multipart upload to avoid orphaned S3 state
                     try:
                         await s3_client.abort_multipart_upload(object_key, upload_id)
+                        del multipart_uploads[object_key]
                     except Exception:
                         logger.warning(
                             "Failed to abort multipart upload for %s after part URL generation failure",
@@ -426,8 +419,6 @@ async def batch_presigned_uploads(
                         success=False,
                         error="Failed to generate presigned part URLs",
                     )
-                    part_gen_failed = True
-                if part_gen_failed:
                     continue
 
                 photos_payload.append(
@@ -460,28 +451,23 @@ async def batch_presigned_uploads(
                     expires_in=VIDEO_PART_PRESIGN_EXPIRY,
                 )
 
-        if failed_presign_bytes > 0:
-            await user_repo.release_reserved_storage(current_user.id, failed_presign_bytes)
-            reserved_bytes_to_release_on_error -= failed_presign_bytes
-
+        response = BatchPresignedUploadsResponse(items=[items[i] for i in sorted(items)])
         if photos_payload:
-            await repo.create_photos_batch(photos_payload)
-            reserved_bytes_to_release_on_error = 0
-        else:
-            reserved_bytes_to_release_on_error = 0
-    except Exception:
-        # Abort any created multipart uploads before re-raising
-        for payload in photos_payload:
-            if (mp_upload_id := payload.get("multipart_upload_id")) and (mp_object_key := payload.get("object_key")):
-                try:
-                    await s3_client.abort_multipart_upload(mp_object_key, mp_upload_id)
-                except Exception:
-                    logger.warning("Failed to abort multipart upload %s for %s during batch insert cleanup", mp_upload_id, mp_object_key)
-        if reserved_bytes_to_release_on_error > 0:
-            await user_repo.release_reserved_storage(current_user.id, reserved_bytes_to_release_on_error)
+            # Recheck capacity for successful items and publish the reservation
+            # and PENDING rows together, even if inserting requires a savepoint.
+            async with repo.db.begin():
+                if not await user_repo.reserve_storage(current_user.id, sum(photo["file_size"] for photo in photos_payload)):
+                    raise HTTPException(status_code=507, detail="Storage quota exceeded")
+                await repo.create_photos_batch(photos_payload)
+    except BaseException:
+        for key, upload in multipart_uploads.items():
+            try:
+                await s3_client.abort_multipart_upload(key, upload)
+            except Exception:
+                logger.warning("Failed to abort multipart upload %s for %s during batch cleanup", upload, key)
         raise
 
-    return BatchPresignedUploadsResponse(items=[items[i] for i in sorted(items)])
+    return response
 
 
 @router.post("/{gallery_id}/photos/batch-confirm", response_model=BatchConfirmUploadResponse)
@@ -553,7 +539,7 @@ async def batch_confirm_uploads(
             # Idempotent retry path: if metadata/thumbnail are still missing,
             # enqueue background processing again.
             if _photo_needs_thumbnail_processing(photo):
-                photos_to_process.append(ThumbnailTaskItem(photo.id, photo.object_key))
+                photos_to_process.append(ThumbnailTaskItem(photo.id, photo.object_key, photo.processing_attempt))
             confirmed_count += 1
             continue
 
