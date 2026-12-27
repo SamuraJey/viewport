@@ -1,3 +1,4 @@
+import { locale, t } from '../../i18n';
 import { useEffect, useMemo, useRef, useState, memo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -34,7 +35,7 @@ interface ShareLinksSectionProps {
   emptyStateNoun?: string;
 }
 
-const numberFormatter = new Intl.NumberFormat();
+const numberFormatter = new Intl.NumberFormat(locale);
 const DEFAULT_VISIBLE_LINKS = 3;
 
 const formatShareLinkDate = (value?: string | null): string | null => {
@@ -47,7 +48,7 @@ const formatShareLinkDate = (value?: string | null): string | null => {
     return null;
   }
 
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString(locale, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -126,9 +127,9 @@ const ShareLinksSectionComponent = ({
   );
 
   const summaryMetrics = [
-    { label: 'Total Views', value: totalViews, icon: Eye },
-    { label: 'ZIP Downloads', value: totalZipDownloads, icon: DownloadCloud },
-    { label: 'Total Downloads', value: totalDownloads, icon: Download },
+    { label: t('Total Views'), value: totalViews, icon: Eye },
+    { label: t('ZIP Downloads'), value: totalZipDownloads, icon: DownloadCloud },
+    { label: t('Total Downloads'), value: totalDownloads, icon: Download },
   ];
 
   return (
@@ -139,9 +140,9 @@ const ShareLinksSectionComponent = ({
             <Share2 className="h-6 w-6" />
           </div>
           <div>
-            <h2 className="text-2xl font-bold text-text">Share Links</h2>
+            <h2 className="text-2xl font-bold text-text">{t('Share Links')}</h2>
             <p className="text-xs font-medium uppercase tracking-wide text-muted">
-              Understand status, copy access, and jump into deeper management
+              {t('Understand status, copy access, and jump into deeper management')}
             </p>
           </div>
         </div>
@@ -153,7 +154,7 @@ const ShareLinksSectionComponent = ({
               className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface-1 px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-text transition-colors hover:border-accent/40 hover:bg-surface-2"
             >
               <LayoutDashboard className="h-4 w-4" />
-              All Links
+              {t('All Links')}
             </button>
           ) : null}
           <button
@@ -162,14 +163,14 @@ const ShareLinksSectionComponent = ({
             disabled={isCreatingLink}
             className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-accent/20 bg-accent px-5 py-3 font-bold text-accent-foreground shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:transform-none focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface active:translate-y-0"
             id="gallery-create-btn"
-            aria-label="Create new share link"
+            aria-label={t('Create new share link')}
           >
             {isCreatingLink ? (
               <LoaderCircle className="h-4 w-4 animate-spin text-accent-foreground" />
             ) : (
               <Share2 className="h-4 w-4 text-accent-foreground" />
             )}
-            <span className="text-accent-foreground">Create New Link</span>
+            <span className="text-accent-foreground">{t('Create New Link')}</span>
           </button>
         </div>
       </div>
@@ -183,14 +184,14 @@ const ShareLinksSectionComponent = ({
               onClick={onRetry}
               className="mt-3 inline-flex items-center gap-2 rounded-xl border border-danger/30 px-3 py-2 font-semibold transition-colors hover:bg-danger/10"
             >
-              Retry
+              {t('Retry')}
             </button>
           ) : null}
         </div>
       ) : isLoading ? (
         <div className="flex items-center gap-3 rounded-2xl border border-border/50 bg-surface-1 px-4 py-5 text-sm text-muted dark:border-border/40 dark:bg-surface-dark-1 dark:text-muted-dark">
           <LoaderCircle className="h-4 w-4 animate-spin" />
-          <span>Loading share links...</span>
+          <span>{t('Loading share links...')}</span>
         </div>
       ) : sortedShareLinks.length > 0 ? (
         <>
@@ -224,10 +225,9 @@ const ShareLinksSectionComponent = ({
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/50 bg-surface-1/60 px-4 py-3 text-sm text-muted dark:border-border/40 dark:bg-surface-dark-2/50">
             <div className="space-y-1">
               <p className="font-semibold text-text">
-                {numberFormatter.format(sortedShareLinks.length)}{' '}
-                {sortedShareLinks.length === 1 ? 'link' : 'links'}
+                {t(sortedShareLinks.length === 1 ? t('{count} link') : t('{count} links'), { count: sortedShareLinks.length })}
               </p>
-              <p>Sorted by newest first so the latest delivery links stay visible.</p>
+              <p>{t('Sorted by newest first so the latest delivery links stay visible.')}</p>
             </div>
             {sortedShareLinks.length > DEFAULT_VISIBLE_LINKS ? (
               <button
@@ -235,7 +235,7 @@ const ShareLinksSectionComponent = ({
                 onClick={() => setIsExpanded((current) => !current)}
                 className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-3 py-2 text-sm font-semibold text-text transition-colors hover:border-accent/40 hover:text-accent dark:border-border/40 dark:bg-surface-dark-1"
               >
-                {isExpanded ? 'Show less' : `Show ${numberFormatter.format(hiddenLinksCount)} more`}
+                {isExpanded ? t('Show less') : t('Show {count} more', { count: hiddenLinksCount })}
               </button>
             ) : null}
           </div>
@@ -251,11 +251,11 @@ const ShareLinksSectionComponent = ({
                 const updatedLabel = formatShareLinkDate(link.updated_at);
                 const expiresLabel = link.expires_at
                   ? formatShareLinkDate(link.expires_at)
-                  : 'No expiration';
+                  : t('No expiration');
                 const linkMetrics = [
-                  { label: 'Views', value: link.views ?? 0, icon: Eye },
-                  { label: 'ZIP', value: zipDownloads, icon: DownloadCloud },
-                  { label: 'Total', value: totalLinkDownloads, icon: Download },
+                  { label: t('Views'), value: link.views ?? 0, icon: Eye },
+                  { label: t('ZIP'), value: zipDownloads, icon: DownloadCloud },
+                  { label: t('Total'), value: totalLinkDownloads, icon: Download },
                 ];
 
                 return (
@@ -277,13 +277,13 @@ const ShareLinksSectionComponent = ({
                         <div className="min-w-0 flex-1 space-y-2">
                           <div className="flex min-w-0 flex-wrap items-center gap-2">
                             <p className="min-w-0 truncate text-sm font-semibold text-text">
-                              {link.label?.trim() || 'Untitled share link'}
+                              {link.label?.trim() || t('Untitled share link')}
                             </p>
                             <ShareLinkStatusBadge status={status} />
                             {link.has_password ? (
                               <span className="inline-flex items-center gap-1 rounded-full border border-accent/25 bg-accent/10 px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wide text-accent">
                                 <LockKeyhole className="h-3 w-3" aria-hidden="true" />
-                                Protected
+                                {t('Protected')}
                               </span>
                             ) : null}
                           </div>
@@ -301,9 +301,9 @@ const ShareLinksSectionComponent = ({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                            {createdLabel ? <span>Created {createdLabel}</span> : null}
-                            {updatedLabel ? <span>Updated {updatedLabel}</span> : null}
-                            <span>Expires {expiresLabel}</span>
+                            {createdLabel ? <span>{t('Created')} {createdLabel}</span> : null}
+                            {updatedLabel ? <span>{t('Updated')} {updatedLabel}</span> : null}
+                            <span>{t('Expires')} {expiresLabel}</span>
                           </div>
                         </div>
                       </div>
@@ -343,8 +343,8 @@ const ShareLinksSectionComponent = ({
                           type="button"
                           onClick={() => onOpenLinkAnalytics(link.id)}
                           className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-accent/20 bg-accent/10 p-2 text-accent transition-all duration-200 hover:scale-110 hover:bg-accent/20 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface active:scale-95"
-                          title="Open analytics"
-                          aria-label="Open analytics"
+                          title={t('Open analytics')}
+                          aria-label={t('Open analytics')}
                         >
                           <BarChart3 className="h-5 w-5" />
                         </button>
@@ -354,8 +354,8 @@ const ShareLinksSectionComponent = ({
                           type="button"
                           onClick={() => onEditLink(link)}
                           className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-accent/20 bg-accent/10 p-2 text-accent transition-all duration-200 hover:scale-110 hover:bg-accent/20 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface active:scale-95"
-                          title="Edit link"
-                          aria-label="Edit link"
+                          title={t('Edit link')}
+                          aria-label={t('Edit link')}
                         >
                           <PencilLine className="h-5 w-5" />
                         </button>
@@ -364,8 +364,8 @@ const ShareLinksSectionComponent = ({
                         type="button"
                         onClick={() => void copyToClipboard(fullUrl)}
                         className="gallery-copy__btn flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-success/20 bg-success/10 p-2 text-success transition-all duration-200 hover:scale-110 hover:bg-success/20 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-success focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface active:scale-95"
-                        title="Copy link"
-                        aria-label="Copy link"
+                        title={t('Copy link')}
+                        aria-label={t('Copy link')}
                       >
                         {copiedLink === fullUrl ? (
                           <Check className="h-5 w-5 text-success" />
@@ -377,8 +377,8 @@ const ShareLinksSectionComponent = ({
                         type="button"
                         onClick={() => onDeleteLink(link.id)}
                         className="gallery-delete__btn flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-danger/20 bg-danger/10 p-2 text-danger transition-all duration-200 hover:scale-110 hover:bg-danger/20 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-danger focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface active:scale-95"
-                        title="Delete link"
-                        aria-label="Delete link"
+                        title={t('Delete link')}
+                        aria-label={t('Delete link')}
                       >
                         <Trash2 className="h-5 w-5 text-danger" />
                       </button>
@@ -393,7 +393,9 @@ const ShareLinksSectionComponent = ({
         <div className="rounded-2xl border border-border/50 bg-surface-1 py-10 text-center shadow-inner dark:border-border/40 dark:bg-surface-dark-1">
           <Share2 className="mx-auto mb-4 h-12 w-12 text-muted opacity-50" />
           <p className="font-medium text-muted dark:text-muted-dark">
-            No share links created yet. Create one to share this {emptyStateNoun}!
+            {emptyStateNoun === 'project'
+              ? t('No share links created yet. Create one to share this project!')
+              : t('No share links created yet. Create one to share this gallery!')}
           </p>
         </div>
       )}

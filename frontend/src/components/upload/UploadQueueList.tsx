@@ -17,6 +17,7 @@ import { UploadQueueItem } from './UploadQueueItem';
 import { WindowedUploadGrid } from './WindowedUploadGrid';
 import type { UploadJob } from '../../types';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { t } from '../../i18n';
 
 interface UploadQueueListProps {
   jobs: UploadJob[];
@@ -137,24 +138,24 @@ export const UploadQueueList = ({
       accessibility={{
         screenReaderInstructions: {
           draggable:
-            'Press space to pick up a file. Use the arrow keys to move it through the grid. Press space again to drop, or escape to cancel.',
+            t('Press space to pick up a file. Use the arrow keys to move it through the grid. Press space again to drop, or escape to cancel.'),
         },
         announcements: {
           onDragStart: ({ active }) =>
-            `Picked up ${jobs.find((job) => job.id === active.id)?.filename ?? 'file'}.`,
+            t('Picked up {value1}.', { value1: jobs.find((job) => job.id === active.id)?.filename ?? 'file' }),
           onDragOver: ({ active, over }) => {
             if (!over) return undefined;
-            const name = jobs.find((job) => job.id === active.id)?.filename ?? 'File';
+            const name = jobs.find((job) => job.id === active.id)?.filename ?? t('File');
             const position = findPosition(jobs, over.id);
-            return `${name} is over position ${position ?? 'unknown'} of ${jobs.length}.`;
+            return t('{name} is over position {value2} of {length}.', { name, value2: position ?? 'unknown', length: jobs.length });
           },
           onDragEnd: ({ active, over }) => {
-            const name = jobs.find((job) => job.id === active.id)?.filename ?? 'File';
-            if (!over) return `${name} was not moved.`;
-            return `${name} was placed at position ${findPosition(jobs, over.id) ?? 'unknown'} of ${jobs.length}.`;
+            const name = jobs.find((job) => job.id === active.id)?.filename ?? t('File');
+            if (!over) return t('{name} was not moved.', { name });
+            return t('{name} was placed at position {value2} of {length}.', { name, value2: findPosition(jobs, over.id) ?? 'unknown', length: jobs.length });
           },
           onDragCancel: ({ active }) =>
-            `Moving ${jobs.find((job) => job.id === active.id)?.filename ?? 'file'} was cancelled.`,
+            t('Moving {value1} was cancelled.', { value1: jobs.find((job) => job.id === active.id)?.filename ?? 'file' }),
         },
       }}
     >
@@ -181,7 +182,7 @@ export const UploadQueueList = ({
         ) : (
           <ul
             className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
-            aria-label="Upload queue"
+            aria-label={t('Upload queue')}
           >
             {renderItems(0, jobs.length)}
           </ul>

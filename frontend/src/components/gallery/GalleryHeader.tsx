@@ -29,6 +29,7 @@ import { formatDateOnly, formatFileSize } from '../../lib/utils';
 import type { GalleryDetail, GalleryPhotoSortBy, SortOrder } from '../../types';
 import { AppPopover } from '../ui/AppPopover';
 import { GallerySortControl } from './GallerySortControl';
+import { t } from '../../i18n';
 
 interface SortOption {
   value: `${GalleryPhotoSortBy}:${SortOrder}`;
@@ -44,12 +45,12 @@ const toSortValue = ({ sortBy, sortOrder }: { sortBy: GalleryPhotoSortBy; sortOr
 const DEFAULT_PRIVATE_SORT = toSortValue(DEFAULT_PRIVATE_SORT_STATE);
 
 const SORT_OPTIONS: SortOption[] = [
-  { value: 'original_filename:asc', label: 'Filename (A to Z)', shortLabel: 'Name A–Z' },
-  { value: 'original_filename:desc', label: 'Filename (Z to A)', shortLabel: 'Name Z–A' },
-  { value: 'uploaded_at:desc', label: 'Date (new to old)', shortLabel: 'Newest' },
-  { value: 'uploaded_at:asc', label: 'Date (old to new)', shortLabel: 'Oldest' },
-  { value: 'file_size:desc', label: 'Size (large to small)', shortLabel: 'Size ↓' },
-  { value: 'file_size:asc', label: 'Size (small to large)', shortLabel: 'Size ↑' },
+  { value: 'original_filename:asc', label: t('Filename (A to Z)'), shortLabel: t('Name A–Z') },
+  { value: 'original_filename:desc', label: t('Filename (Z to A)'), shortLabel: t('Name Z–A') },
+  { value: 'uploaded_at:desc', label: t('Date (new to old)'), shortLabel: t('Newest') },
+  { value: 'uploaded_at:asc', label: t('Date (old to new)'), shortLabel: t('Oldest') },
+  { value: 'file_size:desc', label: t('Size (large to small)'), shortLabel: t('Size ↓') },
+  { value: 'file_size:asc', label: t('Size (small to large)'), shortLabel: t('Size ↑') },
 ];
 
 const isGalleryPhotoSortBy = (value: string): value is GalleryPhotoSortBy =>
@@ -124,7 +125,7 @@ export const GalleryHeader = ({
   title,
   subtitle,
   backTo = '/dashboard',
-  backLabel = 'Back to Galleries',
+  backLabel = t('Back to Galleries'),
   projectNavigation,
   settingsHref,
   visiblePhotoCount,
@@ -285,13 +286,17 @@ export const GalleryHeader = ({
     SORT_OPTIONS.find((option) => option.value === activeSortValue)?.label ||
     SORT_OPTIONS.find((option) => option.value === DEFAULT_PRIVATE_SORT)!.label;
 
-  const resolvedTitle = title || gallery.name || `Gallery #${gallery.id}`;
+  const resolvedTitle = title || gallery.name || t('Gallery #{id}', { id: gallery.id });
   const shownPhotoCount = isLoadingPhotos
     ? visiblePhotoCount
     : totalPhotoCount || visiblePhotoCount;
-  const metaLine = `${shownPhotoCount} photo${shownPhotoCount === 1 ? '' : 's'} • ${formatFileSize(
-    gallery.total_size_bytes ?? 0,
-  )} • Created ${formatDateOnly(gallery.created_at)}`;
+  const photos = shownPhotoCount === 1
+    ? t('{count} photo', { count: shownPhotoCount })
+    : t('{count} photos', { count: shownPhotoCount });
+  const size = formatFileSize(gallery.total_size_bytes ?? 0);
+  const metaLine = t('{photos} • {size} • Created {date}', {
+    photos, size, date: formatDateOnly(gallery.created_at),
+  });
 
   useEffect(() => {
     const handleOpenPublicSort = () => {
@@ -338,9 +343,9 @@ export const GalleryHeader = ({
               className="flex min-h-11 items-center gap-2 rounded-lg text-sm text-muted focus-visible:outline-2 focus-visible:outline-accent sm:hidden"
             >
               <span>
-                {shownPhotoCount} photos · {formatFileSize(gallery.total_size_bytes ?? 0)}
+                {photos} · {size}
               </span>
-              <span className="font-semibold">Details</span>
+              <span className="font-semibold">{t('Details')}</span>
               <ChevronDown
                 aria-hidden
                 className={`h-3.5 w-3.5 ${detailsOpen ? 'rotate-180' : ''}`}
@@ -355,14 +360,14 @@ export const GalleryHeader = ({
                 onClick={onCreateShareLink}
                 disabled={isCreatingShareLink}
                 className={`${compactButtonClass} w-11 px-0 sm:w-auto sm:px-4 border-border/55 bg-surface-1 text-text hover:border-accent/40 hover:text-accent disabled:cursor-not-allowed disabled:opacity-60 disabled:transform-none dark:border-border/45 dark:bg-surface-dark-1`}
-                aria-label="Share gallery"
+                aria-label={t('Share gallery')}
               >
                 {isCreatingShareLink ? (
                   <LoaderCircle className="h-4 w-4 animate-spin" />
                 ) : (
                   <Share2 className="h-4 w-4" />
                 )}
-                <span className="hidden sm:inline">Share</span>
+                <span className="hidden sm:inline">{t('Share')}</span>
                 <span className="hidden rounded-full bg-surface-foreground/10 sm:inline-block px-2 py-0.5 text-[11px] font-bold text-muted dark:bg-surface/15">
                   {shareLinkCount}
                 </span>
@@ -375,10 +380,10 @@ export const GalleryHeader = ({
                   type="button"
                   onClick={onAddPhotos}
                   className="inline-flex h-11 grow cursor-pointer items-center justify-center gap-2 px-3 text-sm font-bold text-accent-foreground transition-colors hover:bg-accent-foreground/10 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-accent-foreground sm:px-4"
-                  aria-label="Add photos"
+                  aria-label={t('Add photos')}
                 >
                   <Upload className="hidden h-4 w-4 sm:block" />
-                  <span>Add photos</span>
+                  <span>{t('Add photos')}</span>
                 </button>
                 {onAddFolder ? (
                   <AppPopover
@@ -396,14 +401,14 @@ export const GalleryHeader = ({
                           className={`h-4 w-4 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
                         />
                         <span className="sr-only">
-                          {open ? 'Close upload options' : 'Open upload options'}
+                          {open ? t('Close upload options') : t('Open upload options')}
                         </span>
                       </>
                     )}
                     panelFocus
                     panelClassName="w-56 rounded-2xl border border-border/50 bg-surface p-2 shadow-lg dark:border-border/40 dark:bg-surface-dark-1"
                     panel={(close) => (
-                      <div className="space-y-1" role="group" aria-label="Upload options">
+                      <div className="space-y-1" role="group" aria-label={t('Upload options')}>
                         <button
                           type="button"
                           onMouseDown={handleUploadSplitMouseDown(close, onAddPhotos)}
@@ -412,7 +417,7 @@ export const GalleryHeader = ({
                           className={overflowActionClass()}
                         >
                           <Upload className="h-4 w-4" />
-                          Upload files
+                          {t('Upload files')}
                         </button>
                         <button
                           type="button"
@@ -422,7 +427,7 @@ export const GalleryHeader = ({
                           className={overflowActionClass()}
                         >
                           <FolderUp className="h-4 w-4" />
-                          Upload folder
+                          {t('Upload folder')}
                         </button>
                       </div>
                     )}
@@ -444,14 +449,14 @@ export const GalleryHeader = ({
                 <>
                   <Ellipsis className="h-5 w-5" />
                   <span className="sr-only">
-                    {open ? 'Close more actions' : 'Open more actions'}
+                    {open ? t('Close more actions') : t('Open more actions')}
                   </span>
                 </>
               )}
               panelFocus
               panelClassName="w-64 rounded-2xl border border-border/50 bg-surface p-2 shadow-lg dark:border-border/40 dark:bg-surface-dark-1"
               panel={(close) => (
-                <div className="space-y-1" role="group" aria-label="More gallery actions">
+                <div className="space-y-1" role="group" aria-label={t('More gallery actions')}>
                   {onDownloadGallery ? (
                     <button
                       type="button"
@@ -460,7 +465,7 @@ export const GalleryHeader = ({
                       onKeyDown={handleMoreActionsEscape(close)}
                       disabled={isDownloadingZip || hasPendingRotations}
                       title={
-                        hasPendingRotations ? 'Wait for rotations to finish saving' : undefined
+                        hasPendingRotations ? t('Wait for rotations to finish saving') : undefined
                       }
                       className={overflowActionClass()}
                     >
@@ -469,7 +474,7 @@ export const GalleryHeader = ({
                       ) : (
                         <Download className="h-4 w-4" />
                       )}
-                      Download ZIP
+                      {t('Download ZIP')}
                     </button>
                   ) : null}
                   {onPreparePublication ? (
@@ -486,7 +491,7 @@ export const GalleryHeader = ({
                       ) : (
                         <ImageDown className="h-4 w-4" />
                       )}
-                      Prepare publication files
+                      {t('Prepare publication files')}
                     </button>
                   ) : null}
                   {onToggleSelectionMode ? (
@@ -498,7 +503,7 @@ export const GalleryHeader = ({
                       className={overflowActionClass()}
                     >
                       <SquareCheck className="h-4 w-4" />
-                      {isSelectionMode ? 'Cancel selection' : 'Select photos'}
+                      {isSelectionMode ? t('Cancel selection') : t('Select photos')}
                     </button>
                   ) : null}
                   {settingsHref ? (
@@ -509,13 +514,13 @@ export const GalleryHeader = ({
                       className={overflowActionClass()}
                     >
                       <Settings className="h-4 w-4" />
-                      Project settings
+                      {t('Project settings')}
                     </Link>
                   ) : null}
                   {projectNavigation ? (
                     <div className="border-y border-border/35 py-2 dark:border-border/25">
                       <p className="px-3 pb-2 text-[11px] font-bold uppercase tracking-wider text-muted">
-                        Galleries
+                        {t('Galleries')}
                       </p>
                       {projectNavigation}
                     </div>
@@ -528,10 +533,10 @@ export const GalleryHeader = ({
                     onClick={handleMoreActionsClick(close, onDeleteGallery, { closeFirst: true })}
                     onKeyDown={handleMoreActionsEscape(close)}
                     className={overflowActionClass('danger')}
-                    aria-label="Delete gallery"
+                    aria-label={t('Delete gallery')}
                   >
                     <Trash2 className="h-4 w-4" />
-                    Delete gallery
+                    {t('Delete gallery')}
                   </button>
                 </div>
               )}
@@ -546,11 +551,11 @@ export const GalleryHeader = ({
       >
         <span>{metaLine}</span>
         <div className="inline-flex items-center gap-1.5">
-          <label htmlFor="gallery-shooting-date" className="text-xs font-semibold text-muted">Shooting</label>
+          <label htmlFor="gallery-shooting-date" className="text-xs font-semibold text-muted">{t('Shooting')}</label>
           <CalendarField
             id="gallery-shooting-date"
             compact
-            label="Shooting date"
+            label={t('Shooting date')}
             value={shootingDateInput}
             onChange={onShootingDateChange}
           />
@@ -562,7 +567,7 @@ export const GalleryHeader = ({
       <section
         ref={toolbarRef}
         className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-20 mt-3 rounded-2xl border border-border/40 bg-surface/95 p-3 shadow-xs backdrop-blur-md dark:border-border/30 dark:bg-surface-dark/92 sm:top-[calc(4.75rem+var(--gallery-title-height,0px)+0.75rem)]"
-        aria-label="Gallery photo controls"
+        aria-label={t('Gallery photo controls')}
       >
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
           <label
@@ -573,11 +578,11 @@ export const GalleryHeader = ({
             <input
               ref={searchInputRef}
               id="gallery-photo-search"
-              aria-label="Search by filename"
+              aria-label={t('Search by filename')}
               type="search"
               value={searchValue}
               onChange={(event) => onSearchChange(event.target.value)}
-              placeholder="Search by filename"
+              placeholder={t('Search by filename')}
               className="gallery-photo-search-input h-full w-full min-w-0 appearance-none border-0 bg-transparent p-0 text-base font-medium text-text shadow-none placeholder:text-muted focus:border-0 focus:outline-none focus:ring-0 sm:text-sm"
             />
           </label>
@@ -586,7 +591,7 @@ export const GalleryHeader = ({
             <button
               ref={searchButtonRef}
               type="button"
-              aria-label={isSearchVisible ? 'Close photo search' : 'Search photos'}
+              aria-label={isSearchVisible ? t('Close photo search') : t('Search photos')}
               aria-expanded={isSearchVisible}
               aria-controls="gallery-photo-search"
               onClick={() => {
@@ -607,17 +612,17 @@ export const GalleryHeader = ({
               )}
             </button>
             <GallerySortControl
-              label="My view"
+              label={t('My view')}
               ariaLabel="Sort photos"
-              description="Only changes your view of this gallery."
+              description={t('Only changes your view of this gallery.')}
               value={activeSortValue}
               options={SORT_OPTIONS}
               onChange={(value) => onSortChange(parseSortValue(value, DEFAULT_PRIVATE_SORT_STATE))}
             />
             <GallerySortControl
-              label="Public view"
+              label={t('Public view')}
               ariaLabel="Public sort"
-              description="Sets the photo order visitors see on shared links."
+              description={t('Sets the photo order visitors see on shared links.')}
               value={activePublicSortValue}
               options={SORT_OPTIONS}
               buttonRef={filtersButtonRef}
@@ -631,12 +636,12 @@ export const GalleryHeader = ({
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/30 pt-2 text-xs font-semibold text-muted dark:border-border/25">
           <p>
-            Showing {visiblePhotoCount} of {totalPhotoCount} photos
+            {t('Showing {shown} of {total} photos', { shown: visiblePhotoCount, total: totalPhotoCount })}
             <span className="hidden sm:inline"> · {activeSortLabel}</span>
           </p>
           {isLoadingPhotos ? (
             <span className="inline-flex items-center gap-1.5 text-accent" aria-live="polite">
-              <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> Loading
+              <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> {t('Loading')}
             </span>
           ) : null}
         </div>

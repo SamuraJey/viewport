@@ -25,6 +25,7 @@ import { UploadProgressContent } from '../upload-confirm/UploadProgressContent';
 import { UploadResultContent } from '../upload-confirm/UploadResultContent';
 import { UploadCancelWarning } from '../upload-confirm/UploadModalActions';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog';
+import { t } from '../../i18n';
 
 export interface UploadConfirmModalProps {
   isOpen: boolean;
@@ -41,19 +42,19 @@ export interface UploadConfirmModalProps {
 
 const showCompletionToast = (result: PhotoUploadResponse) => {
   if (result.failed_uploads === 0) {
-    toast.success('Upload complete', {
-      description: `${result.successful_uploads} of ${result.total_files} file${result.total_files === 1 ? '' : 's'} uploaded successfully.`,
+    toast.success(t('Upload complete'), {
+      description: (result.total_files === 1 ? t('{successful_uploads} of {count} file uploaded successfully.', { count: result.total_files, successful_uploads: result.successful_uploads }) : t('{successful_uploads} of {count} files uploaded successfully.', { count: result.total_files, successful_uploads: result.successful_uploads })),
     });
     return;
   }
   if (result.successful_uploads > 0) {
-    toast.warning('Upload finished with issues', {
-      description: `${result.successful_uploads} uploaded and ${result.failed_uploads} need attention.`,
+    toast.warning(t('Upload finished with issues'), {
+      description: t('{successful_uploads} uploaded and {failed_uploads} need attention.', { successful_uploads: result.successful_uploads, failed_uploads: result.failed_uploads }),
     });
     return;
   }
-  toast.error('Upload failed', {
-    description: `None of the ${result.total_files} files could be uploaded. Retry files individually below.`,
+  toast.error(t('Upload failed'), {
+    description: t('None of the {total_files} files could be uploaded. Retry files individually below.', { total_files: result.total_files }),
   });
 };
 
@@ -133,11 +134,11 @@ export const UploadConfirmModal = memo(
       (pastedFiles: File[]) => {
         const stagedCount = onFilesAdded?.(pastedFiles) ?? 0;
         if (stagedCount === 0) return;
-        toast.info(`${stagedCount} file${stagedCount === 1 ? '' : 's'} pasted`, {
+        toast.info((stagedCount === 1 ? t('{count} file pasted', { count: stagedCount }) : t('{count} files pasted', { count: stagedCount })), {
           description:
             stagedCount === 1 && pastedFiles.length === 1
               ? pastedFiles[0]?.name
-              : 'Added to the current upload queue from the clipboard.',
+              : t('Added to the current upload queue from the clipboard.'),
         });
       },
       [onFilesAdded],
@@ -177,8 +178,8 @@ export const UploadConfirmModal = memo(
           onFilesAdded?.(files);
         } catch (error) {
           if (isActiveRef.current) {
-            toast.error('Could not read the dropped folder', {
-              description: error instanceof Error ? error.message : 'Try again.',
+            toast.error(t('Could not read the dropped folder'), {
+              description: error instanceof Error ? error.message : t('Try again.'),
             });
           }
         } finally {
@@ -252,8 +253,8 @@ export const UploadConfirmModal = memo(
           handleReplaceJob(jobId, resized);
         } catch (error) {
           if (!isActiveRef.current) return;
-          toast.error(`Could not resize ${job.file.name}`, {
-            description: error instanceof Error ? error.message : 'Try a smaller source file.',
+          toast.error(t('Could not resize {name}', { name: job.file.name }), {
+            description: error instanceof Error ? error.message : t('Try a smaller source file.'),
           });
         } finally {
           if (isActiveRef.current) setResizingJobId(null);
@@ -279,8 +280,8 @@ export const UploadConfirmModal = memo(
             workingFiles[index] = resized;
           } catch (error) {
             if (!isActiveRef.current) break;
-            toast.error(`Could not resize ${job.file.name}`, {
-              description: error instanceof Error ? error.message : 'Try a smaller source file.',
+            toast.error(t('Could not resize {name}', { name: job.file.name }), {
+              description: error instanceof Error ? error.message : t('Try a smaller source file.'),
             });
           }
         }
@@ -292,12 +293,13 @@ export const UploadConfirmModal = memo(
     }, [files, isResizingAll, onFilesChange, resizableJobs]);
 
     const liveMessage = isScanningDrop
-      ? 'Scanning dropped folder for photos and videos.'
+      ? t('Scanning dropped folder for photos and videos.')
       : progress
-        ? `Upload in progress. ${progress.successCount} of ${files.length} files uploaded.${progress.failedCount > 0 ? ` ${progress.failedCount} failed.` : ''}`
+        ? t('Upload in progress. {uploaded} of {total} files uploaded.', { uploaded: progress.successCount, total: files.length }) +
+          (progress.failedCount > 0 ? t(' {count} failed.', { count: progress.failedCount }) : '')
         : result
-          ? `${result.successful_uploads} of ${result.total_files} files uploaded. ${result.failed_uploads} failed.`
-          : `${validUploadCount} of ${files.length} files ready to upload.`;
+          ? t('{successful_uploads} of {total_files} files uploaded. {failed_uploads} failed.', { successful_uploads: result.successful_uploads, total_files: result.total_files, failed_uploads: result.failed_uploads })
+          : t('{validUploadCount} of {length} files ready to upload.', { validUploadCount, length: files.length });
 
     if (!isOpen) return null;
 
@@ -332,34 +334,34 @@ export const UploadConfirmModal = memo(
                     ) : (
                       <Images className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    {isUploading ? 'Uploading' : result ? 'Transfer summary' : 'Upload queue'}
+                    {isUploading ? t('Uploading') : result ? t('Transfer summary') : t('Upload queue')}
                   </span>
                   <span className="text-xs font-bold uppercase tracking-[0.14em] text-muted">
-                    {files.length} file{files.length === 1 ? '' : 's'} · {formatFileSize(totalSize)}
+                    {files.length === 1 ? t('{count} file', { count: files.length }) : t('{count} files', { count: files.length })} · {formatFileSize(totalSize)}
                   </span>
                 </div>
                 <AppDialogTitle className="font-oswald text-2xl font-bold uppercase text-text sm:text-3xl">
                   {isUploading
                     ? result
-                      ? 'Retrying uploads'
-                      : 'Keep this window open'
+                      ? t('Retrying uploads')
+                      : t('Keep this window open')
                     : result
-                      ? 'Upload finished'
-                      : 'Review files'}
+                      ? t('Upload finished')
+                      : t('Review files')}
                 </AppDialogTitle>
                 <AppDialogDescription className="mt-2 max-w-2xl text-sm font-medium leading-6 text-muted">
                   {result
-                    ? 'Successful files are being processed. Retry only the files that need attention.'
+                    ? t('Successful files are being processed. Retry only the files that need attention.')
                     : isUploading
-                      ? 'Progress updates below are live for every file in the queue.'
-                      : 'Drop more files here, or use the grips to set the upload order.'}
+                      ? t('Progress updates below are live for every file in the queue.')
+                      : t('Drop more files here, or use the grips to set the upload order.')}
                 </AppDialogDescription>
               </div>
               <button
                 type="button"
                 onClick={handleClose}
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-1 text-muted transition-colors hover:bg-surface-2 hover:text-text focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent dark:bg-surface-dark-1 dark:hover:bg-surface-dark-2"
-                aria-label="Close upload dialog"
+                aria-label={t('Close upload dialog')}
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -405,29 +407,29 @@ export const UploadConfirmModal = memo(
                 <TriangleAlert className="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
                 <p className="min-w-0 flex-1 text-sm font-semibold leading-6 text-text">
                   {validUploadCount === 0
-                    ? 'All selected files exceed the maximum size. Resize the images below or remove them.'
-                    : `${resizableJobs.length} oversized image${resizableJobs.length === 1 ? '' : 's'} can be compressed to ≤ ${MAX_UPLOAD_FILE_SIZE_MB} MB before upload.`}
+                    ? t('All selected files exceed the maximum size. Resize the images below or remove them.')
+                    : (resizableJobs.length === 1 ? t('{count} oversized image can be compressed to ≤ {MAX_UPLOAD_FILE_SIZE_MB} MB before upload.', { count: resizableJobs.length, MAX_UPLOAD_FILE_SIZE_MB }) : t('{count} oversized images can be compressed to ≤ {MAX_UPLOAD_FILE_SIZE_MB} MB before upload.', { count: resizableJobs.length, MAX_UPLOAD_FILE_SIZE_MB }))}
                 </p>
                 <button
                   type="button"
                   onClick={() => void handleResizeAll()}
                   disabled={isResizingAll || isUploading}
                   className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-warning/15 px-4 text-xs font-bold text-amber-800 transition-colors hover:bg-warning/25 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-warning dark:text-amber-200 disabled:cursor-not-allowed disabled:opacity-45"
-                  aria-label="Resize all oversized images"
+                  aria-label={t('Resize all oversized images')}
                 >
                   {isResizingAll ? (
                     <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
                   ) : (
                     <Shrink className="h-4 w-4" aria-hidden="true" />
                   )}
-                  Resize all
+                  {t('Resize all')}
                 </button>
               </div>
             )}
 
             <div
               className="mb-4 flex flex-wrap items-center justify-between gap-3"
-              aria-label="Upload queue filters"
+              aria-label={t('Upload queue filters')}
             >
               <div className="flex flex-wrap gap-2">
                 {(['all', 'failed'] as const).map((filter) => (
@@ -439,8 +441,8 @@ export const UploadConfirmModal = memo(
                     className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-bold text-muted transition-colors hover:text-text aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:text-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent"
                   >
                     {filter === 'all'
-                      ? `All files (${jobs.length})`
-                      : `Failed uploads (${failedJobs.length})`}
+                      ? t('All files ({length})', { length: jobs.length })
+                      : t('Failed uploads ({length})', { length: failedJobs.length })}
                   </button>
                 ))}
               </div>
@@ -451,13 +453,13 @@ export const UploadConfirmModal = memo(
                   disabled={retryDisabled}
                   className="inline-flex min-h-11 items-center rounded-xl bg-accent px-4 text-sm font-bold text-white hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent disabled:opacity-45"
                 >
-                  Retry all failed ({retryableCount})
+                  {t('Retry all failed ({count})', { count: retryableCount })}
                 </button>
               )}
             </div>
             {queueFilter === 'failed' && visibleJobs.length === 0 && (
               <p role="status" className="py-8 text-center text-sm font-semibold text-muted">
-                No failed uploads.
+                {t('No failed uploads.')}
               </p>
             )}
             <UploadQueueList
@@ -493,12 +495,12 @@ export const UploadConfirmModal = memo(
                 <Upload className="mb-3 h-8 w-8" aria-hidden="true" />
               )}
               <p className="text-base font-bold">
-                {isScanningDrop ? 'Scanning folder' : 'Drop to add files'}
+                {isScanningDrop ? t('Scanning folder') : t('Drop to add files')}
               </p>
               <p className="mt-1 max-w-md text-sm font-medium text-muted">
                 {isScanningDrop
-                  ? 'Collecting photos and videos from the folder.'
-                  : 'They will join the current queue without changing its order.'}
+                  ? t('Collecting photos and videos from the folder.')
+                  : t('They will join the current queue without changing its order.')}
               </p>
             </div>
           )}
@@ -507,11 +509,11 @@ export const UploadConfirmModal = memo(
             <p className="text-sm font-semibold text-muted">
               {result
                 ? result.failed_uploads > 0
-                  ? 'Retry failed files from their row, then finish.'
-                  : 'All files transferred successfully.'
+                  ? t('Retry failed files from their row, then finish.')
+                  : t('All files transferred successfully.')
                 : hasValidFiles
-                  ? `${validUploadCount} ready to upload`
-                  : 'Fix or remove files with errors to continue.'}
+                  ? t('{validUploadCount} ready to upload', { validUploadCount })
+                  : t('Fix or remove files with errors to continue.')}
             </p>
             <div className="flex items-center justify-end gap-2">
               {!result && (
@@ -521,7 +523,7 @@ export const UploadConfirmModal = memo(
                   disabled={isUploading}
                   className="inline-flex h-11 items-center rounded-xl px-5 text-sm font-bold text-muted transition-colors hover:bg-surface-1 hover:text-text focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent disabled:opacity-45 dark:hover:bg-surface-dark-1"
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
               )}
               {result ? (
@@ -531,7 +533,7 @@ export const UploadConfirmModal = memo(
                   disabled={isUploading}
                   className="inline-flex h-11 items-center rounded-xl bg-accent px-6 text-sm font-bold text-white transition-colors hover:bg-accent/90 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-45"
                 >
-                  Done
+                  {t('Done')}
                 </button>
               ) : (
                 <button
@@ -548,7 +550,7 @@ export const UploadConfirmModal = memo(
                   ) : (
                     <Upload className="h-4 w-4" aria-hidden="true" />
                   )}
-                  {isUploading ? 'Uploading' : 'Upload'}
+                  {isUploading ? t('Uploading') : t('Upload')}
                 </button>
               )}
             </div>

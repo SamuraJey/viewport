@@ -1,6 +1,7 @@
 import type { AppearanceDraft, AppearanceStyle } from '../../types/appearance';
 import type { Gallery } from '../../types/gallery';
 import type { Project } from '../../types/project';
+import { t } from '../../i18n';
 
 export const pickAppearanceStyle = (draft: AppearanceDraft): AppearanceStyle => ({
   cover_display_option: draft.cover_display_option,
@@ -22,11 +23,11 @@ export const toAppearanceDraft = (entity: Gallery | Project): AppearanceDraft =>
 });
 
 export const APPEARANCE_PRESETS = [
-  { name: 'Default', style: { cover_display_option: 'centered_title', title_font: 'pt_sans', title_position: 'auto', public_color_scheme: 'light', public_photo_spacing: 'medium' } },
-  { name: 'Classic', style: { cover_display_option: 'centered_title', title_font: 'pt_sans', title_position: 'middle_center', public_color_scheme: 'light', public_photo_spacing: 'medium' } },
-  { name: 'Editorial', style: { cover_display_option: 'minimalist', title_font: 'pt_serif', title_position: 'bottom_left', public_color_scheme: 'light', public_photo_spacing: 'large' } },
-  { name: 'Cinema', style: { cover_display_option: 'text_block', title_font: 'oswald', title_position: 'bottom_left', public_color_scheme: 'dark', public_photo_spacing: 'small' } },
-  { name: 'Minimal', style: { cover_display_option: 'minimalist', title_font: 'pt_sans', title_position: 'top_left', public_color_scheme: 'light', public_photo_spacing: 'small' } },
+  { name: t('Default'), style: { cover_display_option: 'centered_title', title_font: 'pt_sans', title_position: 'auto', public_color_scheme: 'light', public_photo_spacing: 'medium' } },
+  { name: t('Classic'), style: { cover_display_option: 'centered_title', title_font: 'pt_sans', title_position: 'middle_center', public_color_scheme: 'light', public_photo_spacing: 'medium' } },
+  { name: t('Editorial'), style: { cover_display_option: 'minimalist', title_font: 'pt_serif', title_position: 'bottom_left', public_color_scheme: 'light', public_photo_spacing: 'large' } },
+  { name: t('Cinema'), style: { cover_display_option: 'text_block', title_font: 'oswald', title_position: 'bottom_left', public_color_scheme: 'dark', public_photo_spacing: 'small' } },
+  { name: t('Minimal'), style: { cover_display_option: 'minimalist', title_font: 'pt_sans', title_position: 'top_left', public_color_scheme: 'light', public_photo_spacing: 'small' } },
 ] satisfies { name: string; style: AppearanceStyle }[];
 
 export const sameStyle = (a: AppearanceStyle, b: AppearanceStyle) =>
@@ -37,7 +38,7 @@ export const sameStyle = (a: AppearanceStyle, b: AppearanceStyle) =>
   a.title_position === b.title_position;
 
 export const getStyleName = (style: AppearanceStyle) =>
-  APPEARANCE_PRESETS.find(preset => sameStyle(style, preset.style))?.name ?? 'Custom';
+  APPEARANCE_PRESETS.find(preset => sameStyle(style, preset.style))?.name ?? t('Custom');
 
 export function changedAppearance(baseline: AppearanceDraft, draft: AppearanceDraft): Partial<AppearanceDraft> {
   const patch: Partial<AppearanceDraft> = {};

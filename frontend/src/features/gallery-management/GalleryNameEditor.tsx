@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { GALLERY_NAME_MAX_LENGTH } from '../../constants/gallery';
+import { t } from '../../i18n';
 
 interface GalleryNameEditorProps {
   initialName: string;
@@ -60,7 +61,7 @@ export const GalleryNameEditor = ({
         onPointerDownCapture={(event) => event.stopPropagation()}
         onClickCapture={(event) => event.stopPropagation()}
         onDoubleClickCapture={(event) => event.stopPropagation()}
-        aria-label="Rename gallery input"
+        aria-label={t('Rename gallery input')}
         aria-busy={isSaving}
         autoComplete="off"
         spellCheck={false}
@@ -68,7 +69,7 @@ export const GalleryNameEditor = ({
         rows={2}
       />
       <div className="flex items-center justify-between gap-2 text-[11px] leading-none text-muted">
-        <span>Enter to save · Esc to cancel</span>
+        <span>{t('Enter to save · Esc to cancel')}</span>
         <span className={name.length >= GALLERY_NAME_MAX_LENGTH ? 'text-danger' : ''}>
           {name.length}/{GALLERY_NAME_MAX_LENGTH}
         </span>

@@ -1,5 +1,6 @@
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+import { t } from '../../i18n';
 
 type BaseInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'className'> & {
   id: string;
@@ -57,7 +58,7 @@ export const AuthPasswordField = ({ id, label, ...inputProps }: PasswordFieldPro
           type="button"
           className="absolute right-2 top-1/2 inline-flex h-11 w-11 transform -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-muted transition-all duration-200 hover:scale-110 hover:text-text active:scale-95 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent group-focus-within:text-accent"
           onClick={() => setShowPassword((prev) => !prev)}
-          aria-label={showPassword ? 'Hide password' : 'Show password'}
+          aria-label={showPassword ? t('Hide password') : t('Show password')}
         >
           {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
         </button>

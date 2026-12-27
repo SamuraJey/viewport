@@ -10,6 +10,7 @@ import {
   isImageUploadFile,
   isVideoUploadFile,
 } from '../../constants/upload';
+import { t } from '../../i18n';
 
 export const MAX_DROPZONE_FILE_SIZE = MAX_VIDEO_UPLOAD_FILE_SIZE_BYTES;
 
@@ -30,7 +31,7 @@ export const ACCEPTED_MIME_TYPES: Accept = {
 export const describeUploadRejections = (rejections: FileRejection[]): string => {
   const firstError = rejections[0]?.errors[0]?.message;
   const rejectedCount = rejections.length;
-  return `${rejectedCount} file${rejectedCount === 1 ? '' : 's'} skipped${firstError ? `: ${firstError}` : '.'}`;
+  return (rejectedCount === 1 ? t('{count} file skipped{value3}', { count: rejectedCount, value3: firstError ? `: ${firstError}` : '.' }) : t('{count} files skipped{value3}', { count: rejectedCount, value3: firstError ? `: ${firstError}` : '.' }));
 };
 
 const sourcePathByFile = new WeakMap<File, string>();
@@ -86,15 +87,19 @@ export const isOversizedUploadVideo = (file: File): boolean =>
 
 export const getUploadValidationError = (file: File): string | null => {
   if (!isSupportedUploadFile(file)) {
-    return 'Unsupported format. Choose JPG, PNG, or a supported video file.';
+    return t('Unsupported format. Choose JPG, PNG, or a supported video file.');
   }
   if (file.size === 0) {
-    return 'This file is empty.';
+    return t('This file is empty.');
   }
   if (file.size > getMaxUploadSizeBytes(file)) {
     return isVideoUploadFile(file)
-      ? `Video exceeds the ${MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB limit.`
-      : `Image exceeds the ${MAX_UPLOAD_FILE_SIZE_MB} MB limit. Resize it before uploading.`;
+      ? t('Video exceeds the {MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB limit.', {
+          MAX_VIDEO_UPLOAD_FILE_SIZE_MB: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
+        })
+      : t('Image exceeds the {MAX_UPLOAD_FILE_SIZE_MB} MB limit. Resize it before uploading.', {
+          MAX_UPLOAD_FILE_SIZE_MB: String(MAX_UPLOAD_FILE_SIZE_MB),
+        });
   }
   return null;
 };
@@ -122,7 +127,7 @@ export type DropPayloadKind = 'files' | 'folders' | 'mixed' | 'unknown';
  */
 export class DirectoryReadError extends Error {
   constructor(
-    message = 'Could not read the dropped folder. Try again.',
+    message = t('Could not read the dropped folder. Try again.'),
     options?: { cause?: unknown },
   ) {
     super(message, options);

@@ -1,4 +1,5 @@
 import { RotateCcw, RotateCw } from 'lucide-react';
+import { t } from '../i18n';
 
 interface Props {
   onRotate: (direction: -90 | 90) => void;
@@ -12,13 +13,15 @@ export function PhotoRotationButtons({
   onRotate,
   disabled,
   className = '',
-  labelSuffix = 'photo',
+  labelSuffix = t('photo'),
   variant = 'default',
 }: Props) {
   return (
     <>
       {([-90, 90] as const).map((direction) => {
-        const label = `Rotate ${labelSuffix} ${direction === 90 ? 'clockwise' : 'counterclockwise'} 90°`;
+        const label = direction === 90
+          ? t('Rotate {label} clockwise 90°', { label: labelSuffix })
+          : t('Rotate {label} counterclockwise 90°', { label: labelSuffix });
         const Icon = direction === 90 ? RotateCw : RotateCcw;
         return (
           <button

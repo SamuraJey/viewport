@@ -13,6 +13,7 @@ import {
 } from '../../constants/upload';
 import type { UploadJob } from '../../types';
 import { getUploadValidationError, isResizableOversizedImage } from '../../features/upload/intake';
+import { t } from '../../i18n';
 
 interface UploadQueueItemProps {
   job: UploadJob;
@@ -36,21 +37,21 @@ const statusBadge = (job: UploadJob) => {
   if (job.status === 'uploading') {
     return (
       <AppBadge tone="info" variant="subtle" size="xs">
-        Uploading
+        {t('Uploading')}
       </AppBadge>
     );
   }
   if (job.status === 'success') {
     return (
       <AppBadge tone="success" variant="subtle" size="xs">
-        Uploaded
+        {t('Uploaded')}
       </AppBadge>
     );
   }
   if (job.status === 'failed') {
     return (
       <AppBadge tone="danger" variant="subtle" size="xs">
-        Failed
+        {t('Failed')}
       </AppBadge>
     );
   }
@@ -155,8 +156,8 @@ export const UploadQueueItem = memo(function UploadQueueItem({
           {...listeners}
           disabled={reorderDisabled}
           className="absolute left-2 top-2 z-20 inline-flex h-10 w-10 touch-none cursor-grab items-center justify-center rounded-full bg-black/55 text-white shadow-sm backdrop-blur-sm transition-colors hover:bg-black/80 focus:cursor-grabbing focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-35"
-          aria-label={`Reorder ${displayedName}, position ${index + 1} of ${totalCount}`}
-          title="Drag or use the keyboard to reorder"
+          aria-label={t('Reorder {displayedName}, position {value2} of {totalCount}', { displayedName, value2: index + 1, totalCount })}
+          title={t('Drag or use the keyboard to reorder')}
           data-upload-control="reorder"
         >
           <GripVertical className="h-4 w-4" aria-hidden="true" />
@@ -167,7 +168,7 @@ export const UploadQueueItem = memo(function UploadQueueItem({
           onClick={() => onRemove(job.id)}
           disabled={actionsDisabled}
           className="absolute right-2 top-2 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white shadow-sm backdrop-blur-sm transition-colors hover:bg-danger focus:outline-none focus-visible:ring-[3px] focus-visible:ring-danger focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-35"
-          aria-label={`Remove ${displayedName}`}
+          aria-label={t('Remove {displayedName}', { displayedName })}
           data-upload-control="remove"
         >
           <X className="h-4 w-4" aria-hidden="true" />
@@ -176,7 +177,7 @@ export const UploadQueueItem = memo(function UploadQueueItem({
         {thumbnailUrl ? (
           <img
             src={thumbnailUrl}
-            alt={`Preview of ${displayedName}`}
+            alt={t('Preview of {displayedName}', { displayedName })}
             className="h-full w-full object-cover"
             loading="lazy"
             decoding="async"
@@ -188,13 +189,13 @@ export const UploadQueueItem = memo(function UploadQueueItem({
             ) : isImage ? (
               <ImageIcon className="h-10 w-10" aria-hidden="true" />
             ) : null}
-            <span className="text-xs font-bold uppercase tracking-[0.14em]">Preparing preview</span>
+            <span className="text-xs font-bold uppercase tracking-[0.14em]">{t('Preparing preview')}</span>
           </div>
         )}
         {isResizing && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-slate-950/70 text-white backdrop-blur-sm">
             <LoaderCircle className="h-8 w-8 animate-spin" aria-hidden="true" />
-            <span className="text-sm font-bold">Resizing preview</span>
+            <span className="text-sm font-bold">{t('Resizing preview')}</span>
           </div>
         )}
         {job.status !== 'queued' && (
@@ -214,24 +215,24 @@ export const UploadQueueItem = memo(function UploadQueueItem({
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-muted">
           <span>
             {canResize
-              ? `${formatFileSize(job.file.size)} → ≤ ${MAX_UPLOAD_FILE_SIZE_MB} MB`
+              ? t('{value1} → ≤ {MAX_UPLOAD_FILE_SIZE_MB} MB', { value1: formatFileSize(job.file.size), MAX_UPLOAD_FILE_SIZE_MB })
               : formatFileSize(job.file.size)}
           </span>
           {job.renameWarning && (
-            <span className="text-warning">Renamed to {job.renameWarning}</span>
+            <span className="text-warning">{t('Renamed to')} {job.renameWarning}</span>
           )}
           {job.status === 'uploading' && <span className="tabular-nums">{job.progress}%</span>}
         </div>
 
         {visibleError && (
-          <p className="mt-1.5 text-xs font-semibold leading-5 text-danger">{visibleError}</p>
+          <p className="mt-1.5 text-xs font-semibold leading-5 text-danger">{t(visibleError)}</p>
         )}
 
         {job.status === 'uploading' && (
           <div
             className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2 dark:bg-surface-dark-2"
             role="progressbar"
-            aria-label={`Uploading ${displayedName}`}
+            aria-label={t('Uploading {displayedName}', { displayedName })}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={job.progress}
@@ -251,7 +252,7 @@ export const UploadQueueItem = memo(function UploadQueueItem({
                 onClick={() => onResize?.(job.id)}
                 disabled={actionsDisabled || isResizing}
                 className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-accent transition-colors hover:bg-accent/10 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
-                aria-label={`Resize ${displayedName} to fit size limit`}
+                aria-label={t('Resize {displayedName} to fit size limit', { displayedName })}
                 data-upload-control="resize"
               >
                 {isResizing ? (
@@ -259,7 +260,7 @@ export const UploadQueueItem = memo(function UploadQueueItem({
                 ) : (
                   <Shrink className="h-4 w-4" aria-hidden="true" />
                 )}
-                <span>Resize</span>
+                <span>{t('Resize')}</span>
               </button>
             )}
             {canRetry && (
@@ -268,11 +269,11 @@ export const UploadQueueItem = memo(function UploadQueueItem({
                 onClick={() => onRetry(job.id)}
                 disabled={retryDisabled}
                 className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-accent transition-colors hover:bg-accent/10 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
-                aria-label={`Retry ${displayedName}`}
+                aria-label={t('Retry {displayedName}', { displayedName })}
                 data-upload-control="retry"
               >
                 <RotateCw className="h-4 w-4" aria-hidden="true" />
-                <span>Retry</span>
+                <span>{t('Retry')}</span>
               </button>
             )}
           </div>

@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import QRCode from 'react-qr-code';
 import { Check, Copy, Mail, MessageCircle, QrCode, Share2, Smartphone } from 'lucide-react';
 
@@ -48,12 +49,12 @@ export const PublicGalleryShareDrawer = ({
     side="bottom"
     snapPoints={[0.5, 0.9]}
     width="md"
-    title={`Share ${galleryTitle}`}
-    description="Send the gallery in the format that works best for your client."
-    eyebrow="Public gallery"
+    title={t('Share {name}', { name: galleryTitle })}
+    description={t('Send the gallery in the format that works best for your client.')}
+    eyebrow={t('Public gallery')}
     icon={<Share2 className="h-5 w-5" />}
     className={`pg-public-page ${themeClassName}`}
-    closeLabel="Close share gallery drawer"
+    closeLabel={t('Close share gallery drawer')}
   >
     <div className="grid gap-3 sm:grid-cols-2">
       {nativeShareSupported ? (
@@ -62,9 +63,9 @@ export const PublicGalleryShareDrawer = ({
             <Smartphone className="h-5 w-5" />
           </span>
           <span className="min-w-0">
-            <span className="block text-sm font-bold text-text">Share via device</span>
+            <span className="block text-sm font-bold text-text">{t('Share via device')}</span>
             <span className="mt-0.5 block text-xs leading-5 text-muted">
-              Open your system share sheet
+              {t('Open your system share sheet')}
             </span>
           </span>
         </button>
@@ -76,9 +77,9 @@ export const PublicGalleryShareDrawer = ({
         </span>
         <span className="min-w-0">
           <span className="block text-sm font-bold text-text">
-            {linkCopied ? 'Link copied' : 'Copy link'}
+            {linkCopied ? t('Link copied') : t('Copy link')}
           </span>
-          <span className="mt-0.5 block text-xs leading-5 text-muted">Ready to paste anywhere</span>
+          <span className="mt-0.5 block text-xs leading-5 text-muted">{t('Ready to paste anywhere')}</span>
         </span>
       </button>
 
@@ -87,8 +88,8 @@ export const PublicGalleryShareDrawer = ({
           <Mail className="h-5 w-5" />
         </span>
         <span className="min-w-0">
-          <span className="block text-sm font-bold text-text">Email</span>
-          <span className="mt-0.5 block text-xs leading-5 text-muted">Open your mail app</span>
+          <span className="block text-sm font-bold text-text">{t('Email')}</span>
+          <span className="mt-0.5 block text-xs leading-5 text-muted">{t('Open your mail app')}</span>
         </span>
       </a>
 
@@ -97,8 +98,8 @@ export const PublicGalleryShareDrawer = ({
           <MessageCircle className="h-5 w-5" />
         </span>
         <span className="min-w-0">
-          <span className="block text-sm font-bold text-text">SMS</span>
-          <span className="mt-0.5 block text-xs leading-5 text-muted">Send from your phone</span>
+          <span className="block text-sm font-bold text-text">{t('SMS')}</span>
+          <span className="mt-0.5 block text-xs leading-5 text-muted">{t('Send from your phone')}</span>
         </span>
       </a>
 
@@ -109,21 +110,21 @@ export const PublicGalleryShareDrawer = ({
         side="bottom"
         snapPoints={[0.65, 0.92]}
         width="sm"
-        title="QR code"
-        description="Keep this link card open while transferring the gallery to another device."
-        eyebrow="Scan to open"
+        title={t('QR code')}
+        description={t('Keep this link card open while transferring the gallery to another device.')}
+        eyebrow={t('Scan to open')}
         icon={<QrCode className="h-5 w-5" />}
         className={`pg-public-page ${themeClassName}`}
-        closeLabel="Close QR code drawer"
+        closeLabel={t('Close QR code drawer')}
         trigger={
           <button type="button" className={actionClassName}>
             <span className={iconClassName}>
               <QrCode className="h-5 w-5" />
             </span>
             <span className="min-w-0">
-              <span className="block text-sm font-bold text-text">QR code</span>
+              <span className="block text-sm font-bold text-text">{t('QR code')}</span>
               <span className="mt-0.5 block text-xs leading-5 text-muted">
-                Open a scan-friendly link card
+                {t('Open a scan-friendly link card')}
               </span>
             </span>
           </button>
@@ -133,7 +134,7 @@ export const PublicGalleryShareDrawer = ({
           <div className="mx-auto w-44 rounded-[1.75rem] bg-white p-4 shadow-inner">
             <QRCode
               value={shareUrl}
-              title={`QR code for ${galleryTitle}`}
+              title={t('QR code for {name}', { name: galleryTitle })}
               level="M"
               size={176}
               bgColor="#ffffff"
@@ -142,7 +143,7 @@ export const PublicGalleryShareDrawer = ({
             />
           </div>
           <p className="mt-5 text-xs font-bold uppercase tracking-[0.18em] text-muted">
-            Gallery link
+            {t('Gallery link')}
           </p>
           <p className="mt-2 break-all rounded-xl bg-surface px-3 py-2 font-mono text-xs leading-5 text-text">
             {shareUrl}
@@ -153,7 +154,7 @@ export const PublicGalleryShareDrawer = ({
             className="mt-4 inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           >
             {linkCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            {linkCopied ? 'Copied' : 'Copy gallery link'}
+            {linkCopied ? t('Copied') : t('Copy gallery link')}
           </button>
         </div>
       </AppDrawer>

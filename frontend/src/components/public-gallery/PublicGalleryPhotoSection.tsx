@@ -1,3 +1,4 @@
+import { locale, t } from '../../i18n';
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -143,12 +144,12 @@ const PhotoCommentPanel = ({
   const isSaving = saveState === 'saving';
   const isSaveDisabled = disabled || isSaving || !onUpdatePhotoComment || !hasUnsavedChanges;
   const statusText = (() => {
-    if (disabled) return 'Selection is read-only';
-    if (saveState === 'saving') return 'Saving note...';
-    if (saveState === 'error') return 'Could not save. Please try again.';
-    if (hasUnsavedChanges) return 'Unsaved changes';
-    if (saveState === 'saved') return 'Saved';
-    return hasComment ? 'Saved note' : 'No note saved yet';
+    if (disabled) return t('Selection is read-only');
+    if (saveState === 'saving') return t('Saving note...');
+    if (saveState === 'error') return t('Could not save. Please try again.');
+    if (hasUnsavedChanges) return t('Unsaved changes');
+    if (saveState === 'saved') return t('Saved');
+    return hasComment ? t('Saved note') : t('No note saved yet');
   })();
   const statusTone: 'danger' | 'accent' | 'warning' | 'success' = (() => {
     if (saveState === 'error') return 'danger';
@@ -205,11 +206,11 @@ const PhotoCommentPanel = ({
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">Photo note</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">{t('Photo note')}</p>
           <p className="mt-1 text-xs text-muted">
             {hasComment
-              ? 'Refine the note for the photographer.'
-              : 'Add context for the photographer.'}
+              ? t('Refine the note for the photographer.')
+              : t('Add context for the photographer.')}
           </p>
         </div>
         <button
@@ -219,8 +220,8 @@ const PhotoCommentPanel = ({
           }}
           disabled={isSaving}
           className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/50 bg-surface text-muted transition-colors hover:border-accent/40 hover:text-text focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent disabled:cursor-wait disabled:opacity-60"
-          aria-label={hasUnsavedChanges ? 'Save note and close' : 'Close note editor'}
-          title={hasUnsavedChanges ? 'Save note and close' : 'Close'}
+          aria-label={hasUnsavedChanges ? t('Save note and close') : t('Close note editor')}
+          title={hasUnsavedChanges ? t('Save note and close') : t('Close')}
         >
           {isSaving ? (
             <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
@@ -230,13 +231,13 @@ const PhotoCommentPanel = ({
         </button>
       </div>
       <label htmlFor={textareaId} className="sr-only">
-        Comment for {accessiblePhotoName}
+        {t('Comment for {name}', { name: accessiblePhotoName })}
       </label>
       <textarea
         id={textareaId}
         ref={textareaRef}
         value={draft}
-        placeholder="Comment for this photo"
+        placeholder={t('Comment for this photo')}
         disabled={disabled}
         aria-describedby={statusId}
         onClick={(event) => event.stopPropagation()}
@@ -264,7 +265,7 @@ const PhotoCommentPanel = ({
             disabled={isSaveDisabled}
             className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-border/50 bg-surface px-3 py-2 text-xs font-semibold text-text transition-colors hover:border-accent/40 hover:text-accent focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-55"
           >
-            Save
+            {t('Save')}
           </button>
           <button
             type="button"
@@ -274,11 +275,11 @@ const PhotoCommentPanel = ({
             disabled={isSaving}
             className="inline-flex cursor-pointer items-center justify-center rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-accent-foreground transition-colors hover:bg-accent/90 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface disabled:cursor-wait disabled:opacity-70"
           >
-            {hasUnsavedChanges ? 'Save & close' : 'Done'}
+            {hasUnsavedChanges ? t('Save & close') : t('Done')}
           </button>
         </div>
       </div>
-      <p className="text-[11px] text-muted">Tip: press Ctrl/⌘ + Enter to save and close.</p>
+      <p className="text-[11px] text-muted">{t('Tip: press Ctrl/⌘ + Enter to save and close.')}</p>
     </div>
   );
 };
@@ -287,9 +288,9 @@ export const PublicGalleryPhotoSection = ({
   photos,
   totalPhotos,
   displayedPhotos,
-  sectionTitle = 'Photos',
-  emptyTitle = 'No photos in this gallery',
-  emptyDescription = 'This gallery appears to be empty. Check back later for updates.',
+  sectionTitle = t('Photos'),
+  emptyTitle = t('No photos in this gallery'),
+  emptyDescription = t('This gallery appears to be empty. Check back later for updates.'),
   gridClassNames,
   gridLayout,
   gridDensity,
@@ -310,10 +311,10 @@ export const PublicGalleryPhotoSection = ({
   const hasSelectionEnabled = selection?.enabled ?? false;
   const photoCountLabel =
     isLoading && photos.length > 0
-      ? `(${displayedPhotos})`
+      ? `(${displayedPhotos.toLocaleString(locale)})`
       : displayedPhotos === totalPhotos
-        ? `(${displayedPhotos})`
-        : `(${displayedPhotos} / ${totalPhotos})`;
+        ? `(${displayedPhotos.toLocaleString(locale)})`
+        : `(${displayedPhotos.toLocaleString(locale)} / ${totalPhotos.toLocaleString(locale)})`;
 
   return (
     <section
@@ -340,7 +341,7 @@ export const PublicGalleryPhotoSection = ({
       {isLoading && photos.length === 0 ? (
         <div className="flex min-h-80 items-center justify-center rounded-3xl border border-border/40 bg-surface-1/25 text-sm font-medium text-muted">
           <LoaderCircle className="mr-3 h-6 w-6 animate-spin text-accent" />
-          Loading gallery photos...
+          {t('Loading gallery photos...')}
         </div>
       ) : photos.length > 0 ? (
         <>
@@ -348,14 +349,14 @@ export const PublicGalleryPhotoSection = ({
             <div
               role={isLoading ? 'status' : undefined}
               aria-live={isLoading ? 'polite' : undefined}
-              aria-label={isLoading ? 'Loading next gallery photos' : undefined}
+              aria-label={isLoading ? t('Loading next gallery photos') : undefined}
               aria-hidden={isLoading ? undefined : true}
               className={`pointer-events-none absolute top-3 left-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-2 rounded-xl border border-border/50 bg-surface/92 px-3 py-2 text-sm font-medium text-text shadow-lg backdrop-blur-md transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:translate-y-0 motion-reduce:transition-none ${
                 isLoading ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0'
               }`}
             >
               <LoaderCircle className="h-4 w-4 animate-spin text-accent motion-reduce:animate-none" />
-              Loading gallery photos...
+              {t('Loading gallery photos...')}
             </div>
 
             <div
@@ -379,8 +380,8 @@ export const PublicGalleryPhotoSection = ({
                 const canMutateSelection = selection?.canMutate ?? false;
                 const allowPhotoComments = selection?.allowPhotoComments ?? false;
                 const selectionButtonLabel = isSelected
-                  ? `Remove ${accessiblePhotoName} from favorites`
-                  : `Add ${accessiblePhotoName} to favorites`;
+                  ? t('Remove {name} from favorites', { name: accessiblePhotoName })
+                  : t('Add {name} to favorites', { name: accessiblePhotoName });
                 const isSelectionLocked = Boolean(selection?.session && !selection.canMutate);
                 const cardClassName = isSelected
                   ? 'ring-2 ring-accent/45 ring-offset-2 ring-offset-surface'
@@ -416,7 +417,7 @@ export const PublicGalleryPhotoSection = ({
                             } ${isSelectionLocked ? 'cursor-not-allowed opacity-70' : ''}`}
                             aria-label={selectionButtonLabel}
                             aria-pressed={isSelected}
-                            title={isSelected ? 'Remove from favorites' : 'Add to favorites'}
+                            title={isSelected ? t('Remove from favorites') : t('Add to favorites')}
                           >
                             <Heart className={`h-4 w-4 ${isSelected ? 'fill-current' : ''}`} />
                           </button>
@@ -424,7 +425,9 @@ export const PublicGalleryPhotoSection = ({
                           {allowPhotoComments && isSelected ? (
                             <AppPopover
                               className="relative"
-                              buttonAriaLabel={`${hasComment ? 'Edit' : 'Add'} a note for ${accessiblePhotoName}`}
+                              buttonAriaLabel={hasComment
+                          ? t('Edit a note for {name}', { name: accessiblePhotoName })
+                          : t('Add a note for {name}', { name: accessiblePhotoName })}
                               buttonClassName={(open) =>
                                 `inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/45 bg-black/25 text-white backdrop-blur-sm transition-all duration-200 hover:bg-black/35 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface ${
                                   open || hasComment
@@ -496,13 +499,13 @@ export const PublicGalleryPhotoSection = ({
           {isLoadingMore && (
             <div className="flex items-center justify-center py-12">
               <LoaderCircle className="h-8 w-8 animate-spin text-accent" />
-              <span className="ml-3 font-medium text-muted">Loading more photos...</span>
+              <span className="ml-3 font-medium text-muted">{t('Loading more photos...')}</span>
             </div>
           )}
 
           {!hasMore && photos.length > 50 && (
             <div className="py-12 text-center text-sm font-medium text-muted">
-              All photos loaded ({photos.length} total)
+              {t('All photos loaded ({count} total)', { count: photos.length })}
             </div>
           )}
         </>

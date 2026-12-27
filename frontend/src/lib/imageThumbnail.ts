@@ -1,4 +1,5 @@
 import { isImageUploadFile } from '../constants/upload';
+import { t } from '../i18n';
 
 export interface ThumbnailResult {
   url: string | null;
@@ -32,7 +33,7 @@ async function thumbnailWithImageElement(file: File, maxDimension: number): Prom
   try {
     await new Promise<void>((resolve, reject) => {
       image.onload = () => resolve();
-      image.onerror = () => reject(new Error('Cannot decode preview'));
+      image.onerror = () => reject(new Error(t('Cannot decode preview')));
       image.src = source;
     });
     const ratio = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));

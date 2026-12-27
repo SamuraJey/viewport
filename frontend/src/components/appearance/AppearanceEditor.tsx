@@ -10,8 +10,14 @@ import { AppearancePreviewFrame, DEVICES, type Device } from './AppearancePrevie
 import { AppearanceTools, type Section } from './AppearanceTools';
 import { PreviewPresentation } from './PreviewPresentation';
 import type { AppearanceEditorProps } from './constants';
+import { t } from '../../i18n';
 
 const deviceIcons = { Desktop: Monitor, Tablet, Mobile: Smartphone };
+const deviceLabels: Record<Device, string> = {
+  Desktop: t('Desktop'),
+  Tablet: t('Tablet'),
+  Mobile: t('Mobile'),
+};
 const toggle =
   'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold text-muted enabled:hover:bg-surface-1 aria-pressed:bg-surface aria-pressed:text-text aria-pressed:shadow-sm disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-accent';
 const primary =
@@ -156,8 +162,8 @@ function Studio({
     } catch (reason) {
       setError(
         handleApiError(reason).statusCode === 404 && patch.cover_photo_id
-          ? 'Cover unavailable. Choose another photo or Automatic cover, then save again.'
-          : 'Could not save changes. Your edits are still here.',
+          ? t('Cover unavailable. Choose another photo or Automatic cover, then save again.')
+          : t('Could not save changes. Your edits are still here.'),
       );
     } finally {
       setSaving(false);
@@ -165,21 +171,21 @@ function Studio({
   }
 
   const devices = (
-    <div role="group" aria-label="Preview device" className="flex rounded-xl bg-surface-1 p-0.5">
+    <div role="group" aria-label={t('Preview device')} className="flex rounded-xl bg-surface-1 p-0.5">
       {(Object.keys(DEVICES) as Device[]).map((key) => {
         const Icon = deviceIcons[key];
         return (
           <button
             key={key}
             type="button"
-            aria-label={key}
-            title={key}
+            aria-label={deviceLabels[key]}
+            title={deviceLabels[key]}
             aria-pressed={device === key}
             onClick={() => setDevice(key)}
             className={toggle}
           >
             <Icon size={18} aria-hidden="true" />
-            <span className="hidden sm:inline">{key}</span>
+            <span className="hidden sm:inline">{deviceLabels[key]}</span>
           </button>
         );
       })}
@@ -200,7 +206,7 @@ function Studio({
           <button
             type="button"
             className={toggle}
-            aria-label="Close"
+            aria-label={t('Close')}
             disabled={saving}
             onClick={close}
           >
@@ -208,7 +214,7 @@ function Studio({
           </button>
           <div className="min-w-0">
             <p className="truncate text-xs font-semibold uppercase tracking-wider text-muted">
-              <span className="hidden sm:inline">Appearance Studio · </span>
+              <span className="hidden sm:inline">{t('Appearance Studio ·')} </span>
               {scope}
             </p>
             <AppDialogTitle className="truncate font-bold">{name}</AppDialogTitle>
@@ -217,12 +223,12 @@ function Studio({
         {desktop && devices}
         <div className="flex shrink-0 items-center justify-end text-sm">
           <span aria-live="polite" className="mr-3 text-muted max-xl:sr-only">
-            {saving ? 'Saving…' : error ? 'Not saved' : dirty ? 'Unsaved changes' : 'Saved'}
+            {saving ? t('Saving…') : error ? t('Not saved') : dirty ? t('Unsaved changes') : t('Saved')}
           </span>
           <button
             type="button"
-            aria-label="Undo"
-            title="Undo"
+            aria-label={t('Undo')}
+            title={t('Undo')}
             className={toggle}
             disabled={saving || !past.length}
             onClick={undo}
@@ -231,8 +237,8 @@ function Studio({
           </button>
           <button
             type="button"
-            aria-label="Redo"
-            title="Redo"
+            aria-label={t('Redo')}
+            title={t('Redo')}
             className={toggle}
             disabled={saving || !future.length}
             onClick={redo}
@@ -243,21 +249,21 @@ function Studio({
             type="button"
             disabled={saving || !dirty}
             onClick={discard}
-            aria-label="Discard"
-            title="Restore saved design"
+            aria-label={t('Discard')}
+            title={t('Restore saved design')}
             className={`${toggle} mr-1 sm:mx-2`}
           >
             <RotateCcw className="sm:hidden" size={18} />
-            <span className="hidden sm:inline">Discard</span>
+            <span className="hidden sm:inline">{t('Discard')}</span>
           </button>
           <button
             type="button"
-            aria-label={error ? 'Retry' : 'Save'}
+            aria-label={error ? t('Retry') : t('Save')}
             disabled={saving || !dirty || comparing}
             onClick={save}
             className={primary}
           >
-            {saving ? 'Saving…' : error ? 'Retry' : 'Save'}
+            {saving ? t('Saving…') : error ? t('Retry') : t('Save')}
           </button>
         </div>
       </header>
@@ -268,13 +274,13 @@ function Studio({
       )}
       {fallback && (
         <p role="status" className="border-b border-border px-4 py-2 text-sm">
-          The saved cover isn’t available to visitors. Showing the automatic cover instead.
+          {t('The saved cover isn’t available to visitors. Showing the automatic cover instead.')}
         </p>
       )}
       <div className="flex min-h-0 flex-1 flex-col-reverse lg:flex-row">
         <aside
           inert={saving}
-          aria-label="Appearance tools"
+          aria-label={t('Appearance tools')}
           onPointerDownCapture={() => {
             gesture.current = 'start';
           }}
@@ -304,23 +310,23 @@ function Studio({
             <button
               type="button"
               className={`${toggle} ${comparing ? 'ring-2 ring-accent' : ''}`}
-              aria-label="Compare with saved"
-              title="Compare with saved"
+              aria-label={t('Compare with saved')}
+              title={t('Compare with saved')}
               aria-pressed={comparing}
               disabled={!dirty || saving}
               onClick={() => setComparing(!comparing)}
             >
               <Columns2 size={17} className="max-sm:hidden" />
-              <span className="max-sm:text-xs">{comparing ? 'Saved' : 'Compare'}</span>
+              <span className="max-sm:text-xs">{comparing ? t('Saved') : t('Compare')}</span>
             </button>
-            <div role="group" aria-label="Preview scale" className="flex gap-1">
+            <div role="group" aria-label={t('Preview scale')} className="flex gap-1">
               <button
                 type="button"
                 className={toggle}
                 aria-pressed={fit}
                 onClick={() => setFit(true)}
               >
-                Fit
+                {t('Fit')}
               </button>
               <button
                 type="button"
@@ -352,16 +358,16 @@ function Studio({
         onClose={confirmClose.close}
         panelClassName="rounded-2xl bg-surface p-6 text-text shadow-xl"
       >
-        <AppDialogTitle className="text-xl font-bold">Discard changes?</AppDialogTitle>
+        <AppDialogTitle className="text-xl font-bold">{t('Discard changes?')}</AppDialogTitle>
         <AppDialogDescription className="mt-2 text-muted">
-          Your changes haven’t been saved. Visitors still see the previous design.
+          {t('Your changes haven’t been saved. Visitors still see the previous design.')}
         </AppDialogDescription>
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <button type="button" onClick={confirmClose.close} className="min-h-11 px-3">
-            Keep editing
+            {t('Keep editing')}
           </button>
           <button type="button" onClick={onClose} className={primary}>
-            Discard changes
+            {t('Discard changes')}
           </button>
         </div>
       </AppDialog>

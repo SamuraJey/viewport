@@ -1,6 +1,7 @@
 import type { RefObject } from 'react';
 import { ArrowUpDown, Check, ChevronDown, Globe, LoaderCircle } from 'lucide-react';
 import { AppPopover } from '../ui/AppPopover';
+import { t } from '../../i18n';
 
 interface GallerySortControlProps {
   label: string;
@@ -92,14 +93,14 @@ export const GallerySortControl = ({
               ))}
             </div>
             {isPublic && (
-              <p className="px-3 pb-2 pt-3 text-xs text-muted">Changes save automatically.</p>
+              <p className="px-3 pb-2 pt-3 text-xs text-muted">{t('Changes save automatically.')}</p>
             )}
           </>
         )}
       />
       {isPublic && (
         <span role="status" className="sr-only">
-          {isSaving ? 'Saving public sorting...' : ''}
+          {isSaving ? t('Saving public sorting...') : ''}
         </span>
       )}
     </div>

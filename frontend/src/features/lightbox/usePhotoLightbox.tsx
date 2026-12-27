@@ -11,6 +11,7 @@ import 'yet-another-react-lightbox/plugins/thumbnails.css';
 import { ProgressiveSlide } from './ProgressiveSlide';
 import { PhotoRotationButtons } from '../../shared/PhotoRotationButtons';
 import type { ControllerRef, ZoomRef } from 'yet-another-react-lightbox';
+import { t } from '../../i18n';
 
 export interface PhotoSlide {
   canRotate?: boolean;
@@ -135,6 +136,24 @@ export const usePhotoLightbox = (options: UsePhotoLightboxOptions = {}) => {
         open={lightboxOpen}
         close={completeLightboxClose}
         index={lightboxIndex}
+        labels={{
+          Previous: t('Previous'),
+          Next: t('Next'),
+          Close: t('Close'),
+          Slide: t('Slide'),
+          Carousel: t('Carousel'),
+          Lightbox: t('Lightbox'),
+          'Photo gallery': t('Photo gallery'),
+          '{index} of {total}': t('{index} of {total}'),
+          Thumbnails: t('Thumbnails'),
+          'Show thumbnails': t('Show thumbnails'),
+          'Hide thumbnails': t('Hide thumbnails'),
+          'Enter Fullscreen': t('Enter Fullscreen'),
+          'Exit Fullscreen': t('Exit Fullscreen'),
+          Download: t('Download'),
+          'Zoom in': t('Zoom in'),
+          'Zoom out': t('Zoom out'),
+        }}
         slides={slides.map((slide) => {
           if (slide.media_type === 'video' && slide.playback_url) {
             // Build a YARL video slide, preserving download metadata
@@ -182,7 +201,7 @@ export const usePhotoLightbox = (options: UsePhotoLightboxOptions = {}) => {
                           role="status"
                           className="inline-flex min-h-11 items-center px-2 text-xs text-white/80"
                         >
-                          Saving rotation…
+                          {t('Saving rotation…')}
                         </span>,
                       ]
                     : []),
@@ -193,7 +212,7 @@ export const usePhotoLightbox = (options: UsePhotoLightboxOptions = {}) => {
                           role="status"
                           className="inline-flex min-h-11 items-center rounded-lg bg-success/20 px-2 text-xs font-semibold text-white"
                         >
-                          For publishing: ready
+                          {t('For publishing: ready')}
                         </span>,
                       ]
                     : []),
@@ -208,7 +227,7 @@ export const usePhotoLightbox = (options: UsePhotoLightboxOptions = {}) => {
             ? () => (
                 <div
                   role="status"
-                  aria-label={`Item ${currentPosition} of ${displayedTotal}`}
+                  aria-label={t('Item {currentPosition} of {displayedTotal}', { currentPosition, displayedTotal })}
                   className="pointer-events-none absolute left-4 top-4 z-10 rounded-full bg-photo-overlay px-3 py-1.5 text-sm font-medium tabular-nums text-white shadow-sm backdrop-blur-md sm:left-6 sm:top-6"
                 >
                   <span aria-hidden="true">

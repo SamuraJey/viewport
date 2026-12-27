@@ -10,6 +10,7 @@ import { isVideoUploadFile } from '../../constants/upload';
 import type { ApiError } from '../../lib/errorHandling';
 import type { DemoGalleryState } from './session';
 import { makeDemoId, nowIso } from './ids';
+import { t } from '../../i18n';
 
 const VIDEO_SAMPLE_URL =
   'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
@@ -23,7 +24,7 @@ export interface DemoMediaHost {
 }
 
 const delay = async (ms: number, signal?: AbortSignal): Promise<void> => {
-  if (signal?.aborted) throw new Error('Upload cancelled');
+  if (signal?.aborted) throw new Error(t('Upload cancelled'));
   await new Promise<void>((resolve) => {
     const timeout = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
@@ -35,7 +36,7 @@ const delay = async (ms: number, signal?: AbortSignal): Promise<void> => {
     };
     signal?.addEventListener('abort', onAbort, { once: true });
   });
-  if (signal?.aborted) throw new Error('Upload cancelled');
+  if (signal?.aborted) throw new Error(t('Upload cancelled'));
 };
 
 /** Owns photo-level mutations; catalog structure stays with the gallery state. */
@@ -131,7 +132,7 @@ export class DemoMedia {
 
     try {
       for (const item of files) {
-        if (signal?.aborted) throw new Error('Upload cancelled');
+        if (signal?.aborted) throw new Error(t('Upload cancelled'));
         progressByFilename[item.filename] = { percentage: 0, status: 'uploading' };
         onProgress?.({
           loaded,

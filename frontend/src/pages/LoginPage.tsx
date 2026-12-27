@@ -11,9 +11,10 @@ import { AuthPasswordField, AuthTextField } from '../components/auth/AuthFields'
 import { disableDemoMode, enableDemoMode } from '../lib/demoMode';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { getDemoService } from '../services/demoService';
+import { t } from '../i18n';
 
 export const LoginPage = () => {
-  useDocumentTitle('Login · Viewport');
+  useDocumentTitle(t('Login · Viewport'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -30,12 +31,12 @@ export const LoginPage = () => {
     setError('');
 
     if (!validateEmail(email)) {
-      setError('Please enter a valid email address');
+      setError(t('Please enter a valid email address'));
       return;
     }
 
     if (!password) {
-      setError('Password is required');
+      setError(t('Password is required'));
       return;
     }
 
@@ -57,7 +58,7 @@ export const LoginPage = () => {
       );
       navigate(from, { replace: true });
     } catch (err: unknown) {
-      setError(getErrorMessage(err) || 'Login failed. Please try again.');
+      setError(getErrorMessage(err) || t('Login failed. Please try again.'));
     } finally {
       setIsLoading(false);
     }
@@ -73,7 +74,7 @@ export const LoginPage = () => {
   return (
     <AuthLayout>
       <div className="relative w-full max-w-md">
-        <AuthCard title="Welcome back" subtitle="Sign in to your Viewport account">
+        <AuthCard title={t('Welcome back')} subtitle={t('Sign in to your Viewport account')}>
           <form onSubmit={handleSubmit} className="space-y-6">
             <AuthTextField
               id="email"
@@ -81,11 +82,11 @@ export const LoginPage = () => {
               type="email"
               autoComplete="email"
               required
-              label="Email address"
-              placeholder="Enter your email"
+              label={t('Email address')}
+              placeholder={t('Enter your email')}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              aria-label="Email address"
+              aria-label={t('Email address')}
               rightAdornment={<Mail className="h-5 w-5" />}
             />
 
@@ -94,11 +95,11 @@ export const LoginPage = () => {
               name="password"
               autoComplete="current-password"
               required
-              label="Password"
-              placeholder="Enter your password"
+              label={t('Password')}
+              placeholder={t('Enter your password')}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              aria-label="Password"
+              aria-label={t('Password')}
             />
 
             {/* Error Message */}
@@ -119,12 +120,12 @@ export const LoginPage = () => {
               {isLoading ? (
                 <>
                   <div className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin"></div>
-                  Signing in...
+                  {t('Signing in...')}
                 </>
               ) : (
                 <>
                   <LogIn className="h-5 w-5" />
-                  Sign in
+                  {t('Sign in')}
                 </>
               )}
             </button>
@@ -134,7 +135,7 @@ export const LoginPage = () => {
               onClick={handleDemoLogin}
               className="w-full cursor-pointer border border-border bg-surface-1 text-text font-semibold py-3.5 px-6 rounded-xl shadow-xs hover:border-accent/40 hover:text-accent hover:-translate-y-0.5 transition-all duration-200 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface"
             >
-              Open Demo Cabinet
+              {t('Open Demo Cabinet')}
             </button>
 
             <div className="relative my-8">
@@ -142,7 +143,7 @@ export const LoginPage = () => {
                 <div className="w-full border-t border-border/60 dark:border-border/40"></div>
               </div>
               <div className="relative flex justify-center text-sm">
-                <span className="px-4 bg-surface text-muted font-medium">New to Viewport?</span>
+                <span className="px-4 bg-surface text-muted font-medium">{t('New to Viewport?')}</span>
               </div>
             </div>
 
@@ -152,7 +153,7 @@ export const LoginPage = () => {
                 className="inline-flex items-center gap-2 rounded-lg p-2 text-sm font-semibold text-text transition-colors duration-200 hover:bg-surface-1/50 hover:text-accent focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent"
               >
                 <UserPlus className="h-4 w-4" />
-                Create your account
+                {t('Create your account')}
               </Link>
             </div>
           </form>

@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog';
 import { isMacPlatform } from '../../lib/platform';
+import { t } from '../../i18n';
 
 interface KeyboardShortcutsDialogProps {
   open: boolean;
@@ -13,14 +14,14 @@ interface Shortcut {
 }
 
 const SHORTCUTS: Shortcut[] = [
-  { keys: isMacPlatform ? '⌘ K' : 'Ctrl K', description: 'Open command palette' },
-  { keys: 'n', description: 'New project' },
-  { keys: 'u', description: 'Upload to current gallery' },
-  { keys: '/', description: 'Focus search' },
-  { keys: 'g d', description: 'Go to dashboard' },
-  { keys: 'g s', description: 'Go to share links' },
-  { keys: '?', description: 'Open this help' },
-  { keys: 'Esc', description: 'Close any overlay' },
+  { keys: isMacPlatform ? '⌘ K' : 'Ctrl K', description: t('Open command palette') },
+  { keys: 'n', description: t('New project') },
+  { keys: 'u', description: t('Upload to current gallery') },
+  { keys: '/', description: t('Focus search') },
+  { keys: 'g d', description: t('Go to dashboard') },
+  { keys: 'g s', description: t('Go to share links') },
+  { keys: '?', description: t('Open this help') },
+  { keys: 'Esc', description: t('Close any overlay') },
 ];
 
 export const KeyboardShortcutsDialog = ({ open, onClose }: KeyboardShortcutsDialogProps) => {
@@ -36,21 +37,21 @@ export const KeyboardShortcutsDialog = ({ open, onClose }: KeyboardShortcutsDial
       <div className="flex items-start justify-between gap-4 border-b border-border/40 pb-4">
         <div>
           <AppDialogTitle className="text-xl font-bold text-text">
-            Keyboard shortcuts
+            {t('Keyboard shortcuts')}
           </AppDialogTitle>
           <AppDialogDescription className="mt-1 text-sm text-muted">
-            Press{' '}
+            {t('Press')}{' '}
             <kbd className="rounded border border-border/60 bg-surface-1 px-1.5 py-0.5 text-xs font-semibold dark:bg-surface-dark-1">
               ?
             </kbd>{' '}
-            from anywhere to reopen this dialog.
+            {t('from anywhere to reopen this dialog.')}
           </AppDialogDescription>
         </div>
         <button
           type="button"
           onClick={onClose}
           className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-border/50 bg-surface-1 text-muted transition-colors hover:text-text focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent dark:bg-surface-dark-1"
-          aria-label="Close keyboard shortcuts"
+          aria-label={t('Close keyboard shortcuts')}
         >
           <X className="h-5 w-5" aria-hidden="true" />
         </button>

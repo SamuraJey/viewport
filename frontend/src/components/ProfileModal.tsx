@@ -8,12 +8,14 @@ import { ProfilePasswordSection } from './profile/ProfilePasswordSection';
 import { ProfileDangerZoneSection } from './profile/ProfileDangerZoneSection';
 import { AppDrawer } from './ui/AppDrawer';
 import { AppTabs } from './ui/AppTabs';
+import { LanguageSelect } from './LanguageSelect';
+import { t } from '../i18n';
 
 type TabId = 'profile' | 'security' | 'account';
 const TABS: { id: TabId; label: string; Icon: React.ElementType }[] = [
-  { id: 'profile', label: 'Profile', Icon: User },
-  { id: 'security', label: 'Security', Icon: Lock },
-  { id: 'account', label: 'Account', Icon: ShieldAlert },
+  { id: 'profile', label: t('Profile'), Icon: User },
+  { id: 'security', label: t('Security'), Icon: Lock },
+  { id: 'account', label: t('Account'), Icon: ShieldAlert },
 ];
 
 export interface ProfileModalProps {
@@ -35,6 +37,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
     error,
     savingProfile,
     changingPassword,
+    hasUnsavedChanges,
     storageUsed,
     storageQuota,
     storagePercent,
@@ -70,7 +73,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
         <div className="mb-5 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger/10 p-4">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
           <div className="flex-1">
-            <p className="font-semibold text-danger">Error</p>
+            <p className="font-semibold text-danger">{t('Error')}</p>
             <p className="mt-0.5 text-sm font-medium text-danger/80">{error}</p>
           </div>
         </div>
@@ -89,6 +92,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
         setShowStorageTooltip={setShowStorageTooltip}
         onProfileSave={handleProfileSave}
       />
+      <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
+        <div>
+          <span className="text-sm font-medium text-text">{t('Language')}</span>
+          <p className="text-xs text-muted">{hasUnsavedChanges
+            ? t('Save your changes before switching languages.')
+            : t('Changing the language reloads the page.')}</p>
+        </div>
+        <LanguageSelect disabled={hasUnsavedChanges || savingProfile || changingPassword} />
+      </div>
     </>
   );
 
@@ -98,7 +110,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
         <div className="mb-5 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger/10 p-4">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
           <div className="flex-1">
-            <p className="font-semibold text-danger">Error</p>
+            <p className="font-semibold text-danger">{t('Error')}</p>
             <p className="mt-0.5 text-sm font-medium text-danger/80">{error}</p>
           </div>
         </div>
@@ -130,7 +142,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
         <div className="mb-5 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger/10 p-4">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
           <div className="flex-1">
-            <p className="font-semibold text-danger">Error</p>
+            <p className="font-semibold text-danger">{t('Error')}</p>
             <p className="mt-0.5 text-sm font-medium text-danger/80">{error}</p>
           </div>
         </div>
@@ -167,8 +179,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
       }}
       canClose={!savingProfile && !changingPassword}
       width="md"
-      title={displayName || email || 'Account settings'}
-      description={email || 'Manage your profile, security, and account.'}
+      title={displayName || email || t('Account settings')}
+      description={email || t('Manage your profile, security, and account.')}
       eyebrow="Account center"
       icon={
         <div

@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
+import { locale } from '../../i18n';
 import { GalleryPage } from '../../pages/GalleryPage';
 import { useAuthStore } from '../../stores/authStore';
 import { photoService } from '../../services/photoService';
@@ -727,7 +728,11 @@ describe('GalleryPage', () => {
       const frame = await screen.findByTitle<HTMLIFrameElement>('Gallery preview');
       await waitFor(() => {
         expect(frame.contentDocument?.body).toHaveTextContent('Public gallery title');
-        expect(frame.contentDocument?.body).toHaveTextContent('02.01.2024');
+        expect(frame.contentDocument?.body).toHaveTextContent(
+          new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
+            new Date('2024-01-02'),
+          ),
+        );
         expect(frame.contentDocument?.body).toHaveTextContent('By Public Photographer');
       });
       expect(appearanceService.getPreview).toHaveBeenCalledWith('gallery', '1', { offset: 0 });

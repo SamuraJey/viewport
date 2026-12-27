@@ -19,6 +19,7 @@ import { VISIBILITY_ACTION_BUTTON_CLASS, cardVariants } from '../constants';
 import { ProjectGuidanceItem } from '../ProjectGuidanceItem';
 import { toProjectGalleryCard } from '../utils';
 import { SortableProjectGalleryGrid } from './SortableProjectGalleryGrid';
+import { t } from '../../../i18n';
 
 interface ProjectGalleriesPanelProps {
   galleries: ProjectGallerySummary[];
@@ -71,10 +72,9 @@ export const ProjectGalleriesPanel = ({
         <div className="mx-auto mb-5 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 text-accent">
           <FolderPlus className="h-7 w-7" />
         </div>
-        <h3 className="text-xl font-bold text-text">Build this project with galleries</h3>
+        <h3 className="text-xl font-bold text-text">{t('Build this project with galleries')}</h3>
         <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">
-          Add the first gallery to start uploading photos. You can keep galleries listed in the
-          project share or mark them direct-link-only later.
+          {t('Add the first gallery to start uploading photos. You can keep galleries listed in the project share or mark them direct-link-only later.')}
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <button
@@ -83,7 +83,7 @@ export const ProjectGalleriesPanel = ({
             className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition-all duration-200 hover:-translate-y-0.5 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent"
           >
             <FolderPlus className="h-4 w-4" />
-            Add first gallery
+            {t('Add first gallery')}
           </button>
           {onUploadFolder ? (
             <button
@@ -97,7 +97,7 @@ export const ProjectGalleriesPanel = ({
               ) : (
                 <FolderUp className="h-4 w-4" />
               )}
-              {isUploadingFolder ? 'Creating gallery…' : 'Upload folder'}
+              {isUploadingFolder ? t('Creating gallery…') : t('Upload folder')}
             </button>
           ) : null}
         </div>
@@ -106,7 +106,7 @@ export const ProjectGalleriesPanel = ({
       <div className="space-y-5">
         <div className="flex items-start justify-between gap-3">
           <p className="text-sm text-muted">
-            Open a gallery to add photos. Drag the handle to change the order clients see.
+            {t('Open a gallery to add photos. Drag the handle to change the order clients see.')}
           </p>
           <AppPopover
             className="relative shrink-0"
@@ -115,34 +115,34 @@ export const ProjectGalleriesPanel = ({
             buttonContent={
               <>
                 <Info className="h-4 w-4" />
-                <span className="hidden sm:inline">Delivery rules</span>
+                <span className="hidden sm:inline">{t('Delivery rules')}</span>
               </>
             }
             panelClassName="w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-border/50 bg-surface p-3 shadow-xl dark:border-white/10 dark:bg-surface-dark-1"
             panel={
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-accent">
-                  Delivery rules
+                  {t('Delivery rules')}
                 </p>
-                <h3 className="mt-1.5 text-lg font-black text-text">Project share logic</h3>
+                <h3 className="mt-1.5 text-lg font-black text-text">{t('Project share logic')}</h3>
                 <p className="mt-1.5 text-sm leading-5 text-muted">
-                  Keep the client path predictable before publishing a project-wide link.
+                  {t('Keep the client path predictable before publishing a project-wide link.')}
                 </p>
                 <div className="mt-3 space-y-2">
                   <ProjectGuidanceItem
                     icon={Eye}
-                    title="Listed galleries show"
-                    description="Visible galleries appear as tabs inside every project share link."
+                    title={t('Listed galleries show')}
+                    description={t('Visible galleries appear as tabs inside every project share link.')}
                   />
                   <ProjectGuidanceItem
                     icon={EyeOff}
-                    title="Direct-only stays private"
-                    description="Use direct gallery links for side deliveries that should not appear in the project."
+                    title={t('Direct-only stays private')}
+                    description={t('Use direct gallery links for side deliveries that should not appear in the project.')}
                   />
                   <ProjectGuidanceItem
                     icon={GripHorizontal}
-                    title="Order sets the story"
-                    description="Move the hero gallery leftmost to make it the first client entry point."
+                    title={t('Order sets the story')}
+                    description={t('Move the hero gallery leftmost to make it the first client entry point.')}
                   />
                 </div>
               </div>
@@ -185,7 +185,7 @@ export const ProjectGalleriesPanel = ({
                             : 'rounded-md backdrop-blur-sm text-slate-950 shadow-none dark:text-slate-50'
                         }
                       >
-                        {isListed ? 'Visible in project' : 'Direct link only'}
+                        {isListed ? t('Visible in project') : t('Direct link only')}
                       </AppBadge>
                     );
                   })()}
@@ -194,13 +194,13 @@ export const ProjectGalleriesPanel = ({
                       key={`${folder.id}-${folder.project_visibility ?? 'listed'}`}
                       className="relative"
                       buttonClassName={VISIBILITY_ACTION_BUTTON_CLASS}
-                      buttonAriaLabel={`Change project visibility for ${folder.name}`}
+                      buttonAriaLabel={t('Change project visibility for {name}', { name: folder.name })}
                       buttonContent={<Settings2 className="h-4 w-4" />}
                       panelClassName="w-56 rounded-2xl border border-border/40 bg-surface p-2 shadow-2xl dark:bg-surface-dark"
                       panel={
                         <div className="space-y-1">
                           <p className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-[0.2em] text-muted">
-                            Project visibility
+                            {t('Project visibility')}
                           </p>
                           <button
                             type="button"
@@ -214,9 +214,9 @@ export const ProjectGalleriesPanel = ({
                           >
                             <Check className="mt-0.5 h-4 w-4 shrink-0" />
                             <span>
-                              <span className="block font-semibold">Visible in project</span>
+                              <span className="block font-semibold">{t('Visible in project')}</span>
                               <span className="block text-xs text-muted">
-                                Shows in project-wide public links.
+                                {t('Shows in project-wide public links.')}
                               </span>
                             </span>
                           </button>
@@ -232,15 +232,15 @@ export const ProjectGalleriesPanel = ({
                           >
                             <EyeOff className="mt-0.5 h-4 w-4 shrink-0" />
                             <span>
-                              <span className="block font-semibold">Direct link only</span>
+                              <span className="block font-semibold">{t('Direct link only')}</span>
                               <span className="block text-xs text-muted">
-                                Hidden from project shares, available by direct gallery link.
+                                {t('Hidden from project shares, available by direct gallery link.')}
                               </span>
                             </span>
                           </button>
                           <div className="my-2 h-px bg-border/50" />
                           <p className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-[0.2em] text-muted">
-                            Project order
+                            {t('Project order')}
                           </p>
                           <button
                             type="button"
@@ -249,13 +249,13 @@ export const ProjectGalleriesPanel = ({
                             className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm text-text transition-colors hover:bg-surface-1 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <span>
-                              <span className="block font-semibold">Move earlier</span>
+                              <span className="block font-semibold">{t('Move earlier')}</span>
                               <span className="block text-xs text-muted">
-                                Shift this gallery toward the left/start.
+                                {t('Shift this gallery toward the left/start.')}
                               </span>
                             </span>
                             <span className="text-xs font-semibold text-muted">
-                              {isFirstGallery ? 'First' : '←'}
+                              {isFirstGallery ? t('First') : '←'}
                             </span>
                           </button>
                           <button
@@ -265,13 +265,13 @@ export const ProjectGalleriesPanel = ({
                             className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm text-text transition-colors hover:bg-surface-1 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <span>
-                              <span className="block font-semibold">Move later</span>
+                              <span className="block font-semibold">{t('Move later')}</span>
                               <span className="block text-xs text-muted">
-                                Shift this gallery toward the right/end.
+                                {t('Shift this gallery toward the right/end.')}
                               </span>
                             </span>
                             <span className="text-xs font-semibold text-muted">
-                              {isLastGallery ? 'Last' : '→'}
+                              {isLastGallery ? t('Last') : '→'}
                             </span>
                           </button>
                           <button
@@ -281,9 +281,9 @@ export const ProjectGalleriesPanel = ({
                             className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm text-text transition-colors hover:bg-surface-1 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <span>
-                              <span className="block font-semibold">Make leftmost</span>
+                              <span className="block font-semibold">{t('Make leftmost')}</span>
                               <span className="block text-xs text-muted">
-                                This gallery will drive the shared project hero.
+                                {t('This gallery will drive the shared project hero.')}
                               </span>
                             </span>
                           </button>
@@ -295,7 +295,7 @@ export const ProjectGalleriesPanel = ({
                 />
                 <div className="mt-2 flex items-center justify-between gap-3 px-1">
                   <div className="text-xs text-muted">
-                    Position {currentIndex + 1} of {galleries.length}
+                    {t('Position')} {currentIndex + 1} {t('of')} {galleries.length}
                   </div>
                   {dragHandle}
                 </div>
@@ -304,8 +304,7 @@ export const ProjectGalleriesPanel = ({
           }}
         />
         <p className="text-sm text-muted">
-          Direct-link-only galleries stay hidden from project-wide public shares, but they keep
-          their own direct share links.
+          {t('Direct-link-only galleries stay hidden from project-wide public shares, but they keep their own direct share links.')}
         </p>
       </div>
     )}

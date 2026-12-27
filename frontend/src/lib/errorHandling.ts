@@ -1,4 +1,5 @@
 import { AxiosError } from 'axios';
+import { t } from '../i18n';
 
 export interface ApiErrorData {
   detail?: unknown;
@@ -110,8 +111,7 @@ export const handleApiError = (error: unknown): ApiError => {
 };
 
 export const getErrorMessage = (error: unknown): string => {
-  const apiError = handleApiError(error);
-  return apiError.message;
+  return t(handleApiError(error).message);
 };
 
 // Error message formatting for user display
@@ -120,27 +120,27 @@ export const formatErrorMessage = (error: unknown): string => {
 
   switch (apiError.statusCode) {
     case 400:
-      return 'Invalid request. Please check your input and try again.';
+      return t('Invalid request. Please check your input and try again.');
     case 401:
-      return 'Authentication required. Please sign in to continue.';
+      return t('Authentication required. Please sign in to continue.');
     case 403:
-      return "You don't have permission to perform this action.";
+      return t("You don't have permission to perform this action.");
     case 404:
-      return 'The requested resource was not found.';
+      return t('The requested resource was not found.');
     case 408:
-      return 'Request timeout. Please check your connection and try again.';
+      return t('Request timeout. Please check your connection and try again.');
     case 429:
-      return 'Too many requests. Please wait a moment and try again.';
+      return t('Too many requests. Please wait a moment and try again.');
     case 500:
-      return 'Server error. Please try again later.';
+      return t('Server error. Please try again later.');
     case 502:
-      return 'Bad gateway. The server is temporarily unavailable.';
+      return t('Bad gateway. The server is temporarily unavailable.');
     case 503:
-      return "Service unavailable. We're working to restore service.";
+      return t("Service unavailable. We're working to restore service.");
     case 504:
-      return 'Gateway timeout. The server is taking too long to respond.';
+      return t('Gateway timeout. The server is taking too long to respond.');
     default:
-      return apiError.message || 'An unexpected error occurred.';
+      return apiError.message ? t(apiError.message) : t('An unexpected error occurred.');
   }
 };
 

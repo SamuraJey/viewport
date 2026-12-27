@@ -1,8 +1,19 @@
+import { locale, t } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { SharedFolderShare, SharedProjectShare } from '../../types/sharelink';
 import type { PublicGalleryAppearance } from '../../types/sharelink';
 import { toHeroObjectPosition } from '../../features/public-gallery/galleryAppearance';
+
+const heroDateFormatter = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
+
+// Public delivery and the appearance preview return their calendar day as DD.MM.YYYY.
+const formatHeroDate = (value: string) => {
+  const parts = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value);
+  if (!parts) return value;
+  const [, day, month, year] = parts;
+  return heroDateFormatter.format(new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))));
+};
 
 interface PublicGalleryHeroProps {
   title: string;
@@ -108,7 +119,7 @@ export const PublicGalleryHero = ({
   const heroVideoRef = useRef<HTMLVideoElement>(null);
   const heroContainerRef = useRef<HTMLDivElement>(null);
   const heroUrl = cover?.full_url;
-  const galleryTitle = title || 'Shared Gallery';
+  const galleryTitle = title || t('Shared Gallery');
   const displayOption = appearance.cover_display_option ?? 'centered_title';
   const prefersReducedMotion = usePrefersReducedMotion();
   const saveData = useSaveData();
@@ -199,7 +210,7 @@ export const PublicGalleryHero = ({
       <div className="pg-hero__empty mb-8 px-6 py-24 text-center">
         {heading}
         {photographer && (
-          <p className="text-lg font-medium text-muted sm:text-xl">By {photographer}</p>
+          <p className="text-lg font-medium text-muted sm:text-xl">{t('By {name}', { name: photographer })}</p>
         )}
       </div>
     );
@@ -269,7 +280,7 @@ export const PublicGalleryHero = ({
           <>
             {heading}
             <div className="pg-hero__meta-row mt-2 flex max-w-2xl items-center gap-3 font-medium text-white/70 drop-shadow-md">
-              {date && <span className="uppercase tracking-wider">{date}</span>}
+              {date && <span className="uppercase tracking-wider">{formatHeroDate(date)}</span>}
               {date && photographer && <span aria-hidden="true">·</span>}
               {photographer && <span>{photographer}</span>}
             </div>
@@ -278,13 +289,13 @@ export const PublicGalleryHero = ({
           <div className="pg-hero__text-block w-full max-w-md rounded-2xl bg-black/60 backdrop-blur-md">
             {date && (
               <p className="pg-hero__date mb-2 font-medium uppercase tracking-wider text-white/70">
-                {date}
+                {formatHeroDate(date)}
               </p>
             )}
             {heading}
             {photographer && (
               <p className="pg-hero__photographer mt-3 font-medium text-white/80 drop-shadow-md">
-                By {photographer}
+                {t('By {name}', { name: photographer })}
               </p>
             )}
           </div>
@@ -292,12 +303,12 @@ export const PublicGalleryHero = ({
           <div className="w-full">
             {date && (
               <p className="pg-hero__date mb-3 font-medium uppercase tracking-wider text-white/80">
-                {date}
+                {formatHeroDate(date)}
               </p>
             )}
             {heading}
             <div className="pg-hero__byline mt-4 font-medium text-white/90 drop-shadow-md">
-              {photographer && <span>By {photographer}</span>}
+              {photographer && <span>{t('By {name}', { name: photographer })}</span>}
             </div>
           </div>
         )}
@@ -311,7 +322,7 @@ export const PublicGalleryHero = ({
         >
           <a
             href="#gallery-content"
-            aria-label="Scroll to photos"
+            aria-label={t('Scroll to photos')}
             className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-white/50 backdrop-blur-xs motion-safe:transition-all motion-safe:duration-300 motion-safe:hover:scale-110 hover:border-white hover:bg-white/20 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-white"
             onClick={(event) => {
               event.preventDefault();

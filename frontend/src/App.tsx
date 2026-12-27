@@ -10,6 +10,7 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { KeyboardShortcutsDialog } from './components/a11y/KeyboardShortcutsDialog';
 import { CommandPalette } from './components/command/CommandPalette';
 import { RouteTransition } from './components/RouteTransition';
+import { t } from './i18n';
 
 const LoginPage = lazy(() =>
   import('./pages/LoginPage').then((module) => ({ default: module.LoginPage })),
@@ -47,7 +48,7 @@ const RouteFallback = () => (
   <div
     role="status"
     aria-live="polite"
-    aria-label="Loading page"
+    aria-label={t('Loading page')}
     className="pointer-events-none fixed inset-0 z-100 flex items-start justify-center bg-surface/35 backdrop-blur-[2px] dark:bg-surface-dark/35"
   >
     <div className="absolute inset-x-0 top-0 h-1 w-full overflow-hidden bg-accent/10">
@@ -58,7 +59,7 @@ const RouteFallback = () => (
         className="h-3 w-3 animate-pulse rounded-full bg-accent motion-reduce:animate-none"
         aria-hidden="true"
       />
-      Preparing your workspace…
+      {t('Preparing your workspace…')}
     </div>
   </div>
 );

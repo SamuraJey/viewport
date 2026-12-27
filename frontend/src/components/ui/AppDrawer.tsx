@@ -14,6 +14,7 @@ import { Drawer } from 'vaul';
 
 import { cn } from '../../lib/utils';
 import { useOverlayViewport } from '../../hooks/useOverlayViewport';
+import { t } from '../../i18n';
 
 export type AppDrawerSide = 'right' | 'bottom' | 'left';
 export type AppDrawerWidth = 'sm' | 'md' | 'lg';
@@ -99,7 +100,7 @@ export const AppDrawer = ({
   headerClassName,
   bodyClassName,
   footerClassName,
-  closeLabel = 'Close drawer',
+  closeLabel = t('Close drawer'),
 }: AppDrawerProps) => {
   const viewport = useOverlayViewport(open && !snapPoints);
   const direction = useResolvedDirection(side);

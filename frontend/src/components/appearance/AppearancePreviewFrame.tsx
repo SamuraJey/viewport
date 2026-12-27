@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Skeleton } from '../ui/Skeleton';
+import { locale, t } from '../../i18n';
 
 export const DEVICES = {
   Desktop: { width: 1440, height: 900 },
@@ -69,6 +70,8 @@ export function AppearancePreviewFrame({
       return;
     }
     const source = frame.ownerDocument;
+    target.documentElement.lang = locale;
+    target.title = t('Gallery preview');
     const stopSync = syncRoot(source.documentElement, target.documentElement);
     const listeners = new AbortController();
     let pending = 0;
@@ -126,7 +129,7 @@ export function AppearancePreviewFrame({
             key={attempt}
             srcDoc="<!doctype html><html><head></head><body></body></html>"
             onLoad={(event) => initializeFrame(event.currentTarget)}
-            title="Gallery preview"
+            title={t('Gallery preview')}
             width={width}
             height={height}
             className="absolute left-0 top-0 origin-top-left border-0"
@@ -139,7 +142,7 @@ export function AppearancePreviewFrame({
           {doc && createPortal(children, doc.body)}
           {failed ? (
             <div role="alert" className="grid h-full place-content-center text-center">
-              Preview styles could not load.
+              {t('Preview styles could not load.')}
               <button
                 type="button"
                 className="min-h-11 text-accent"
@@ -149,12 +152,12 @@ export function AppearancePreviewFrame({
                   setAttempt((n) => n + 1);
                 }}
               >
-                Retry
+                {t('Retry')}
               </button>
             </div>
           ) : (
             !doc && (
-              <div role="status" aria-label="Loading preview" className="h-full">
+              <div role="status" aria-label={t('Loading preview')} className="h-full">
                 <Skeleton className="h-full" />
               </div>
             )

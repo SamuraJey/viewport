@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, TriangleAlert, Check } from 'lucide-react';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../../components/ui/AppDialog';
+import { t } from '../../i18n';
 
 export interface ConfirmationModalProps {
   isOpen: boolean;
@@ -20,8 +21,8 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = React.memo(
     onConfirm,
     title,
     message,
-    confirmText = 'Confirm',
-    cancelText = 'Cancel',
+    confirmText = t('Confirm'),
+    cancelText = t('Cancel'),
     isDangerous = false,
   }) => {
     const [isLoading, setIsLoading] = React.useState(false);
@@ -71,7 +72,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = React.memo(
             type="button"
             onClick={handleClose}
             disabled={isLoading}
-            aria-label="Close confirmation dialog"
+            aria-label={t('Close confirmation dialog')}
             className="p-1.5 text-muted hover:text-text dark:hover:text-text rounded-lg hover:bg-surface-1 dark:hover:bg-surface-dark-1 transition-all duration-200 disabled:opacity-50"
           >
             <X className="w-4 h-4" />
@@ -107,7 +108,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = React.memo(
             {isLoading ? (
               <>
                 <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-                Processing...
+                {t('Processing...')}
               </>
             ) : (
               <>

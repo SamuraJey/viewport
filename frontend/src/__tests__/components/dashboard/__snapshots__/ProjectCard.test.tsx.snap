@@ -89,8 +89,7 @@ exports[`ProjectCard > renders the complete visual and accessibility contract 1`
           aria-hidden="true"
           class="h-2 w-2 rounded-full bg-success"
         />
-        2
-         watching
+        2 watching
       </span>
     </div>
   </div>
@@ -114,16 +113,13 @@ exports[`ProjectCard > renders the complete visual and accessibility contract 1`
         <p
           class="mt-1.5 text-sm text-muted"
         >
-          3
-           
-          galleries
+          3 galleries
           <span
             aria-hidden="true"
           >
              · 
           </span>
-          Last activity 
-          2 hours ago
+          Last activity 2 hours ago
         </p>
       </a>
     </div>

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { handleApiError } from '../lib/errorHandling';
 import { projectService } from '../services/projectService';
 import type { Project } from '../types';
+import { t } from '../i18n';
 
 interface UseCreateProjectModalOptions {
   onCreated: (project: Project) => void;
@@ -37,7 +38,7 @@ export const useCreateProjectModal = ({ onCreated }: UseCreateProjectModalOption
       setIsOpen(false);
       onCreated(project);
     } catch (err) {
-      setError(handleApiError(err).message || 'Failed to create project');
+      setError(t(handleApiError(err).message) || t('Failed to create project'));
     } finally {
       setIsCreating(false);
     }
@@ -91,7 +92,7 @@ export const useRenameProjectModal = ({ onError, onSaved }: UseRenameProjectModa
       setProject(null);
       await onSaved();
     } catch (err) {
-      onError(handleApiError(err).message || 'Failed to rename project');
+      onError(t(handleApiError(err).message) || t('Failed to rename project'));
     } finally {
       setIsSaving(false);
     }

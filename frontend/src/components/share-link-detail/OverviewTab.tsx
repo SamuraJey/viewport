@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import {
   BarChart3,
   CircleCheckBig,
@@ -9,6 +10,7 @@ import { MetricCard } from '../dashboard/MetricCard';
 import { ShareLinkTrendChart } from '../share-links/ShareLinkTrendChart';
 
 import type { AnalyticsPoint } from './types';
+import { formatPercent } from './utils';
 
 export interface OverviewTabProps {
   totals: {
@@ -57,27 +59,27 @@ export const OverviewTab = ({
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           icon={MousePointerClick}
-          label="Total views"
+          label={t('Total views')}
           value={numberFormatter.format(totals.totalViews)}
-          helper={`${numberFormatter.format(totals.uniqueViews)} unique · ${uniqueViewRate}% unique rate`}
+          helper={t('{unique} unique · {rate} unique rate', { unique: numberFormatter.format(totals.uniqueViews), rate: formatPercent(uniqueViewRate) })}
         />
         <MetricCard
           icon={BarChart3}
-          label="Unique views"
+          label={t('Unique views')}
           value={numberFormatter.format(totals.uniqueViews)}
-          helper={latestPoint ? `Latest signal ${formatDay(latestPoint.day)}` : 'No visits yet'}
+          helper={latestPoint ? t('Latest signal {date}', { date: formatDay(latestPoint.day) }) : t('No visits yet')}
         />
         <MetricCard
           icon={Download}
-          label="Downloads"
+          label={t('Downloads')}
           value={numberFormatter.format(totalDownloads)}
-          helper={`${numberFormatter.format(totals.zipDownloads)} ZIP · ${numberFormatter.format(totals.singleDownloads)} single · ${downloadsPerView}% per view`}
+          helper={t('{zip} ZIP · {single} single · {rate} per view', { zip: numberFormatter.format(totals.zipDownloads), single: numberFormatter.format(totals.singleDownloads), rate: formatPercent(downloadsPerView) })}
         />
         <MetricCard
           icon={CircleCheckBig}
-          label="Selection"
+          label={t('Selection')}
           value={numberFormatter.format(selectionSummary.selected_count)}
-          helper={`${numberFormatter.format(selectionSummary.total_sessions)} sessions · ${numberFormatter.format(selectionSummary.submitted_sessions)} submitted`}
+          helper={t('Sessions: {total} · Submitted: {submitted}', { total: numberFormatter.format(selectionSummary.total_sessions), submitted: numberFormatter.format(selectionSummary.submitted_sessions) })}
         />
       </div>
 
@@ -87,9 +89,9 @@ export const OverviewTab = ({
         <div className="rounded-2xl border border-border/50 bg-surface p-5 shadow-xs">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-text">Recent daily activity</h2>
+              <h2 className="text-lg font-semibold text-text">{t('Recent daily activity')}</h2>
               <p className="text-sm text-muted">
-                Quick read of the latest {recentPoints.length || 0} analytics points.
+                {t('Quick read of the latest daily analytics.')}
               </p>
             </div>
             <button
@@ -98,7 +100,7 @@ export const OverviewTab = ({
               className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface-1 px-3 py-2 text-sm font-semibold text-text transition-colors hover:border-accent/40 hover:text-accent focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface"
             >
               <BarChart3 className="h-4 w-4" />
-              Open daily breakdown
+              {t('Open daily breakdown')}
             </button>
           </div>
 
@@ -111,28 +113,28 @@ export const OverviewTab = ({
                 >
                   <div>
                     <p className="font-semibold">{formatDay(point.day)}</p>
-                    <p className="text-xs text-muted">Day summary</p>
+                    <p className="text-xs text-muted">{t('Day summary')}</p>
                   </div>
                   <span className="text-xs text-muted md:text-right">
-                    Total{' '}
+                    {t('Total')}{' '}
                     <strong className="text-text">
                       {numberFormatter.format(point.views_total)}
                     </strong>
                   </span>
                   <span className="text-xs text-muted md:text-right">
-                    Unique{' '}
+                    {t('Unique')}{' '}
                     <strong className="text-text">
                       {numberFormatter.format(point.views_unique)}
                     </strong>
                   </span>
                   <span className="text-xs text-muted md:text-right">
-                    ZIP{' '}
+                    {t('ZIP')}{' '}
                     <strong className="text-text">
                       {numberFormatter.format(point.zip_downloads)}
                     </strong>
                   </span>
                   <span className="text-xs text-muted md:text-right">
-                    Single{' '}
+                    {t('Single')}{' '}
                     <strong className="text-text">
                       {numberFormatter.format(point.single_downloads)}
                     </strong>
@@ -141,18 +143,18 @@ export const OverviewTab = ({
               ))}
             </div>
           ) : (
-            <p className="mt-4 text-sm text-muted">No analytics points yet.</p>
+            <p className="mt-4 text-sm text-muted">{t('No analytics points yet.')}</p>
           )}
         </div>
 
         <div className="rounded-2xl border border-border/50 bg-surface p-5 shadow-xs">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-text">Selection admin</h2>
+              <h2 className="text-lg font-semibold text-text">{t('Selection admin')}</h2>
               <p className="text-sm text-muted">
                 {isProjectLink
-                  ? 'Manage one shared selection flow across every listed gallery in this project link.'
-                  : 'Keep advanced photo-selection settings separate from the main link overview.'}
+                  ? t('Manage one shared selection flow across every listed gallery in this project link.')
+                  : t('Keep advanced photo-selection settings separate from the main link overview.')}
               </p>
             </div>
             <button
@@ -161,31 +163,31 @@ export const OverviewTab = ({
               className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface-1 px-3 py-2 text-sm font-semibold text-text transition-colors hover:border-accent/40 hover:text-accent focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface"
             >
               <SlidersHorizontal className="h-4 w-4" />
-              Open selection
+              {t('Open selection')}
             </button>
           </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-border/50 bg-surface-1 px-4 py-3">
-              <p className="text-xs uppercase tracking-wide text-muted">Selection enabled</p>
+              <p className="text-xs uppercase tracking-wide text-muted">{t('Selection enabled')}</p>
               <p className="mt-2 text-lg font-semibold text-text">
-                {selectionSummary.is_enabled ? 'Enabled' : 'Disabled'}
+                {selectionSummary.is_enabled ? t('Enabled') : t('Disabled')}
               </p>
             </div>
             <div className="rounded-xl border border-border/50 bg-surface-1 px-4 py-3">
-              <p className="text-xs uppercase tracking-wide text-muted">Total sessions</p>
+              <p className="text-xs uppercase tracking-wide text-muted">{t('Total sessions')}</p>
               <p className="mt-2 text-lg font-semibold text-text">
                 {numberFormatter.format(selectionSummary.total_sessions)}
               </p>
             </div>
             <div className="rounded-xl border border-border/50 bg-surface-1 px-4 py-3">
-              <p className="text-xs uppercase tracking-wide text-muted">In progress</p>
+              <p className="text-xs uppercase tracking-wide text-muted">{t('In progress')}</p>
               <p className="mt-2 text-lg font-semibold text-text">
                 {numberFormatter.format(selectionSummary.in_progress_sessions)}
               </p>
             </div>
             <div className="rounded-xl border border-border/50 bg-surface-1 px-4 py-3">
-              <p className="text-xs uppercase tracking-wide text-muted">Selected photos</p>
+              <p className="text-xs uppercase tracking-wide text-muted">{t('Selected photos')}</p>
               <p className="mt-2 text-lg font-semibold text-text">
                 {numberFormatter.format(selectionSummary.selected_count)}
               </p>

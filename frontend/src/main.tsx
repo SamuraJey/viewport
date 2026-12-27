@@ -7,6 +7,9 @@ import { ReadabilityInitializer } from './components/ReadabilityInitializer';
 import { ThemeInitializer } from './components/ThemeInitializer';
 import './index.css';
 import App from './App.tsx';
+import { locale } from './i18n';
+
+document.documentElement.lang = locale;
 
 // Set to false if you want to disable duplicate requests in development
 const ENABLE_STRICT_MODE = false;

@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom';
 import { TriangleAlert, LoaderCircle, UploadCloud } from 'lucide-react';
 import { MAX_VIDEO_UPLOAD_FILE_SIZE_MB } from '../../constants/upload';
 import type { DropPayloadKind } from '../../features/upload/intake';
+import { t } from '../../i18n';
 
 interface UploadDragOverlayProps {
   visible: boolean;
@@ -13,24 +14,24 @@ interface UploadDragOverlayProps {
 
 const describePayload = (fileCount: number, payloadKind: DropPayloadKind): string => {
   if (payloadKind === 'folders') {
-    return `${fileCount} folder${fileCount === 1 ? '' : 's'} detected`;
+    return (fileCount === 1 ? t('{count} folder detected', { count: fileCount }) : t('{count} folders detected', { count: fileCount }));
   }
   if (payloadKind === 'mixed') {
-    return `${fileCount} items detected`;
+    return t('{fileCount} items detected', { fileCount });
   }
   if (payloadKind === 'files') {
-    return `${fileCount} file${fileCount === 1 ? '' : 's'} detected`;
+    return (fileCount === 1 ? t('{count} file detected', { count: fileCount }) : t('{count} files detected', { count: fileCount }));
   }
-  return `${fileCount} item${fileCount === 1 ? '' : 's'} detected`;
+  return (fileCount === 1 ? t('{count} item detected', { count: fileCount }) : t('{count} items detected', { count: fileCount }));
 };
 
 const scanningTitle = (payloadKind: DropPayloadKind): string =>
-  payloadKind === 'folders' ? 'Scanning folder' : 'Preparing files';
+  payloadKind === 'folders' ? t('Scanning folder') : t('Preparing files');
 
 const scanningSubtitle = (payloadKind: DropPayloadKind): string =>
   payloadKind === 'folders'
-    ? 'Collecting photos and videos from the folder.'
-    : 'Collecting photos and videos from the dropped items.';
+    ? t('Collecting photos and videos from the folder.')
+    : t('Collecting photos and videos from the dropped items.');
 
 export const UploadDragOverlay = ({
   visible,
@@ -67,17 +68,19 @@ export const UploadDragOverlay = ({
         </div>
         <p className="mt-6 font-oswald text-3xl font-bold uppercase text-text">
           {isRejected
-            ? 'Some files cannot be added'
+            ? t('Some files cannot be added')
             : isScanning
               ? scanningTitle(payloadKind)
-              : 'Drop files to add them'}
+              : t('Drop files to add them')}
         </p>
         <p className="mx-auto mt-3 max-w-md text-sm font-medium leading-6 text-muted">
           {isRejected
-            ? `Use JPG, PNG, or a supported video format. Videos can be up to ${MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB.`
+            ? t('Use JPG, PNG, or a supported video format. Videos can be up to {MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB.', {
+                MAX_VIDEO_UPLOAD_FILE_SIZE_MB: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
+              })
             : isScanning
               ? scanningSubtitle(payloadKind)
-              : 'Release anywhere to stage photos and videos in the upload queue.'}
+              : t('Release anywhere to stage photos and videos in the upload queue.')}
         </p>
         {!isScanning && fileCount > 0 && (
           <p className="mt-5 text-xs font-bold uppercase tracking-[0.16em] text-accent">

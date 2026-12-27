@@ -1,5 +1,6 @@
 import { formatFileSize } from '../../lib/utils';
 import type { UploadProgress } from '../../hooks/usePhotoUpload';
+import { t } from '../../i18n';
 
 interface UploadProgressContentProps {
   progress: UploadProgress;
@@ -15,8 +16,9 @@ export const UploadProgressContent = ({
   const uploadedCount = progress.successCount ?? 0;
   const failedCount = progress.failedCount ?? 0;
   const completedCount = uploadedCount + failedCount;
-  const liveMessage = `${completedCount} of ${totalCount} files processed.${failedCount > 0 ? ` ${failedCount} failed.` : ''}`;
-  const activityLabel = progress.currentFile || 'Preparing files';
+  const liveMessage = t('{completed} of {total} files processed.', { completed: completedCount, total: totalCount }) +
+    (failedCount > 0 ? t(' {count} failed.', { count: failedCount }) : '');
+  const activityLabel = progress.currentFile || t('Preparing files');
 
   return (
     <div data-testid="upload-overall-status" className="space-y-2.5">
@@ -31,7 +33,7 @@ export const UploadProgressContent = ({
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-3">
             <p className="text-sm font-bold text-text">
-              Uploading {completedCount} of {totalCount}
+              {t('Uploading {completed} of {total}', { completed: completedCount, total: totalCount })}
             </p>
             <p className="shrink-0 text-sm font-bold tabular-nums text-text">
               {progress.percentage}%
@@ -45,15 +47,15 @@ export const UploadProgressContent = ({
           </div>
           {failedCount > 0 && (
             <p className="mt-1 text-xs font-semibold text-danger">
-              {failedCount} failed —{' '}
+              {t('{count} failed', { count: failedCount })} —{' '}
               {retriesAvailable
-                ? 'you can retry other failed files now.'
-                : 'retry will be available when this run finishes.'}
+                ? t('you can retry other failed files now.')
+                : t('retry will be available when this run finishes.')}
             </p>
           )}
           {progress.currentBatch && progress.totalBatches && (
             <p className="mt-1 text-xs font-medium text-muted">
-              Batch {progress.currentBatch} of {progress.totalBatches}
+              {t('Batch {current} of {total}', { current: progress.currentBatch, total: progress.totalBatches })}
             </p>
           )}
         </div>
@@ -61,7 +63,7 @@ export const UploadProgressContent = ({
 
       <div
         role="progressbar"
-        aria-label="Overall upload progress"
+        aria-label={t('Overall upload progress')}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={progress.percentage}

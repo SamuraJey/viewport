@@ -1,4 +1,5 @@
 import { ImageOff } from 'lucide-react';
+import { t } from '../../i18n';
 
 interface EmptyGalleryStateProps {
   onUploadClick: () => void;
@@ -15,14 +16,13 @@ export const EmptyGalleryState = ({ onUploadClick }: EmptyGalleryStateProps) => 
         <ImageOff className="h-12 w-12" />
       </div>
       <h3 className="mt-8 text-2xl font-bold text-text transition-colors group-hover:text-accent">
-        No photos in this gallery
+        {t('No photos in this gallery')}
       </h3>
       <p className="mt-3 text-base font-medium text-muted max-w-md">
-        Upload your first photo to get started. You can also drag and drop files anywhere on this
-        page.
+        {t('Upload your first photo to get started. You can also drag and drop files anywhere on this page.')}
       </p>
       <span className="mt-8 inline-flex items-center gap-2 rounded-xl bg-accent px-6 py-3 text-sm font-bold text-accent-foreground shadow-sm transition-all group-hover:shadow-md group-hover:-translate-y-0.5">
-        Click to add photos
+        {t('Click to add photos')}
       </span>
     </button>
   );

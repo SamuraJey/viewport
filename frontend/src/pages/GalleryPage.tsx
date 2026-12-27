@@ -52,6 +52,7 @@ import type {
   ShareLink,
   SortOrder,
 } from '../types';
+import { t } from '../i18n';
 
 const DEFAULT_SORT_BY: GalleryPhotoSortBy = 'original_filename';
 const DEFAULT_SORT_ORDER: SortOrder = 'asc';
@@ -407,18 +408,18 @@ export const GalleryPage = () => {
 
   const galleryHeaderSubtitle = project ? (
     <div className="flex min-w-0 items-center gap-2 text-sm text-muted">
-      <span className="truncate">{gallery?.name || 'Untitled Gallery'}</span>
+      <span className="truncate">{gallery?.name || t('Untitled Gallery')}</span>
       <span aria-hidden>•</span>
-      <span>{projectGalleries.length} galleries</span>
+      <span>{t('{count} galleries', { count: projectGalleries.length })}</span>
     </div>
   ) : null;
 
   useDocumentTitle(
     project?.name?.trim()
-      ? `${project.name} · Viewport`
+      ? t('{name} · Viewport', { name: project.name })
       : gallery?.name?.trim()
-        ? `${gallery.name} · Viewport`
-        : 'Gallery · Viewport',
+        ? t('{name} · Viewport', { name: gallery.name })
+        : t('Gallery · Viewport'),
   );
 
   useEffect(() => {
@@ -575,7 +576,7 @@ export const GalleryPage = () => {
 
   const loadDownloadEstimate = useCallback((includeVideos: boolean) => {
     if (!downloadTarget || downloadTarget.galleryId !== galleryId)
-      return Promise.reject(new Error('Download target is no longer available'));
+      return Promise.reject(new Error(t('Download target is no longer available')));
     if (downloadTarget.kind === 'photo')
       return photoService.estimatePhotoDownload(galleryId, downloadTarget.photoId);
     if (downloadTarget.kind === 'selected')
@@ -585,7 +586,7 @@ export const GalleryPage = () => {
 
   const executeDownload = useCallback(async (options: DownloadOptions) => {
     if (!downloadTarget || downloadTarget.galleryId !== currentGalleryId.current)
-      throw new Error('Download target is no longer available');
+      throw new Error(t('Download target is no longer available'));
     if (downloadTarget.kind === 'photo') return handleDownloadPhoto(downloadTarget.photoId, options);
     if (downloadTarget.kind === 'selected')
       return handleDownloadSelectedPhotos(new Set(downloadTarget.photoIds), options);
@@ -734,7 +735,7 @@ export const GalleryPage = () => {
             key: userTabKey,
             shareLinkId: row.sharelink_id,
             sessionId: session.id,
-            clientName: session.client_name || 'Unnamed client',
+            clientName: session.client_name || t('Unnamed client'),
             status: session.status,
             selectedCount: session.selected_count,
             sessionCount: 1,
@@ -765,7 +766,7 @@ export const GalleryPage = () => {
         return tabs[0]?.key ?? null;
       });
     } catch (err) {
-      setSelectionSessionsError(handleApiError(err).message || 'Failed to load favorites');
+      setSelectionSessionsError(t(handleApiError(err).message) || t('Failed to load favorites'));
     } finally {
       setIsLoadingSelectionRows(false);
     }
@@ -836,7 +837,7 @@ export const GalleryPage = () => {
         if (!silent) {
           setSelectedFavoritesSessionDetail(null);
           setSelectionSessionsError(
-            handleApiError(err).message || 'Failed to load favorites session',
+            t(handleApiError(err).message) || t('Failed to load favorites session'),
           );
         }
         return null;
@@ -954,7 +955,7 @@ export const GalleryPage = () => {
         { force: true },
       );
     } catch (err) {
-      setSelectionSessionsError(handleApiError(err).message || 'Failed to close favorites list');
+      setSelectionSessionsError(t(handleApiError(err).message) || t('Failed to close favorites list'));
     } finally {
       setIsMutatingSelectionSession(false);
     }
@@ -976,7 +977,7 @@ export const GalleryPage = () => {
         { force: true },
       );
     } catch (err) {
-      setSelectionSessionsError(handleApiError(err).message || 'Failed to reopen favorites list');
+      setSelectionSessionsError(t(handleApiError(err).message) || t('Failed to reopen favorites list'));
     } finally {
       setIsMutatingSelectionSession(false);
     }
@@ -1194,7 +1195,7 @@ export const GalleryPage = () => {
     {
       key: 'project' as const,
       tabClassName: contentTabClassName,
-      tab: 'Photos',
+      tab: t('Photos'),
       panel: (
         <div className="space-y-8">
           <GalleryPhotoSection
@@ -1270,7 +1271,7 @@ export const GalleryPage = () => {
     {
       key: 'appearance' as const,
       tabClassName: contentTabClassName,
-      tab: 'Appearance',
+      tab: t('Appearance'),
       panel: gallery.id === galleryId && (
         <GalleryAppearanceSection
           gallery={gallery}
@@ -1283,7 +1284,7 @@ export const GalleryPage = () => {
     {
       key: 'favorites' as const,
       tabClassName: contentTabClassName,
-      tab: `Favorites (${favoritesTabSessionCount})`,
+      tab: t('Favorites ({favoritesTabSessionCount})', { favoritesTabSessionCount }),
       panel: (
         <GallerySelectionSessionsPanel
           userTabs={favoritesTabs}
@@ -1321,7 +1322,7 @@ export const GalleryPage = () => {
       />
       <div
         className="relative min-h-screen"
-        aria-label={isSelectionMode ? 'Selection mode active' : undefined}
+        aria-label={isSelectionMode ? t('Selection mode active') : undefined}
       >
         <div className="space-y-4">
           {/* Gallery Header */}
@@ -1330,7 +1331,7 @@ export const GalleryPage = () => {
             title={gallery.name || undefined}
             subtitle={galleryHeaderSubtitle}
             backTo={project ? `/projects/${project.id}` : undefined}
-            backLabel={project ? 'Back to Project' : undefined}
+            backLabel={project ? t('Back to Project') : undefined}
             projectNavigation={projectNavigation}
             settingsHref={project ? `/projects/${project.id}` : undefined}
             visiblePhotoCount={photoUrls.length}
@@ -1440,7 +1441,7 @@ export const GalleryPage = () => {
 
         <DownloadOptionsDialog
           open={downloadModal.isOpen}
-          title={downloadTarget?.kind === 'photo' ? 'Download photo' : 'Download photos'}
+          title={downloadTarget?.kind === 'photo' ? t('Download photo') : t('Download photos')}
           isArchive={downloadTarget?.kind !== 'photo'}
           onClose={closeDownload}
           loadEstimate={loadDownloadEstimate}

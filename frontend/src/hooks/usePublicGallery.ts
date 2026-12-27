@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { shareLinkService } from '../services/shareLinkService';
 import type { PublicPhoto, SharedGallery } from '../types';
@@ -46,7 +47,7 @@ export const usePublicGallery = ({
 
   const fetchGalleryData = useCallback(async (): Promise<boolean> => {
     if (!shareId) {
-      setError('Invalid share link');
+      setError(t('Invalid share link'));
       setErrorStatus(400);
       setHasMore(false);
       setIsLoading(false);
@@ -89,12 +90,12 @@ export const usePublicGallery = ({
       if (status === PUBLIC_GALLERY_PASSWORD_STATUS) {
         setIsPasswordRequired(true);
         setHasMore(false);
-        setError('Password required');
+        setError(t('Password required'));
       } else {
         if (status && PUBLIC_GALLERY_FATAL_STATUSES.has(status)) {
           setHasMore(false);
         }
-        setError(status === 410 ? 'Share link has expired' : 'Gallery not found');
+        setError(status === 410 ? t('Share link has expired') : t('Gallery not found'));
       }
       return false;
     } finally {
@@ -137,11 +138,11 @@ export const usePublicGallery = ({
         setErrorStatus(status);
         setIsPasswordRequired(true);
         setHasMore(false);
-        setError('Password required');
+        setError(t('Password required'));
       } else if (status && PUBLIC_GALLERY_FATAL_STATUSES.has(status)) {
         setErrorStatus(status);
         setHasMore(false);
-        setError(status === 410 ? 'Share link has expired' : 'Gallery not found');
+        setError(status === 410 ? t('Share link has expired') : t('Gallery not found'));
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -185,9 +186,9 @@ export const usePublicGallery = ({
         setErrorStatus(status ?? null);
         if (status === PUBLIC_GALLERY_PASSWORD_STATUS) {
           setIsPasswordRequired(true);
-          setError('Password required');
+          setError(t('Password required'));
         } else if (status && PUBLIC_GALLERY_FATAL_STATUSES.has(status)) {
-          setError(status === 410 ? 'Share link has expired' : 'Gallery not found');
+          setError(status === 410 ? t('Share link has expired') : t('Gallery not found'));
           setHasMore(false);
         }
         return false;

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { authService } from '../services/authService';
 import { toast } from 'sonner';
 import { useAuthStore } from '../stores/authStore';
+import { t } from '../i18n';
 
 export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
   const [email, setEmail] = useState('');
@@ -54,7 +55,7 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
           logout();
           navigate('/auth/login');
         } else {
-          setError('Failed to load profile');
+          setError(t('Failed to load profile'));
         }
       });
   }, [isOpen, setUser, logout, navigate]);
@@ -72,14 +73,14 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
         storage_quota: updated.storage_quota,
       });
       onClose();
-      toast.success('Profile updated', { description: 'Your display name has been saved.' });
+      toast.success(t('Profile updated'), { description: t('Your display name has been saved.') });
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       if (status === 401) {
         logout();
         navigate('/auth/login');
       } else {
-        toast.error('Failed to update profile');
+        toast.error(t('Failed to update profile'));
       }
     } finally {
       setSavingProfile(false);
@@ -89,7 +90,7 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
   const handlePasswordChange = useCallback(async () => {
     setError(null);
     if (newPassword !== confirmPassword) {
-      setError('New password and confirmation do not match');
+      setError(t('New password and confirmation do not match'));
       return;
     }
     setChangingPassword(true);
@@ -100,7 +101,7 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
         confirm_password: confirmPassword,
       });
       onClose();
-      toast.success('Password changed', { description: 'Your new password is now active.' });
+      toast.success(t('Password changed'), { description: t('Your new password is now active.') });
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       if (status === 401) {
@@ -109,7 +110,7 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
       } else {
         const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data
           ?.detail;
-        toast.error(detail || 'Failed to change password');
+        toast.error(detail ? t(detail) : t('Failed to change password'));
       }
     } finally {
       setChangingPassword(false);
@@ -137,6 +138,8 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
     setError,
     savingProfile,
     changingPassword,
+    hasUnsavedChanges: displayName !== (user?.display_name ?? '') ||
+      Boolean(currentPassword || newPassword || confirmPassword),
     storageUsed,
     storageQuota,
     storagePercent,

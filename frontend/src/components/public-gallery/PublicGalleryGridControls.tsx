@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import type { PublicGridDensity, PublicGridLayout } from '../../features/public-gallery/publicPhotoGridLayout';
 
@@ -26,14 +27,14 @@ interface SegmentedControlProps<T extends string> {
 }
 
 const layoutOptions: SegmentedOption<PublicGridLayout>[] = [
-  { value: 'masonry', label: 'Masonry' },
-  { value: 'uniform', label: 'Uniform' },
-  { value: 'justified', label: 'Justified' },
+  { value: 'masonry', label: t('Masonry') },
+  { value: 'uniform', label: t('Uniform') },
+  { value: 'justified', label: t('Justified') },
 ];
 
 const densityOptions: SegmentedOption<PublicGridDensity>[] = [
-  { value: 'large', label: 'Large', icon: 'maximize' },
-  { value: 'compact', label: 'Compact', icon: 'minimize' },
+  { value: 'large', label: t('Large'), icon: 'maximize' },
+  { value: 'compact', label: t('Compact'), icon: 'minimize' },
 ];
 
 const SegmentedControl = <T extends string>({
@@ -102,9 +103,9 @@ export const PublicGalleryGridControls = ({
 }: PublicGalleryGridControlsProps) => {
   return (
     <>
-      <div className="hidden items-center gap-6 md:flex" aria-label="Grid controls">
-        <div className="flex items-center gap-3" aria-label="Layout controls">
-          <span className="text-xs font-bold uppercase tracking-wider text-muted">Layout</span>
+      <div className="hidden items-center gap-6 md:flex" aria-label={t('Grid controls')}>
+        <div className="flex items-center gap-3" aria-label={t('Layout controls')}>
+          <span className="text-xs font-bold uppercase tracking-wider text-muted">{t('Layout')}</span>
           <SegmentedControl
             value={gridLayout}
             options={layoutOptions}
@@ -114,8 +115,8 @@ export const PublicGalleryGridControls = ({
           />
         </div>
 
-        <div className="flex items-center gap-3" aria-label="Grid density controls">
-          <span className="text-xs font-bold uppercase tracking-wider text-muted">Grid size</span>
+        <div className="flex items-center gap-3" aria-label={t('Grid density controls')}>
+          <span className="text-xs font-bold uppercase tracking-wider text-muted">{t('Grid size')}</span>
           <SegmentedControl
             value={gridDensity}
             options={densityOptions}
@@ -126,14 +127,14 @@ export const PublicGalleryGridControls = ({
         </div>
       </div>
 
-      <div className="space-y-3 md:hidden" aria-label="Mobile grid controls">
+      <div className="space-y-3 md:hidden" aria-label={t('Mobile grid controls')}>
         <p className="text-xs font-medium text-muted">
-          Pinch with two fingers to switch grid size.
+          {t('Pinch with two fingers to switch grid size.')}
         </p>
 
         <div className="flex flex-wrap gap-4">
           <div className="space-y-2">
-            <span className={mobileControlLabelClass}>Layout</span>
+            <span className={mobileControlLabelClass}>{t('Layout')}</span>
             <SegmentedControl
               value={gridLayout}
               options={layoutOptions}
@@ -144,7 +145,7 @@ export const PublicGalleryGridControls = ({
           </div>
 
           <div className="space-y-2">
-            <span className={mobileControlLabelClass}>Grid size</span>
+            <span className={mobileControlLabelClass}>{t('Grid size')}</span>
             <SegmentedControl
               value={gridDensity}
               options={densityOptions}

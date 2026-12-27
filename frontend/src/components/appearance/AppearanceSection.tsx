@@ -3,6 +3,8 @@ import { getStyleName } from '../../features/appearance/style';
 import type { UseModalReturn } from '../../hooks/useModal';
 import { AppearanceEditor } from './AppearanceEditor';
 import { DISPLAY_OPTION_CONFIG, type AppearanceEditorProps } from './constants';
+import { locale, t } from '../../i18n';
+import { schemeLabels, spacingLabels, titlePositionLabels } from './labels';
 
 export interface AppearanceSectionControls
   extends Pick<AppearanceEditorProps, 'onLoadCoverPhotos' | 'onSaveAppearance'> {
@@ -31,13 +33,13 @@ export function AppearanceSection({ editor, ...props }: AppearanceSectionProps) 
       <div className="space-y-2">
         <h2 className="text-lg font-bold">{getStyleName(style)}</h2>
         <p className="text-sm">
-          {composition?.label} · {fontNames[style.title_font]} · {style.title_position.replace('_', ' ')} ·{' '}
-          {style.public_color_scheme} theme · {style.public_photo_spacing} spacing
+          {composition?.label} · {fontNames[style.title_font]} · {titlePositionLabels[style.title_position].toLocaleLowerCase(locale)} ·{' '}
+          {schemeLabels[style.public_color_scheme].toLocaleLowerCase(locale)} · {spacingLabels[style.public_photo_spacing].toLocaleLowerCase(locale)}
         </p>
         <p className="text-sm text-muted">
           {props.scope === 'project'
-            ? 'Project links use this design across all gallery tabs. Direct gallery links keep their own styles.'
-            : 'This design applies to direct gallery links only. Project links use the project design.'}
+            ? t('Project links use this design across all gallery tabs. Direct gallery links keep their own styles.')
+            : t('This design applies to direct gallery links only. Project links use the project design.')}
         </p>
       </div>
       <button
@@ -47,7 +49,7 @@ export function AppearanceSection({ editor, ...props }: AppearanceSectionProps) 
         onClick={event => editor.open(event.currentTarget)}
         className="min-h-11 shrink-0 rounded-xl bg-accent px-4 text-sm font-bold text-accent-foreground hover:bg-accent/90 focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-2"
       >
-        Open editor
+        {t('Open editor')}
       </button>
       {editor.isOpen && <AppearanceEditor {...props} onClose={close} />}
     </section>

@@ -24,6 +24,7 @@ import type { Project } from '../../types';
 import { ProjectCard } from '../../components/dashboard/ProjectCard';
 import { ProjectCardHeader } from '../../components/dashboard/ProjectCardHeader';
 import { ProjectCardMetrics } from '../../components/dashboard/ProjectCardMetrics';
+import { t } from '../../i18n';
 
 export interface ProjectActions {
   onCopyLink: (project: Project) => void;
@@ -49,7 +50,7 @@ interface SortableProjectCardProps extends ProjectActions {
 }
 
 const findProjectName = (projects: Project[], id: string | number) =>
-  projects.find((project) => project.id === String(id))?.name ?? 'Project';
+  projects.find((project) => project.id === String(id))?.name ?? t('Project');
 
 const findProjectPosition = (projects: Project[], id: string | number) => {
   const index = projects.findIndex((project) => project.id === String(id));
@@ -58,9 +59,7 @@ const findProjectPosition = (projects: Project[], id: string | number) => {
 
 export const describeProjectDragStart = (projects: Project[], id: string | number) => {
   const position = findProjectPosition(projects, id);
-  return `Picked up ${findProjectName(projects, id)}${
-    position ? `, position ${position} of ${projects.length}` : ''
-  }.`;
+  return t('Picked up {value1}{value2}.', { value1: findProjectName(projects, id), value2: position ? t(', position {position} of {length}', { position, length: projects.length }) : '' });
 };
 
 const SortableProjectCard = ({ project, disabled, ...actions }: SortableProjectCardProps) => {
@@ -96,7 +95,7 @@ const SortableProjectCard = ({ project, disabled, ...actions }: SortableProjectC
             disabled={disabled}
             className="flex h-9 w-9 touch-none items-center justify-center rounded-lg bg-black/65 text-white shadow-md transition-colors hover:bg-accent hover:text-accent-foreground focus:outline-none focus-visible:ring-[3px] focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-45"
             aria-label={
-              disabled ? `Manual order is required to move ${project.name}` : `Move ${project.name}`
+              disabled ? t('Manual order is required to move {name}', { name: project.name }) : t('Move {name}', { name: project.name })
             }
           >
             <GripVertical className="h-5 w-5" aria-hidden="true" />
@@ -133,7 +132,7 @@ export const SortableProjectGrid = ({
     if (oldIndex < 0 || newIndex < 0) return;
     const reordered = arrayMove(projects, oldIndex, newIndex);
     onReorder(reordered);
-    onAnnouncement(`${reordered[newIndex].name} moved to position ${newIndex + 1}.`);
+    onAnnouncement(t('{name} moved to position {value2}.', { name: reordered[newIndex].name, value2: newIndex + 1 }));
   };
 
   return (
@@ -146,26 +145,22 @@ export const SortableProjectGrid = ({
       accessibility={{
         screenReaderInstructions: {
           draggable:
-            'Press space to pick up a project. Use arrow keys to move it. Press space again to drop, or escape to cancel.',
+            t('Press space to pick up a project. Use arrow keys to move it. Press space again to drop, or escape to cancel.'),
         },
         announcements: {
           onDragStart: ({ active }) => describeProjectDragStart(projects, active.id),
           onDragOver: ({ active, over }) => {
             if (!over) return undefined;
             const position = findProjectPosition(projects, over.id);
-            return `${findProjectName(projects, active.id)} is over${
-              position ? ` position ${position} of ${projects.length}` : ' another project'
-            }.`;
+            return t('{value1} is over{value2}.', { value1: findProjectName(projects, active.id), value2: position ? ` position ${position} of ${projects.length}` : ' another project' });
           },
           onDragEnd: ({ active, over }) => {
-            if (!over) return `${findProjectName(projects, active.id)} was not moved.`;
+            if (!over) return t('{value1} was not moved.', { value1: findProjectName(projects, active.id) });
             const position = findProjectPosition(projects, over.id);
-            return `${findProjectName(projects, active.id)} was dropped${
-              position ? ` at position ${position} of ${projects.length}` : ''
-            }.`;
+            return t('{value1} was dropped{value2}.', { value1: findProjectName(projects, active.id), value2: position ? ` at position ${position} of ${projects.length}` : '' });
           },
           onDragCancel: ({ active }) =>
-            `Moving ${findProjectName(projects, active.id)} was cancelled.`,
+            t('Moving {value1} was cancelled.', { value1: findProjectName(projects, active.id) }),
         },
       }}
     >

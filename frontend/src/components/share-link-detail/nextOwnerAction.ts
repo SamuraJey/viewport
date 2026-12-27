@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 export type NextOwnerActionType =
   | 'edit-expiration'
   | 'edit-link'
@@ -21,33 +22,33 @@ export interface NextOwnerActionInput {
 
 const ACTIONS = {
   editExpiration: {
-    hint: 'Extend the expiration date before sending this link again.',
-    label: 'Edit expiration',
+    hint: t('Extend the expiration date before sending this link again.'),
+    label: t('Edit expiration'),
     action: 'edit-expiration',
   },
   editLink: {
-    hint: 'Review the link settings before sharing it with clients.',
-    label: 'Edit link',
+    hint: t('Review the link settings before sharing it with clients.'),
+    label: t('Edit link'),
     action: 'edit-link',
   },
   reviewSelections: {
-    hint: 'Review live selection sessions and close them when the client confirms.',
-    label: 'Review selections',
+    hint: t('Review live selection sessions and close them when the client confirms.'),
+    label: t('Review selections'),
     action: 'review-selections',
   },
   reviewExports: {
-    hint: 'Export submitted favorites for delivery or Lightroom.',
-    label: 'Review exports',
+    hint: t('Export submitted favorites for delivery or Lightroom.'),
+    label: t('Review exports'),
     action: 'review-exports',
   },
   openAnalytics: {
-    hint: 'Review recent client activity and download engagement.',
-    label: 'Open analytics',
+    hint: t('Review recent client activity and download engagement.'),
+    label: t('Open analytics'),
     action: 'open-analytics',
   },
   copyClientLink: {
-    hint: 'Copy the public URL and send it to your client.',
-    label: 'Copy client link',
+    hint: t('Copy the public URL and send it to your client.'),
+    label: t('Copy client link'),
     action: 'copy-client-link',
   },
 } as const satisfies Record<string, NextOwnerAction>;

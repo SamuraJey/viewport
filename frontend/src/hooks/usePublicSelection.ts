@@ -1,7 +1,16 @@
+import { t } from '../i18n';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { handleApiError } from '../lib/errorHandling';
 import { shareLinkService } from '../services/shareLinkService';
 import type { SelectionConfig, SelectionSession, SelectionSessionStartRequest } from '../types';
+
+const formatSelectionError = (message: string) => {
+  const reached = /^Selection limit reached \((\d+)\)$/.exec(message);
+  if (reached) return t('Selection limit reached ({count})', { count: Number(reached[1]) });
+  const exceeded = /^Selected photos exceed the limit \((\d+)\)$/.exec(message);
+  if (exceeded) return t('Selected photos exceed the limit ({count})', { count: Number(exceeded[1]) });
+  return t(message);
+};
 
 const getResumeStorageKey = (shareId: string) => `viewport-selection-resume-${shareId}`;
 
@@ -137,7 +146,7 @@ export const usePublicSelection = ({
           setSession(null);
           return;
         }
-        setError(apiError.message || 'Failed to load selection settings');
+        setError(formatSelectionError(apiError.message) || t('Failed to load selection settings'));
       } finally {
         if (!cancelled) {
           setIsLoadingConfig(false);
@@ -163,7 +172,7 @@ export const usePublicSelection = ({
       await loadSession(token);
     } catch (err) {
       const apiError = handleApiError(err);
-      setError(apiError.message || 'Failed to refresh selection');
+      setError(formatSelectionError(apiError.message) || t('Failed to refresh selection'));
     }
   }, [loadSession, resolveResumeToken, shareId]);
 
@@ -205,7 +214,7 @@ export const usePublicSelection = ({
         return created;
       } catch (err) {
         const apiError = handleApiError(err);
-        setError(apiError.message || 'Failed to start selection session');
+        setError(formatSelectionError(apiError.message) || t('Failed to start selection session'));
         throw err;
       } finally {
         setIsMutating(false);
@@ -227,8 +236,8 @@ export const usePublicSelection = ({
       if (!canMutateSession) {
         setError(
           session.status === 'closed'
-            ? 'Selection is closed by photographer'
-            : 'Selection is already submitted',
+            ? t('Selection is closed by photographer')
+            : t('Selection is already submitted'),
         );
         return;
       }
@@ -244,7 +253,7 @@ export const usePublicSelection = ({
         await refreshSession();
       } catch (err) {
         const apiError = handleApiError(err);
-        setError(apiError.message || 'Failed to update selected photos');
+        setError(formatSelectionError(apiError.message) || t('Failed to update selected photos'));
       } finally {
         setIsMutating(false);
       }
@@ -277,7 +286,7 @@ export const usePublicSelection = ({
         });
       } catch (err) {
         const apiError = handleApiError(err);
-        setError(apiError.message || 'Failed to update photo comment');
+        setError(formatSelectionError(apiError.message) || t('Failed to update photo comment'));
         throw apiError;
       } finally {
         setIsMutating(false);
@@ -301,7 +310,7 @@ export const usePublicSelection = ({
         persistResumeToken(updated);
       } catch (err) {
         const apiError = handleApiError(err);
-        setError(apiError.message || 'Failed to update note');
+        setError(formatSelectionError(apiError.message) || t('Failed to update note'));
       } finally {
         setIsMutating(false);
       }
@@ -321,7 +330,7 @@ export const usePublicSelection = ({
       await refreshSession();
     } catch (err) {
       const apiError = handleApiError(err);
-      setError(apiError.message || 'Failed to submit selection');
+      setError(formatSelectionError(apiError.message) || t('Failed to submit selection'));
     } finally {
       setIsMutating(false);
     }

@@ -1,4 +1,5 @@
 import { LoaderCircle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { t } from '../i18n';
 
 interface PaginationControlsProps {
   pagination: {
@@ -25,11 +26,11 @@ export const PaginationControls = ({ pagination, isLoading = false }: Pagination
     <div className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-sm font-medium text-text">
-          Page <span className="font-bold">{pagination.page}</span> of{' '}
+          {t('Page')} <span className="font-bold">{pagination.page}</span> {t('of')}{' '}
           <span className="font-bold">{pagination.totalPages}</span>
         </span>
         <span className="inline-flex items-center rounded-full bg-surface-1 dark:bg-surface-dark-1 px-3 py-1 text-xs font-bold text-muted border border-border/50 shadow-inner">
-          {from}-{to} of {pagination.total} items
+          {from}-{to} {t('{count} items', { count: pagination.total })}
         </span>
       </div>
 
@@ -39,14 +40,14 @@ export const PaginationControls = ({ pagination, isLoading = false }: Pagination
           onClick={pagination.previousPage}
           disabled={pagination.isFirstPage || isLoading}
           className="inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded-xl border border-border/50 bg-surface px-3 text-sm font-bold text-text shadow-xs transition-all duration-200 hover:bg-surface-1 hover:border-accent/30 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface disabled:hover:border-border/50 disabled:hover:translate-y-0 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface"
-          aria-label="Previous page"
+          aria-label={t('Previous page')}
         >
           {isLoading ? (
             <LoaderCircle className="h-4 w-4 animate-spin text-muted" />
           ) : (
             <ChevronLeft className="h-4 w-4 text-muted" />
           )}
-          <span className="hidden sm:inline">Prev</span>
+          <span className="hidden sm:inline">{t('Prev')}</span>
         </button>
 
         <div className="flex w-full flex-wrap items-center justify-center gap-1 px-1 sm:w-auto sm:flex-nowrap">
@@ -87,9 +88,9 @@ export const PaginationControls = ({ pagination, isLoading = false }: Pagination
           onClick={pagination.nextPage}
           disabled={pagination.isLastPage || isLoading}
           className="inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded-xl border border-border/50 bg-surface px-3 text-sm font-bold text-text shadow-xs transition-all duration-200 hover:bg-surface-1 hover:border-accent/30 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface disabled:hover:border-border/50 disabled:hover:translate-y-0 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface"
-          aria-label="Next page"
+          aria-label={t('Next page')}
         >
-          <span className="hidden sm:inline">Next</span>
+          <span className="hidden sm:inline">{t('Next')}</span>
           {isLoading ? (
             <LoaderCircle className="h-4 w-4 animate-spin text-muted" />
           ) : (

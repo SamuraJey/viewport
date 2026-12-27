@@ -17,6 +17,7 @@ import {
   VIDEO_EXTENSIONS,
 } from '../constants/upload';
 import type { PhotoUploadResponse } from '../types';
+import { t } from '../i18n';
 
 interface PhotoUploaderProps {
   galleryId: string;
@@ -97,8 +98,8 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
     const handleFiles = useCallback(
       (fileList: FileList | File[]) => {
         if (isUploadBusy) {
-          toast.warning('Wait for the current transfer to finish', {
-            description: 'You can add more files when the active upload is complete.',
+          toast.warning(t('Wait for the current transfer to finish'), {
+            description: t('You can add more files when the active upload is complete.'),
           });
           return 0;
         }
@@ -107,9 +108,13 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
         const acceptedFiles = supportedFiles.filter((file) => !isOversizedUploadVideo(file));
 
         if (rawFiles.length > supportedFiles.length) {
-          setError('Some files were skipped. Use JPG, PNG, or a supported video format.');
+          setError(t('Some files were skipped. Use JPG, PNG, or a supported video format.'));
         } else if (acceptedFiles.length < supportedFiles.length) {
-          setError(`Video files may be up to ${MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB.`);
+          setError(
+            t('Video files may be up to {MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB.', {
+              MAX_VIDEO_UPLOAD_FILE_SIZE_MB: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
+            }),
+          );
         } else {
           setError('');
         }
@@ -121,7 +126,7 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
         const stagedCount = selection.files.length - currentFiles.length;
         if (selection.duplicateCount > 0) {
           toast.info(
-            `${selection.duplicateCount} duplicate file${selection.duplicateCount === 1 ? '' : 's'} skipped`,
+            (selection.duplicateCount === 1 ? t('{count} duplicate file skipped', { count: selection.duplicateCount }) : t('{count} duplicate files skipped', { count: selection.duplicateCount })),
           );
         }
         if (stagedCount === 0) return 0;
@@ -185,8 +190,8 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
         },
         openFolderPicker: () => {
           if (isUploadBusy) {
-            toast.warning('Wait for the current transfer to finish', {
-              description: 'You can add more files when the active upload is complete.',
+            toast.warning(t('Wait for the current transfer to finish'), {
+              description: t('You can add more files when the active upload is complete.'),
             });
             return;
           }
@@ -207,7 +212,7 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
             onChange={handleFileInput}
             multiple
             accept={SUPPORTED_UPLOAD_TYPES.join(',')}
-            aria-label="Choose photos or videos to upload"
+            aria-label={t('Choose photos or videos to upload')}
             className="hidden"
           />
         )}
@@ -220,7 +225,7 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
             multiple
             accept={SUPPORTED_UPLOAD_TYPES.join(',')}
             {...({ webkitdirectory: '' } as React.InputHTMLAttributes<HTMLElement>)}
-            aria-label="Choose a folder to upload"
+            aria-label={t('Choose a folder to upload')}
             className="hidden"
           />
         )}
@@ -235,15 +240,19 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
                 errors.some((error) => error.code === 'file-invalid-type'),
               );
               if (hasOversizedVideo) {
-                setError(`Video files may be up to ${MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB.`);
+                setError(
+                  t('Video files may be up to {MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB.', {
+                    MAX_VIDEO_UPLOAD_FILE_SIZE_MB: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
+                  }),
+                );
               } else if (hasInvalidType) {
                 setError(
-                  'Only JPG, PNG and supported video files are allowed. Please select valid files.',
+                  t('Only JPG, PNG and supported video files are allowed. Please select valid files.'),
                 );
               } else {
                 setError(
                   rejections[0]?.errors[0]?.message ??
-                    'Some files could not be added to the upload queue.',
+                    t('Some files could not be added to the upload queue.'),
                 );
               }
             }}
@@ -278,15 +287,17 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
                   </motion.div>
                   <p className="text-lg font-bold text-text">
                     {isDragReject
-                      ? 'Some files are not supported'
+                      ? t('Some files are not supported')
                       : isDragActive
-                        ? 'Drop files here'
-                        : 'Drag & drop photos or videos here'}
+                        ? t('Drop files here')
+                        : t('Drag & drop photos or videos here')}
                   </p>
                   <p className="mt-2 max-w-2xl text-sm font-medium text-muted">
-                    or click to select files · JPG / PNG / {PRIMARY_VIDEO_FORMATS} · up to{' '}
-                    {MAX_UPLOAD_FILE_SIZE_MB} MB (images) / {MAX_VIDEO_UPLOAD_FILE_SIZE_MB} MB
-                    (video)
+                    {t('or click to select files · JPG / PNG / {video} · up to {imageLimit} MB (images) / {videoLimit} MB (video)', {
+                      video: PRIMARY_VIDEO_FORMATS,
+                      imageLimit: MAX_UPLOAD_FILE_SIZE_MB,
+                      videoLimit: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
+                    })}
                   </p>
                 </div>
               </>

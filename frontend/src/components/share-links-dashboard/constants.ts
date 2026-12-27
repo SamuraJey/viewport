@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import type { ShareLinksDashboardSummary } from '../../types';
 
 export const SEARCH_DEBOUNCE_MS = 350;
@@ -11,10 +12,10 @@ export const EMPTY_SUMMARY: ShareLinksDashboardSummary = {
 export type StatusFilter = 'all' | 'active' | 'inactive' | 'expired';
 
 export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'active', label: 'Active' },
-  { value: 'inactive', label: 'Paused' },
-  { value: 'expired', label: 'Expired' },
+  { value: 'all', label: t('All') },
+  { value: 'active', label: t('Active') },
+  { value: 'inactive', label: t('Paused') },
+  { value: 'expired', label: t('Expired') },
 ];
 
 export const PREVIEW_STYLES = [

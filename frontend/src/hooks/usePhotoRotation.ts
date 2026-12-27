@@ -8,6 +8,7 @@ import {
   normalizeRotation,
 } from '../lib/photoRotation';
 import type { GalleryPhoto, PhotoRotation, PhotoRotationResponse } from '../types/photo';
+import { t } from '../i18n';
 
 interface Options {
   galleryId: string;
@@ -69,8 +70,8 @@ export function usePhotoRotation({ galleryId, photos, pendingCount, onUpdate, on
     if (failed.length)
       toast.error(
         failed.length === 1
-          ? `Could not save rotation for ${failed[0].filename}. Use Retry on the photo.`
-          : `Could not save rotation for ${failed.length} photos. Use Retry on the affected photos.`,
+          ? t('Could not save rotation for {filename}. Use Retry on the photo.', { filename: failed[0].filename })
+          : t('Could not save rotation for {length} photos. Use Retry on the affected photos.', { length: failed.length }),
       );
   }, []);
 
@@ -89,7 +90,7 @@ export function usePhotoRotation({ galleryId, photos, pendingCount, onUpdate, on
         accept(response);
         if (response.results.some((result) => result.error))
           toast.error(
-            'Some photos could not be rotated. Conflicting edits were refreshed; try again.',
+            t('Some photos could not be rotated. Conflicting edits were refreshed; try again.'),
           );
         if (response.results.some((result) => result.photo?.rotation_status === 'ready')) {
           void callbacks.current.onSaved().catch(() => {
@@ -109,9 +110,9 @@ export function usePhotoRotation({ galleryId, photos, pendingCount, onUpdate, on
           /* Keep known server state; the retry action reads it again. */
         }
         if (mounted.current)
-          toast.error('Could not confirm the rotation. Retry to save your changes.', {
+          toast.error(t('Could not confirm the rotation. Retry to save your changes.'), {
             action: {
-              label: 'Retry',
+              label: t('Retry'),
               onClick: () => {
                 batch.forEach(([id, intent]) =>
                   queued.current.set(id, { ...intent, sequence: ++sequence.current }),
@@ -232,11 +233,11 @@ export function usePhotoRotation({ galleryId, photos, pendingCount, onUpdate, on
       });
       if (!after.size) return;
       setAngles(after);
-      toast.success(`Rotated ${after.size} photo${after.size === 1 ? '' : 's'}`, {
+      toast.success((after.size === 1 ? t('Rotated {count} photo', { count: after.size }) : t('Rotated {count} photos', { count: after.size })), {
         id: 'photo-rotation',
         duration: 10000,
         action: {
-          label: 'Undo',
+          label: t('Undo'),
           onClick: () => {
             if (mounted.current) setAngles(before);
           },

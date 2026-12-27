@@ -9,6 +9,7 @@ import {
   describeUploadRejections,
   type DropPayloadKind,
 } from '../../features/upload/intake';
+import { t } from '../../i18n';
 
 interface GalleryDropZoneProps {
   children: ReactNode;
@@ -51,11 +52,11 @@ export const GalleryDropZone = ({
     (files: File[]) => {
       const stagedCount = onFilesAccepted(files) ?? 0;
       if (stagedCount === 0) return;
-      toast.info(`${stagedCount} file${stagedCount === 1 ? '' : 's'} pasted`, {
+      toast.info((stagedCount === 1 ? t('{count} file pasted', { count: stagedCount }) : t('{count} files pasted', { count: stagedCount })), {
         description:
           stagedCount === 1 && files.length === 1
             ? files[0]?.name
-            : 'Added to the upload queue from the clipboard.',
+            : t('Added to the upload queue from the clipboard.'),
       });
     },
     [onFilesAccepted],
@@ -65,15 +66,15 @@ export const GalleryDropZone = ({
     <UploadDropzone
       onFilesAccepted={handleFilesAccepted}
       onFilesRejected={(rejections) =>
-        toast.error('Some files were not added', {
+        toast.error(t('Some files were not added'), {
           description: describeUploadRejections(rejections),
         })
       }
       onDragEnter={handleDragEnter}
       onProcessingChange={handleDropzoneState}
       onError={(error) =>
-        toast.error('Could not read the dropped folder', {
-          description: error.message,
+        toast.error(t('Could not read the dropped folder'), {
+          description: t(error.message),
         })
       }
       disabled={disabled || isScanning}
@@ -92,8 +93,8 @@ export const GalleryDropZone = ({
           <div role="status" aria-live="polite" className="sr-only">
             {isProcessing
               ? payloadKind === 'folders'
-                ? 'Scanning folder for photos and videos.'
-                : 'Preparing dropped files.'
+                ? t('Scanning folder for photos and videos.')
+                : t('Preparing dropped files.')
               : ''}
           </div>
           {children}

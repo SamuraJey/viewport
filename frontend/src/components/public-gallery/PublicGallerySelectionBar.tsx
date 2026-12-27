@@ -1,3 +1,4 @@
+import { locale, t } from '../../i18n';
 import { CircleCheckBig, Heart } from 'lucide-react';
 
 import type { SelectionConfig, SelectionSession } from '../../types';
@@ -11,10 +12,10 @@ interface PublicGallerySelectionBarProps {
 }
 
 export const getStatusLabel = (status: SelectionSession['status']) => {
-  if (status === 'in_progress') return 'Selection in progress';
-  if (status === 'submitted') return 'Selection submitted';
-  if (status === 'closed') return 'Selection closed';
-  return `Selection ${status.replaceAll('_', ' ')}`;
+  if (status === 'in_progress') return t('Selection in progress');
+  if (status === 'submitted') return t('Selection submitted');
+  if (status === 'closed') return t('Selection closed');
+  return t('Selection {status}', { status: t('Unknown') });
 };
 
 export const PublicGallerySelectionBar = ({
@@ -37,22 +38,22 @@ export const PublicGallerySelectionBar = ({
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-10">
       <section
         data-testid="public-gallery-selection-bar"
-        aria-label="Selection controls"
+        aria-label={t('Selection controls')}
         className="pointer-events-auto mx-auto grid w-full max-w-6xl gap-4 rounded-2xl bg-surface/95 px-4 py-4 shadow-xl backdrop-blur-xl sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-5"
       >
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <p className="text-sm font-bold text-text">
               {limit === null
-                ? `${selectedCount} selected`
-                : `${selectedCount} of ${limit} selected`}
+                ? t('{count} selected', { count: selectedCount })
+                : t('{count} of {limit} selected', { count: selectedCount, limit: limit.toLocaleString(locale) })}
             </p>
             <p className="text-sm text-muted">{getStatusLabel(session.status)}</p>
           </div>
-          {progress !== null ? (
+          {limit !== null && progress !== null ? (
             <div
               role="progressbar"
-              aria-label={`${selectedCount} of ${limit} photos selected`}
+              aria-label={t('{count} of {limit} photos selected', { count: selectedCount, limit: limit.toLocaleString(locale) })}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(progress)}
@@ -73,7 +74,7 @@ export const PublicGallerySelectionBar = ({
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-surface-1 px-4 py-2.5 text-sm font-semibold text-text transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent"
           >
             <Heart className="h-4 w-4" />
-            Open favorites
+            {t('Open favorites')}
           </button>
           {canFinish ? (
             <button
@@ -83,7 +84,7 @@ export const PublicGallerySelectionBar = ({
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
             >
               <CircleCheckBig className="h-4 w-4" />
-              {isMutating ? 'Finishing…' : 'Finish selection'}
+              {isMutating ? t('Finishing…') : t('Finish selection')}
             </button>
           ) : null}
         </div>

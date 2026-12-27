@@ -4,6 +4,8 @@ import { Link } from 'react-router';
 import { ReadabilitySettingsButton } from './ReadabilitySettingsButton';
 import { ThemeSwitch } from './ThemeSwitch';
 import { SkipToContentLink } from './a11y/SkipToContentLink';
+import { LanguageSelect } from './LanguageSelect';
+import { t } from '../i18n';
 
 interface AuthLayoutProps {
   children: ReactNode;
@@ -17,13 +19,14 @@ export const AuthLayout = ({ children }: AuthLayoutProps) => {
         <Link
           to="/"
           className="inline-flex min-h-11 items-center gap-2 rounded-lg font-oswald text-lg font-bold uppercase tracking-wider text-text focus-visible:ring-[3px] focus-visible:ring-accent"
-          aria-label="Viewport home"
+          aria-label={t('Viewport home')}
         >
           <Camera className="h-5 w-5" />
           Viewport
         </Link>
 
         <div className="flex items-center gap-2">
+          <LanguageSelect />
           <ReadabilitySettingsButton />
           <ThemeSwitch variant="inline" />
         </div>

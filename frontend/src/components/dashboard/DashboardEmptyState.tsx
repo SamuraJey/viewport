@@ -1,4 +1,5 @@
 import { FolderPlus, Search } from 'lucide-react';
+import { t } from '../../i18n';
 
 interface DashboardEmptyStateProps {
   hasSearch: boolean;
@@ -25,12 +26,12 @@ export const DashboardEmptyState = ({
       </div>
     </div>
     <h2 className="relative text-2xl font-bold tracking-[-0.02em] text-text">
-      {hasSearch ? 'No matching projects' : 'Create your first project'}
+      {hasSearch ? t('No matching projects') : t('Create your first project')}
     </h2>
     <p className="relative mx-auto mt-3 max-w-xl text-base leading-7 text-muted">
       {hasSearch
-        ? `No project matches “${searchTerm ?? ''}”. Try a shorter client name or clear the search.`
-        : 'Projects group related galleries and share-link deliveries for one client.'}
+        ? t('No project matches “{value1}”. Try a shorter client name or clear the search.', { value1: searchTerm ?? '' })
+        : t('Projects group related galleries and share-link deliveries for one client.')}
     </p>
     <button
       type="button"
@@ -41,7 +42,7 @@ export const DashboardEmptyState = ({
           : 'bg-accent text-accent-foreground hover:bg-accent/90'
       }`}
     >
-      {hasSearch ? 'Clear search' : 'New project'}
+      {hasSearch ? t('Clear search') : t('New project')}
     </button>
   </div>
 );

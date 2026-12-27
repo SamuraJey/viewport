@@ -1,19 +1,22 @@
 import type { RefObject } from 'react';
 import { CircleCheckBig, LoaderCircle, Lock, Mail, Save, User } from 'lucide-react';
+import { locale, t } from '../../i18n';
 
 const DISPLAY_NAME_MAX = 48;
+const storageUnits = [t('B'), t('KB'), t('MB'), t('GB'), t('TB')];
+const wholeStorage = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+const fractionalStorage = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 const formatBytes = (bytes: number) => {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  if (!Number.isFinite(bytes) || bytes <= 0) return t('0 B');
   let size = bytes;
   let unitIndex = 0;
-  while (size >= 1024 && unitIndex < units.length - 1) {
+  while (size >= 1024 && unitIndex < storageUnits.length - 1) {
     size /= 1024;
     unitIndex += 1;
   }
-  const precision = size >= 10 || unitIndex === 0 ? 0 : 1;
-  return `${size.toFixed(precision)} ${units[unitIndex]}`;
+  const formatter = size >= 10 || unitIndex === 0 ? wholeStorage : fractionalStorage;
+  return `${formatter.format(size)} ${storageUnits[unitIndex]}`;
 };
 
 interface ProfileInfoSectionProps {
@@ -79,7 +82,7 @@ export const ProfileInfoSection = ({
           className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted mb-2"
         >
           <Mail className="h-3.5 w-3.5" />
-          Email address
+          {t('Email address')}
         </label>
         <div className="relative">
           <input
@@ -96,7 +99,7 @@ export const ProfileInfoSection = ({
             aria-hidden="true"
           />
         </div>
-        <p className="mt-1.5 text-xs text-muted/60">Email cannot be changed after registration.</p>
+        <p className="mt-1.5 text-xs text-muted/60">{t('Email cannot be changed after registration.')}</p>
       </div>
 
       {/* Display name */}
@@ -107,7 +110,7 @@ export const ProfileInfoSection = ({
             className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted"
           >
             <User className="h-3.5 w-3.5" />
-            Display name
+            {t('Display name')}
           </label>
           <span
             className={`text-xs font-semibold tabular-nums ${
@@ -125,7 +128,7 @@ export const ProfileInfoSection = ({
           value={displayName}
           maxLength={DISPLAY_NAME_MAX}
           onChange={(e) => setDisplayName(e.target.value)}
-          placeholder="Enter your display name"
+          placeholder={t('Enter your display name')}
           autoComplete="name"
           className="w-full rounded-xl border border-border bg-transparent px-4 py-3 text-sm transition-all focus:border-transparent focus:outline-hidden focus:ring-2 focus:ring-accent"
         />
@@ -134,7 +137,7 @@ export const ProfileInfoSection = ({
       {/* Storage */}
       <div className="rounded-xl border border-border/40 bg-surface-1/50 px-5 py-4 dark:bg-surface-dark-1/40">
         <div className="flex items-baseline justify-between">
-          <span className="text-sm font-semibold text-text">Storage</span>
+          <span className="text-sm font-semibold text-text">{t('Storage')}</span>
           <span className={`text-xs font-bold tabular-nums ${storageLabelColor}`}>
             {formatBytes(storageUsed)}
             <span className="font-normal text-muted"> / {formatBytes(storageQuota)}</span>
@@ -146,7 +149,7 @@ export const ProfileInfoSection = ({
           aria-valuenow={boundedStoragePercent}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label={`${boundedStoragePercent}% storage used`}
+          aria-label={t('{boundedStoragePercent}% storage used', { boundedStoragePercent })}
         >
           <div
             className={`h-full rounded-full transition-all duration-500 ease-out ${barColor}`}
@@ -155,10 +158,10 @@ export const ProfileInfoSection = ({
         </div>
         <p className={`mt-2 text-xs font-medium ${storageLabelColor}`}>
           {boundedStoragePercent >= 90
-            ? `Critical — ${boundedStoragePercent}% used`
+            ? t('Critical — {boundedStoragePercent}% used', { boundedStoragePercent })
             : boundedStoragePercent >= 70
-              ? `Getting full — ${boundedStoragePercent}% used`
-              : `${boundedStoragePercent}% used`}
+              ? t('Getting full — {boundedStoragePercent}% used', { boundedStoragePercent })
+              : t('{boundedStoragePercent}% used', { boundedStoragePercent })}
         </p>
       </div>
 
@@ -171,12 +174,12 @@ export const ProfileInfoSection = ({
         {savingProfile ? (
           <>
             <LoaderCircle className="h-4 w-4 animate-spin" />
-            Saving…
+            {t('Saving…')}
           </>
         ) : (
           <>
             <Save className="h-4 w-4" />
-            Save Profile
+            {t('Save Profile')}
             {displayName.trim().length > 0 && <CircleCheckBig className="h-4 w-4 opacity-60" />}
           </>
         )}

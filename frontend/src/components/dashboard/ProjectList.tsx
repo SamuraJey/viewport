@@ -5,11 +5,12 @@ import { formatDateOnly, formatFileSize } from '../../lib/utils';
 import type { ProjectActions } from '../../features/project-dashboard/SortableProjectGrid';
 import { ProjectCardContextMenu } from './ProjectCardContextMenu';
 import { Skeleton } from '../ui/Skeleton';
+import { t } from '../../i18n';
 
 export const ProjectListSkeleton = () => (
   <div
     role="status"
-    aria-label="Loading projects"
+    aria-label={t('Loading projects')}
     aria-live="polite"
     className="overflow-hidden rounded-2xl border border-border/50"
   >
@@ -30,26 +31,26 @@ export const ProjectListSkeleton = () => (
 export const ProjectList = ({ projects, ...actions }: ProjectActions & { projects: Project[] }) => (
   <div className="overflow-hidden rounded-2xl border border-border/50 bg-surface shadow-sm dark:bg-surface-dark">
     <table className="w-full table-fixed text-left text-sm">
-      <caption className="sr-only">Project library</caption>
+      <caption className="sr-only">{t('Project library')}</caption>
       <thead className="border-b border-border/40 bg-surface-1 text-[10px] font-bold uppercase tracking-[0.14em] text-muted dark:bg-surface-dark-1">
         <tr>
           <th scope="col" className="px-4 py-4 sm:w-[42%] sm:px-5">
-            Project
+            {t('Project')}
           </th>
           <th scope="col" className="hidden px-3 py-4 lg:table-cell">
-            Shoot date
+            {t('Shoot date')}
           </th>
           <th scope="col" className="hidden w-20 px-3 py-4 sm:table-cell">
-            Photos
+            {t('Photos')}
           </th>
           <th scope="col" className="hidden w-28 px-3 py-4 xl:table-cell">
-            Storage
+            {t('Storage')}
           </th>
           <th scope="col" className="hidden w-24 px-3 py-4 md:table-cell">
-            Links
+            {t('Links')}
           </th>
           <th scope="col" className="w-24 px-3 py-4">
-            <span className="sr-only">Actions</span>
+            <span className="sr-only">{t('Actions')}</span>
           </th>
         </tr>
       </thead>
@@ -96,8 +97,8 @@ export const ProjectList = ({ projects, ...actions }: ProjectActions & { project
                     {project.name}
                   </span>
                   <span className="mt-1 block text-xs leading-4 text-muted">
-                    {project.gallery_count} {project.gallery_count === 1 ? 'gallery' : 'galleries'}
-                    <span className="sm:hidden"> · {project.total_photo_count} photos</span>
+                    {project.gallery_count === 1 ? t('{count} gallery', { count: project.gallery_count }) : t('{count} galleries', { count: project.gallery_count })}
+                    <span className="sm:hidden"> · {t('{count} photos', { count: project.total_photo_count })}</span>
                   </span>
                 </span>
               </Link>
@@ -119,14 +120,14 @@ export const ProjectList = ({ projects, ...actions }: ProjectActions & { project
                   className={`h-1.5 w-1.5 rounded-full ${project.active_share_link_count > 0 ? 'bg-success' : 'bg-muted/50'}`}
                   aria-hidden="true"
                 />
-                {project.active_share_link_count} active
+                {t('{count} active', { count: project.active_share_link_count })}
               </span>
             </td>
             <td className="px-2 py-4">
               <div className="flex items-center justify-end">
                 <button
                   type="button"
-                  aria-label={`Copy latest share link for ${project.name}`}
+                  aria-label={t('Copy latest share link for {name}', { name: project.name })}
                   disabled={!project.latest_share_link_id}
                   onClick={() => actions.onCopyLink(project)}
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-accent/10 hover:text-accent-text focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-30"

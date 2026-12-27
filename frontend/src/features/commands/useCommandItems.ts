@@ -4,6 +4,7 @@ import { FolderOpen, Share2 } from 'lucide-react';
 import type { Command } from './command';
 import { projectService } from '../../services/projectService';
 import { shareLinkService } from '../../services/shareLinkService';
+import { t } from '../../i18n';
 
 export interface UseCommandItemsResult {
   projects: Command[];
@@ -72,7 +73,7 @@ export function useCommandItems(options: { enabled: boolean }): UseCommandItemsR
           setShareLinks(
             shareLinksSettled.value.share_links.map((link) => ({
               id: 'sharelink:' + link.id,
-              label: link.label || link.project_name || link.gallery_name || 'Share link',
+              label: link.label || link.project_name || link.gallery_name || t('Share link'),
               group: 'navigation',
               icon: Share2,
               keywords: [link.label, link.project_name, link.gallery_name].filter(
@@ -86,11 +87,11 @@ export function useCommandItems(options: { enabled: boolean }): UseCommandItemsR
         }
 
         if (failed) {
-          setError('Failed to load commands');
+          setError(t('Failed to load commands'));
         }
       } catch {
         if (!cancelled) {
-          setError('Failed to load commands');
+          setError(t('Failed to load commands'));
         }
       } finally {
         if (!cancelled) {

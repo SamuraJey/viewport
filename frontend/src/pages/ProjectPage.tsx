@@ -34,6 +34,7 @@ import { ProjectGalleriesPanel } from '../components/project-page/components/Pro
 import { applyProjectGalleryOrder } from '../components/project-page/projectGalleryDnd';
 import { ProjectAppearanceSection } from '../components/appearance/ProjectAppearanceSection';
 import { ProjectPageSkeleton } from '../components/project-page/ProjectPageSkeleton';
+import { t } from '../i18n';
 
 export const ProjectPage = () => {
   const { id } = useParams<{ id: string }>();
@@ -123,7 +124,7 @@ export const ProjectPage = () => {
       setWarningShareLinks(warningLinks);
     } catch (err) {
       if (requestId === projectLoadRequestIdRef.current) {
-        setError(handleApiError(err).message || 'Failed to load project');
+        setError(t(handleApiError(err).message) || t('Failed to load project'));
       }
     } finally {
       if (requestId === projectLoadRequestIdRef.current) {
@@ -142,7 +143,7 @@ export const ProjectPage = () => {
     };
   }, [loadProject]);
 
-  useDocumentTitle(project?.name ? `${project.name} · Project · Viewport` : 'Project · Viewport');
+  useDocumentTitle(project?.name ? t('{name} · Project · Viewport', { name: project.name }) : t('Project · Viewport'));
 
   const buildSelectionWarningSummary = useCallback((links: ShareLink[]) => {
     const affectedLinks = links.filter((link) => {
@@ -187,15 +188,25 @@ export const ProjectPage = () => {
         totalSensitiveSessions: number;
         hasSensitiveSessions: boolean;
       },
-      linkDescriptor: string,
+      linkKind: 'project' | 'share',
     ) => {
       if (!summary.hasSensitiveSessions) {
         return '';
       }
 
-      const sessionLabel = summary.totalSensitiveSessions === 1 ? 'session' : 'sessions';
-      const linkLabel = summary.affectedLinks.length === 1 ? 'link' : 'links';
-      return `${summary.totalSensitiveSessions} active/submitted selection ${sessionLabel} across ${summary.affectedLinks.length} ${linkDescriptor} ${linkLabel}`;
+      const sessionCount = summary.totalSensitiveSessions;
+      const sessions = sessionCount === 1
+        ? t('{count} active/submitted selection session', { count: sessionCount })
+        : t('{count} active/submitted selection sessions', { count: sessionCount });
+      const count = summary.affectedLinks.length;
+      if (linkKind === 'project') {
+        return count === 1
+          ? t('{sessions} across {count} project link', { sessions, count })
+          : t('{sessions} across {count} project links', { sessions, count });
+      }
+      return count === 1
+        ? t('{sessions} across {count} share link', { sessions, count })
+        : t('{sessions} across {count} share links', { sessions, count });
     },
     [],
   );
@@ -228,7 +239,7 @@ export const ProjectPage = () => {
       setIsGalleryDialogOpen(false);
       await loadProject();
     } catch (err) {
-      setError(handleApiError(err).message || 'Failed to create gallery');
+      setError(t(handleApiError(err).message) || t('Failed to create gallery'));
     } finally {
       setIsCreatingGallery(false);
     }
@@ -250,14 +261,14 @@ export const ProjectPage = () => {
     // top-level files so folder intake stays consistent with directory drops.
     const supportedFiles = filterTopLevelFiles(files).filter(isSupportedUploadFile);
     if (supportedFiles.length === 0) {
-      setError('No supported photos or videos in that folder. Use JPG, PNG, or a supported video.');
+      setError(t('No supported photos or videos in that folder. Use JPG, PNG, or a supported video.'));
       if (input) input.value = '';
       return;
     }
 
     const folderName =
       (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath?.split('/')[0] ||
-      'New gallery';
+      t('New gallery');
     const baseName = folderName.slice(0, GALLERY_NAME_MAX_LENGTH);
 
     setUploadingFolder(true);
@@ -270,7 +281,7 @@ export const ProjectPage = () => {
       enqueuePendingFiles(created.id, supportedFiles);
       navigate(`/projects/${projectId}/galleries/${created.id}`);
     } catch (err) {
-      setError(handleApiError(err).message || 'Failed to create gallery');
+      setError(t(handleApiError(err).message) || t('Failed to create gallery'));
     } finally {
       setUploadingFolder(false);
       if (input) input.value = '';
@@ -281,30 +292,30 @@ export const ProjectPage = () => {
     if (!project) return;
     setError('');
     openConfirm({
-      title: 'Prepare publication files?',
-      message: `This will generate publishing JPEGs for every eligible photo across all galleries of "${project.name || 'this project'}". Generation uses server processing time; photos that already have publication files are skipped.`,
-      confirmText: 'Prepare files',
+      title: t('Prepare publication files?'),
+      message: t('This will generate publishing JPEGs for every eligible photo across all galleries of "{value1}". Generation uses server processing time; photos that already have publication files are skipped.', { value1: project.name || t('this project') }),
+      confirmText: t('Prepare files'),
       onConfirm: async () => {
         setIsPreparingPublication(true);
         try {
           const result = await projectService.requestProjectPublication(projectId);
           if (result.requested_count > 0) {
             toast.success(
-              `Preparing ${result.requested_count} photo${result.requested_count === 1 ? '' : 's'} for publishing; ${result.skipped_count} already prepared`,
+              (result.requested_count === 1 ? t('Preparing {count} photo for publishing; {skipped} already prepared', { count: result.requested_count, skipped: result.skipped_count }) : t('Preparing {count} photos for publishing; {skipped} already prepared', { count: result.requested_count, skipped: result.skipped_count })),
             );
             await loadProject();
           } else if (result.skipped_count > 0) {
-            toast.info('All photos are already prepared for publishing');
+            toast.info(t('All photos are already prepared for publishing'));
           } else {
-            toast.info('No eligible photos are available for publishing');
+            toast.info(t('No eligible photos are available for publishing'));
           }
         } catch (err) {
           const apiError = handleApiError(err);
           if (apiError.statusCode === 404 && apiError.message === 'No photos found') {
-            toast.info('No eligible photos are available for publishing');
+            toast.info(t('No eligible photos are available for publishing'));
             return;
           }
-          setError(apiError.message || 'Failed to request publication files');
+          setError(t(apiError.message) || t('Failed to request publication files'));
         } finally {
           setIsPreparingPublication(false);
         }
@@ -368,7 +379,7 @@ export const ProjectPage = () => {
       setProjectNameDraft('');
       await loadProject();
     } catch (err) {
-      setError(handleApiError(err).message || 'Failed to rename project');
+      setError(t(handleApiError(err).message) || t('Failed to rename project'));
     } finally {
       setIsRenamingProject(false);
     }
@@ -405,7 +416,7 @@ export const ProjectPage = () => {
       cancelInlineRename();
       await loadProject();
     } catch (err) {
-      setError(handleApiError(err).message || 'Failed to rename gallery');
+      setError(t(handleApiError(err).message) || t('Failed to rename gallery'));
     } finally {
       setIsRenamingGallery(false);
     }
@@ -420,7 +431,7 @@ export const ProjectPage = () => {
       await galleryService.updateGallery(folder.id, { project_visibility: visibility });
       await loadProject();
     } catch (err) {
-      setError(handleApiError(err).message || 'Failed to update gallery visibility');
+      setError(t(handleApiError(err).message) || t('Failed to update gallery visibility'));
     } finally {
       setIsUpdatingGallery(null);
     }
@@ -436,9 +447,9 @@ export const ProjectPage = () => {
     }
 
     openConfirm({
-      title: 'Hide gallery from project share?',
-      message: `This project currently has ${projectSelectionWarningLabel}. Making "${folder.name}" direct-link-only can hide its photos from active client favorites and project proofing views.`,
-      confirmText: 'Hide anyway',
+      title: t('Hide gallery from project share?'),
+      message: t('This project currently has {projectSelectionWarningLabel}. Making "{name}" direct-link-only can hide its photos from active client favorites and project proofing views.', { projectSelectionWarningLabel, name: folder.name }),
+      confirmText: t('Hide anyway'),
       onConfirm: async () => {
         await handleGalleryVisibilityChange(folder, visibility);
       },
@@ -456,20 +467,20 @@ export const ProjectPage = () => {
       'share',
     );
     const warningMessage = deleteGallerySelectionWarningSummary.hasSensitiveSessions
-      ? ` This project currently has ${deleteGallerySelectionWarningLabel}. Deleting "${gallery.name || `Gallery #${gallery.id}`}" can remove photos that clients already selected from live project proofing.`
+      ? ` This project currently has ${deleteGallerySelectionWarningLabel}. Deleting "${gallery.name || t('Gallery #{id}', { id: gallery.id })}" can remove photos that clients already selected from live project proofing.`
       : '';
 
     openConfirm({
-      title: 'Delete Gallery?',
-      message: `Are you sure you want to delete "${gallery.name || `Gallery #${gallery.id}`}" and all its contents? This action cannot be undone.${warningMessage}`,
+      title: t('Delete Gallery?'),
+      message: t('Are you sure you want to delete "{value1}" and all its contents? This action cannot be undone.{warningMessage}', { value1: gallery.name || t('Gallery #{id}', { id: gallery.id }), warningMessage }),
       isDangerous: true,
-      confirmText: 'Delete',
+      confirmText: t('Delete'),
       onConfirm: async () => {
         try {
           await galleryService.deleteGallery(gallery.id);
           await loadProject();
         } catch (err) {
-          setError(handleApiError(err).message || 'Failed to delete gallery');
+          setError(t(handleApiError(err).message) || t('Failed to delete gallery'));
           throw err;
         }
       },
@@ -513,7 +524,7 @@ export const ProjectPage = () => {
     setIsLoading(false);
     setIsReorderingGallery(galleryId);
     setGalleryOrderAnnouncement(
-      `Moving ${movedGallery.name} to position ${boundedTargetIndex + 1}.`,
+      t('Moving {name} to position {value2}.', { name: movedGallery.name, value2: boundedTargetIndex + 1 }),
     );
     setProject((previousProject) =>
       previousProject
@@ -546,7 +557,7 @@ export const ProjectPage = () => {
 
       activeGalleryOrderRef.current = null;
       setGalleryOrderAnnouncement(
-        `${movedGallery.name} is now position ${boundedTargetIndex + 1} of ${reorderedGalleryIds.length}.`,
+        t('{name} is now position {value2} of {length}.', { name: movedGallery.name, value2: boundedTargetIndex + 1, length: reorderedGalleryIds.length }),
       );
     } catch (err) {
       if (
@@ -564,9 +575,9 @@ export const ProjectPage = () => {
           ? applyProjectGalleryOrder(previousProject, previousOrder)
           : previousProject,
       );
-      setError(handleApiError(err).message || 'Failed to reorder galleries');
+      setError(t(handleApiError(err).message) || t('Failed to reorder galleries'));
       setGalleryOrderAnnouncement(
-        `Could not move ${movedGallery.name}. The previous gallery order was restored.`,
+        t('Could not move {name}. The previous gallery order was restored.', { name: movedGallery.name }),
       );
     } finally {
       if (
@@ -596,9 +607,9 @@ export const ProjectPage = () => {
     }
 
     openConfirm({
-      title: 'Reorder project galleries?',
-      message: `This project currently has ${projectSelectionWarningLabel}. Reordering "${folder.name}" can change the default gallery order, client navigation flow, and shared hero source while those proofing sessions are still in use.`,
-      confirmText: 'Reorder anyway',
+      title: t('Reorder project galleries?'),
+      message: t('This project currently has {projectSelectionWarningLabel}. Reordering "{name}" can change the default gallery order, client navigation flow, and shared hero source while those proofing sessions are still in use.', { projectSelectionWarningLabel, name: folder.name }),
+      confirmText: t('Reorder anyway'),
       onConfirm: async () => {
         await handleReorderGallery(folder.id, targetIndex);
       },
@@ -610,7 +621,7 @@ export const ProjectPage = () => {
       await projectService.deleteProject(projectId);
       navigate('/dashboard', { replace: true });
     } catch (err) {
-      setError(handleApiError(err).message || 'Failed to delete project');
+      setError(t(handleApiError(err).message) || t('Failed to delete project'));
     }
   };
 
@@ -620,10 +631,10 @@ export const ProjectPage = () => {
       : '';
 
     openConfirm({
-      title: 'Delete project?',
-      message: `Are you sure you want to delete "${project?.name || 'this project'}" and all of its galleries? This action cannot be undone.${warningMessage}`,
+      title: t('Delete project?'),
+      message: t('Are you sure you want to delete "{value1}" and all of its galleries? This action cannot be undone.{warningMessage}', { value1: project?.name || t('this project'), warningMessage }),
       isDangerous: true,
-      confirmText: 'Delete',
+      confirmText: t('Delete'),
       onConfirm: async () => {
         await handleDeleteProject();
       },
@@ -658,16 +669,16 @@ export const ProjectPage = () => {
 
   const handleDeleteProjectShareLink = (shareLinkId: string) => {
     openConfirm({
-      title: 'Delete share link',
-      message: 'This will permanently remove the share link and its analytics data. Continue?',
+      title: t('Delete share link'),
+      message: t('This will permanently remove the share link and its analytics data. Continue?'),
       isDangerous: true,
-      confirmText: 'Delete',
+      confirmText: t('Delete'),
       onConfirm: async () => {
         try {
           await shareLinkService.deleteProjectShareLink(projectId, shareLinkId);
           await loadProject();
         } catch (err) {
-          setError(handleApiError(err).message || 'Failed to delete share link');
+          setError(t(handleApiError(err).message) || t('Failed to delete share link'));
           throw err;
         }
       },
@@ -680,7 +691,7 @@ export const ProjectPage = () => {
     expires_at?: string | null;
   }) => {
     if (!sharingGallery) {
-      throw new Error('Gallery not selected');
+      throw new Error(t('Gallery not selected'));
     }
 
     const created = await shareLinkService.createShareLink(sharingGallery.id, payload);
@@ -695,7 +706,7 @@ export const ProjectPage = () => {
   if (!project) {
     return (
       <div className="rounded-2xl border border-danger/30 bg-danger/10 p-6 text-sm text-danger">
-        {error || 'Project not found'}
+        {error || t('Project not found')}
       </div>
     );
   }
@@ -762,13 +773,13 @@ export const ProjectPage = () => {
     {
       key: 'galleries' as const,
       tabClassName: contentTabClassName,
-      tab: 'Galleries',
+      tab: t('Galleries'),
       panel: galleriesPanel,
     },
     {
       key: 'appearance' as const,
       tabClassName: contentTabClassName,
-      tab: 'Appearance',
+      tab: t('Appearance'),
       panel: appearancePanel,
     },
   ];
@@ -782,7 +793,7 @@ export const ProjectPage = () => {
           onChange={handleUploadFolder}
           multiple
           {...({ webkitdirectory: '' } as React.InputHTMLAttributes<HTMLElement>)}
-          aria-label="Choose a folder to upload into a new gallery"
+          aria-label={t('Choose a folder to upload into a new gallery')}
           className="hidden"
         />
       )}
@@ -811,8 +822,7 @@ export const ProjectPage = () => {
         ) : null}
         {projectSelectionWarningSummary.hasSensitiveSessions ? (
           <div className="relative mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-800 dark:text-amber-200">
-            This project has {projectSelectionWarningLabel}. Gallery visibility, deletion, or order
-            changes will ask for confirmation before changing the live proofing layout.
+            {t('This project has {selection}. Gallery visibility, deletion, or order changes will ask for confirmation before changing the live proofing layout.', { selection: projectSelectionWarningLabel })}
           </div>
         ) : null}
       </>
@@ -845,13 +855,13 @@ export const ProjectPage = () => {
               </span>
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-accent-text">
-                  Project settings
+                  {t('Project settings')}
                 </p>
                 <AppDialogTitle className="mt-1 font-oswald text-2xl font-bold uppercase tracking-wide text-text">
-                  Rename project
+                  {t('Rename project')}
                 </AppDialogTitle>
                 <AppDialogDescription className="mobile-dialog-detail mt-1 text-sm leading-6 text-muted">
-                  Update the internal project name shown on the dashboard and this delivery hub.
+                  {t('Update the internal project name shown on the dashboard and this delivery hub.')}
                 </AppDialogDescription>
               </div>
             </div>
@@ -862,7 +872,7 @@ export const ProjectPage = () => {
               className="block text-xs font-bold uppercase tracking-[0.16em] text-muted"
               htmlFor="project-rename-name"
             >
-              Project name
+              {t('Project name')}
             </label>
             <input
               id="project-rename-name"
@@ -872,10 +882,10 @@ export const ProjectPage = () => {
               onChange={(event) => setProjectNameDraft(event.target.value)}
               maxLength={GALLERY_NAME_MAX_LENGTH}
               className="h-12 w-full rounded-2xl border border-border/45 bg-surface-1 px-4 text-sm font-semibold text-text outline-none transition-colors placeholder:text-muted/70 hover:border-accent/45 focus:border-accent dark:border-border/30 dark:bg-surface-dark-1"
-              placeholder="Project name"
+              placeholder={t('Project name')}
             />
             <div className="mobile-dialog-detail flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-              <span>Use a name you can recognize later in the dashboard.</span>
+              <span>{t('Use a name you can recognize later in the dashboard.')}</span>
               <span>
                 {projectNameDraft.length}/{GALLERY_NAME_MAX_LENGTH}
               </span>
@@ -889,7 +899,7 @@ export const ProjectPage = () => {
               disabled={isRenamingProject}
               className="rounded-xl border border-border/40 bg-surface px-4 py-2.5 text-sm font-semibold text-text transition-all duration-200 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-surface-dark dark:hover:bg-surface-dark-2"
             >
-              Cancel
+              {t('Cancel')}
             </button>
             <button
               type="submit"
@@ -904,10 +914,10 @@ export const ProjectPage = () => {
               {isRenamingProject ? (
                 <>
                   <LoaderCircle className="h-4 w-4 animate-spin" />
-                  Saving…
+                  {t('Saving…')}
                 </>
               ) : (
-                'Save name'
+                t('Save name')
               )}
             </button>
           </div>
@@ -929,13 +939,13 @@ export const ProjectPage = () => {
               </span>
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-accent-text">
-                  Add gallery
+                  {t('Add gallery')}
                 </p>
                 <AppDialogTitle className="mt-1 font-oswald text-xl font-bold uppercase tracking-wide text-text sm:text-2xl">
-                  Add gallery
+                  {t('Add gallery')}
                 </AppDialogTitle>
                 <AppDialogDescription className="mobile-dialog-detail mt-1 text-sm leading-6 text-muted">
-                  Create a gallery for uploads, proofing, and delivery.
+                  {t('Create a gallery for uploads, proofing, and delivery.')}
                 </AppDialogDescription>
               </div>
             </div>
@@ -948,7 +958,7 @@ export const ProjectPage = () => {
                   className="mb-1.5 block text-xs font-bold uppercase tracking-[0.16em] text-muted"
                   htmlFor="project-folder-name"
                 >
-                  Gallery name
+                  {t('Gallery name')}
                 </label>
                 <input
                   id="project-folder-name"
@@ -959,7 +969,7 @@ export const ProjectPage = () => {
                     setGalleryDraft((prev) => ({ ...prev, name: event.target.value }))
                   }
                   className="h-12 w-full rounded-2xl border border-border/45 bg-surface-1 px-4 text-sm font-semibold text-text outline-none transition-colors placeholder:text-muted/70 hover:border-accent/45 focus:border-accent dark:border-border/30 dark:bg-surface-dark-1"
-                  placeholder="Wedding day, ceremony, reception…"
+                  placeholder={t('Wedding day, ceremony, reception…')}
                 />
               </div>
               <div>
@@ -967,11 +977,11 @@ export const ProjectPage = () => {
                   className="mb-1.5 block text-xs font-bold uppercase tracking-[0.16em] text-muted"
                   htmlFor="project-folder-date"
                 >
-                  Shooting date
+                  {t('Shooting date')}
                 </label>
                 <CalendarField
                   id="project-folder-date"
-                  label="Shooting date"
+                  label={t('Shooting date')}
                   value={galleryDraft.shooting_date}
                   onChange={(date) => setGalleryDraft((prev) => ({ ...prev, shooting_date: date }))}
                 />
@@ -983,7 +993,7 @@ export const ProjectPage = () => {
                 className="mb-2 block text-xs font-bold uppercase tracking-[0.16em] text-muted"
                 htmlFor="project-folder-visibility"
               >
-                Visibility in project share
+                {t('Visibility in project share')}
               </label>
               <select
                 id="project-folder-visibility"
@@ -996,17 +1006,16 @@ export const ProjectPage = () => {
                 }
                 className="h-12 w-full rounded-2xl border border-border/45 bg-surface-1 px-4 text-sm font-semibold text-text outline-none transition-colors hover:border-accent/45 focus:border-accent dark:border-border/30 dark:bg-surface-dark-1"
               >
-                <option value="listed">Visible in project</option>
-                <option value="direct_only">Direct link only</option>
+                <option value="listed">{t('Visible in project')}</option>
+                <option value="direct_only">{t('Direct link only')}</option>
               </select>
               <div className="mobile-dialog-detail mt-3 rounded-2xl border border-border/35 bg-surface-1/70 p-3 text-sm leading-6 text-muted dark:border-border/25 dark:bg-white/[0.035]">
                 <span className="inline-flex items-center gap-2 font-semibold text-text">
                   <ListChecks className="h-4 w-4 text-accent-text" />
-                  What this controls
+                  {t('What this controls')}
                 </span>
                 <p className="mt-1">
-                  Listed galleries appear in project links. Direct-link-only galleries stay hidden
-                  there, but can still receive their own share link.
+                  {t('Listed galleries appear in project links. Direct-link-only galleries stay hidden there, but can still receive their own share link.')}
                 </p>
               </div>
             </div>
@@ -1017,14 +1026,14 @@ export const ProjectPage = () => {
               onClick={closeGalleryDialog}
               className="rounded-xl border border-border/40 bg-surface px-4 py-2.5 text-sm font-semibold text-text transition-all duration-200 hover:bg-surface-2 dark:bg-surface-dark dark:hover:bg-surface-dark-2"
             >
-              Cancel
+              {t('Cancel')}
             </button>
             <button
               type="submit"
               disabled={isCreatingGallery || !galleryDraft.name.trim()}
               className="rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 disabled:hover:shadow-none"
             >
-              {isCreatingGallery ? 'Creating…' : 'Create gallery'}
+              {isCreatingGallery ? t('Creating…') : t('Create gallery')}
             </button>
           </div>
         </form>
@@ -1057,7 +1066,7 @@ export const ProjectPage = () => {
         onCreate={handleCreateGalleryShareLink}
         onSaveSelectionConfig={(shareLinkId, payload) => {
           if (!sharingGallery) {
-            throw new Error('Gallery not selected');
+            throw new Error(t('Gallery not selected'));
           }
           return shareLinkService.updateOwnerSelectionConfig(
             sharingGallery.id,

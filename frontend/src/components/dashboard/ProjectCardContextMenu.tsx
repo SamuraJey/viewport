@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 
 import { AppPopover } from '../ui/AppPopover';
+import { t } from '../../i18n';
 
 interface ProjectCardContextMenuProps {
   projectName: string;
@@ -63,7 +64,7 @@ export const ProjectCardContextMenu = ({
   onDelete,
 }: ProjectCardContextMenuProps) => (
   <AppPopover
-    buttonAriaLabel={`Project actions for ${projectName}`}
+    buttonAriaLabel={t('Project actions for {projectName}', { projectName })}
     buttonClassName={(open) =>
       `flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent dark:hover:bg-surface-dark-2 ${
         open ? 'bg-surface-2 text-text dark:bg-surface-dark-2' : ''
@@ -73,31 +74,31 @@ export const ProjectCardContextMenu = ({
     panelClassName="mt-2 w-60 rounded-xl border border-border/60 bg-surface p-1.5 shadow-lg dark:border-border/45 dark:bg-surface-dark"
     panelFocus
     panel={(close) => (
-      <div role="group" aria-label={`Actions for ${projectName}`}>
+      <div role="group" aria-label={t('Actions for {projectName}', { projectName })}>
         <MenuAction
           icon={Copy}
-          label="Copy latest share link"
+          label={t('Copy latest share link')}
           onClick={onCopyLink}
           close={close}
           disabled={!canCopyLink}
         />
         <MenuAction
           icon={ExternalLink}
-          label="Open project"
+          label={t('Open project')}
           onClick={onOpenProject}
           close={close}
         />
-        <MenuAction icon={Pencil} label="Rename project" onClick={onRename} close={close} />
-        <MenuAction icon={FolderPlus} label="Add gallery" onClick={onAddGallery} close={close} />
+        <MenuAction icon={Pencil} label={t('Rename project')} onClick={onRename} close={close} />
+        <MenuAction icon={FolderPlus} label={t('Add gallery')} onClick={onAddGallery} close={close} />
         <MenuAction
           icon={Share2}
-          label="Create share link"
+          label={t('Create share link')}
           onClick={onCreateShareLink}
           close={close}
         />
-        <MenuAction icon={Settings} label="Project settings" onClick={onSettings} close={close} />
+        <MenuAction icon={Settings} label={t('Project settings')} onClick={onSettings} close={close} />
         <div className="my-1 border-t border-border/45" />
-        <MenuAction icon={Trash2} label="Delete project" onClick={onDelete} close={close} danger />
+        <MenuAction icon={Trash2} label={t('Delete project')} onClick={onDelete} close={close} danger />
       </div>
     )}
   />

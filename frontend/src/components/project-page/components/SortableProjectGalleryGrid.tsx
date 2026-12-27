@@ -23,6 +23,7 @@ import { motion } from 'framer-motion';
 import type { ProjectGallerySummary } from '../../../types';
 import { containerVariants } from '../constants';
 import { describeGalleryDragStart } from '../projectGalleryDnd';
+import { t } from '../../../i18n';
 
 interface SortableProjectGalleryGridProps {
   galleries: ProjectGallerySummary[];
@@ -75,16 +76,16 @@ const SortableProjectGallery = ({
       {...listeners}
       disabled={disabled}
       className="inline-flex h-11 touch-none can-hover:h-9 cursor-grab items-center justify-center gap-1.5 rounded-xl border border-border/55 bg-surface-1 px-3 text-xs font-semibold text-muted shadow-xs transition-colors hover:border-accent/45 hover:text-accent focus:cursor-grabbing focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent dark:border-border/40 dark:bg-surface-dark-1 disabled:cursor-not-allowed disabled:opacity-45"
-      aria-label={`Move ${gallery.name}`}
-      title="Drag to change presentation order"
+      aria-label={t('Move {name}', { name: gallery.name })}
+      title={t('Drag to change presentation order')}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
       }}
     >
-      <span className="sr-only">Current position {index + 1}</span>
+      <span className="sr-only">{t('Current position')} {index + 1}</span>
       <GripVertical className="h-4 w-4" aria-hidden="true" />
-      Reorder
+      {t('Reorder')}
     </button>
   );
 
@@ -143,35 +144,29 @@ export const SortableProjectGalleryGrid = ({
       accessibility={{
         screenReaderInstructions: {
           draggable:
-            'Press space to pick up a gallery. Use arrow keys to move it. Press space again to drop, or escape to cancel.',
+            t('Press space to pick up a gallery. Use arrow keys to move it. Press space again to drop, or escape to cancel.'),
         },
         announcements: {
           onDragStart: ({ active }) => describeGalleryDragStart(galleries, active.id),
           onDragOver: ({ active, over }) => {
             if (!over) return undefined;
             const position = findGalleryPosition(galleries, over.id);
-            return `${findGallery(galleries, active.id)?.name ?? 'Gallery'} is over${
-              position ? ` position ${position} of ${galleries.length}` : ' another gallery'
-            }.`;
+            return t('{value1} is over{value2}.', { value1: findGallery(galleries, active.id)?.name ?? t('Gallery'), value2: position ? ` position ${position} of ${galleries.length}` : ' another gallery' });
           },
           onDragEnd: ({ active, over }) => {
-            const name = findGallery(galleries, active.id)?.name ?? 'Gallery';
-            if (!over) return `${name} was not moved.`;
+            const name = findGallery(galleries, active.id)?.name ?? t('Gallery');
+            if (!over) return t('{name} was not moved.', { name });
             if (active.id === over.id) {
-              return `${name} was returned to its original position.`;
+              return t('{name} was returned to its original position.', { name });
             }
             const position = findGalleryPosition(galleries, over.id);
             if (requiresConfirmation) {
-              return `${name} reorder requested${
-                position ? ` for position ${position} of ${galleries.length}` : ''
-              }. Confirm to apply it.`;
+              return t('{name} reorder requested{value2}. Confirm to apply it.', { name, value2: position ? ` for position ${position} of ${galleries.length}` : '' });
             }
-            return `${name} was dropped${
-              position ? ` at position ${position} of ${galleries.length}` : ''
-            }.`;
+            return t('{name} was dropped{value2}.', { name, value2: position ? ` at position ${position} of ${galleries.length}` : '' });
           },
           onDragCancel: ({ active }) =>
-            `Moving ${findGallery(galleries, active.id)?.name ?? 'gallery'} was cancelled.`,
+            t('Moving {value1} was cancelled.', { value1: findGallery(galleries, active.id)?.name ?? 'gallery' }),
         },
       }}
     >
@@ -217,12 +212,12 @@ export const SortableProjectGalleryGrid = ({
               )}
             </div>
             <div className="min-w-0 flex-1 pr-2">
-              <p className="text-xs font-semibold text-accent">Moving gallery</p>
+              <p className="text-xs font-semibold text-accent">{t('Moving gallery')}</p>
               <p className="mt-0.5 truncate font-oswald text-lg font-bold uppercase text-text">
                 {activeGallery.name}
               </p>
               <p className="mt-0.5 text-xs text-muted">
-                Position {findGalleryPosition(galleries, activeGallery.id)} of {galleries.length}
+                {t('Position')} {findGalleryPosition(galleries, activeGallery.id)} {t('of')} {galleries.length}
               </p>
             </div>
           </div>

@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+import { LanguageSelect } from '../components/LanguageSelect';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -222,7 +224,7 @@ export const PublicGalleryPage = () => {
           return;
         }
 
-        setSelectedPhotosError(handleApiError(err).message || 'Failed to load selected photos');
+        setSelectedPhotosError(t(handleApiError(err).message) || t('Failed to load selected photos'));
         setSelectedPhotos(
           orderedPhotoIds
             .map((photoId) => loadedPhotoMap.get(photoId))
@@ -351,13 +353,13 @@ export const PublicGalleryPage = () => {
       setDownloadError('');
       if (apiError.statusCode === 401) {
         setIsDownloadPasswordRequired(true);
-        setSharePasswordError('Password is required or incorrect. Please try again.');
+        setSharePasswordError(t('Password is required or incorrect. Please try again.'));
       } else {
         setIsDownloadExpired(true);
       }
       return;
     }
-    setDownloadError(apiError.message || 'Failed to download photos. Please try again.');
+    setDownloadError(t(apiError.message) || t('Failed to download photos. Please try again.'));
   }, [closeDownloadModal, closeLightbox]);
 
   const handleDownloadAll = useCallback(() => {
@@ -399,7 +401,7 @@ export const PublicGalleryPage = () => {
 
   const loadDownloadEstimate = useCallback(async (includeVideos: boolean) => {
     if (!downloadTarget || downloadTarget.routeKey !== currentDownloadRoute.current)
-      throw new Error('Download target is no longer available');
+      throw new Error(t('Download target is no longer available'));
     try {
       if (downloadTarget.kind === 'photo')
         return await shareLinkService.estimateSharedPhotoDownload(downloadTarget.shareId, downloadTarget.photoId);
@@ -416,7 +418,7 @@ export const PublicGalleryPage = () => {
 
   const executeDownload = useCallback(async (options: DownloadOptions) => {
     if (!downloadTarget || downloadTarget.routeKey !== currentDownloadRoute.current)
-      throw new Error('Download target is no longer available');
+      throw new Error(t('Download target is no longer available'));
     setDownloadError('');
     try {
       if (downloadTarget.kind === 'photo')
@@ -438,7 +440,7 @@ export const PublicGalleryPage = () => {
       if (!shareId) return;
       const password = sharePasswordDraft;
       if (!password.trim()) {
-        setSharePasswordError('Enter the password provided by the photographer.');
+        setSharePasswordError(t('Enter the password provided by the photographer.'));
         return;
       }
       setSharePasswordError('');
@@ -491,8 +493,8 @@ export const PublicGalleryPage = () => {
     selection.config?.is_enabled && selection.session && hasScrolledPastHero && !isFavoritesView,
   );
   const heroTitle = isProjectFolderView
-    ? folderShare?.project_name || projectGalleryTabs?.project_name || 'Public Project'
-    : folderShare?.gallery_name || 'Public Gallery';
+    ? folderShare?.project_name || projectGalleryTabs?.project_name || t('Public Project')
+    : folderShare?.gallery_name || t('Public Gallery');
   const heroDate = isProjectFolderView ? projectGalleryTabs?.date : folderShare?.date;
   const heroPhotographer = isProjectFolderView
     ? projectGalleryTabs?.photographer || folderShare?.photographer
@@ -506,8 +508,8 @@ export const PublicGalleryPage = () => {
       : `/share/${encodeURIComponent(shareId)}`;
     return new URL(canonicalPath, origin).toString();
   }, [galleryId, shareId]);
-  const shareSubject = `View ${heroTitle} on Viewport`;
-  const shareText = `Open ${heroTitle}, shared with you through Viewport.`;
+  const shareSubject = t('View {name} on Viewport', { name: heroTitle });
+  const shareText = t('Open {name}, shared with you through Viewport.', { name: heroTitle });
   const sharePayload = useMemo(
     () => ({ title: shareSubject, text: shareText, url: shareUrl }),
     [shareSubject, shareText, shareUrl],
@@ -615,19 +617,19 @@ export const PublicGalleryPage = () => {
       event.preventDefault();
       setStartFormError('');
       if (!startForm.client_name.trim()) {
-        setStartFormError('Please enter your name.');
+        setStartFormError(t('Please enter your name.'));
         return;
       }
       if (selection.config?.require_email && !startForm.client_email?.trim()) {
-        setStartFormError('Please enter your email.');
+        setStartFormError(t('Please enter your email.'));
         return;
       }
       if (selection.config?.require_phone && !startForm.client_phone?.trim()) {
-        setStartFormError('Please enter your phone number.');
+        setStartFormError(t('Please enter your phone number.'));
         return;
       }
       if (selection.config?.require_client_note && !startForm.client_note?.trim()) {
-        setStartFormError('Please add a short note.');
+        setStartFormError(t('Please add a short note.'));
         return;
       }
       void selection
@@ -641,7 +643,7 @@ export const PublicGalleryPage = () => {
           setStartForm(createInitialStartForm());
         })
         .catch((err) => {
-          setStartFormError(handleApiError(err).message || 'Failed to start session');
+          setStartFormError(t(handleApiError(err).message) || t('Failed to start session'));
         });
     },
     [selection, startForm],
@@ -677,15 +679,18 @@ export const PublicGalleryPage = () => {
   const shouldShowPasswordPrompt = isPasswordRequired || isDownloadPasswordRequired;
   useDocumentTitle(
     isFavoritesView
-      ? `${folderShare?.gallery_name || 'Favorites'} · Viewport`
+      ? `${folderShare?.gallery_name || t('Favorites')} · Viewport`
       : isProjectShare || isProjectFolderView
-        ? `${projectGalleryTabs?.project_name || folderShare?.project_name || 'Public Project'} · Viewport`
-        : `${folderShare?.gallery_name || 'Public Gallery'} · Viewport`,
+        ? `${projectGalleryTabs?.project_name || folderShare?.project_name || t('Public Project')} · Viewport`
+        : `${folderShare?.gallery_name || t('Public Gallery')} · Viewport`,
   );
 
   if (shouldShowPasswordPrompt) {
     return (
       <div className="min-h-screen bg-surface text-text">
+        <div className="fixed top-4 right-4 z-30 sm:top-6 sm:right-6">
+          <LanguageSelect />
+        </div>
         <SkipToContentLink targetId="main-content" />
         <main
           id="main-content"
@@ -701,12 +706,12 @@ export const PublicGalleryPage = () => {
                 <LockKeyhole className="h-6 w-6" aria-hidden="true" />
               </div>
               <div>
-                <h1 className="text-xl font-bold text-text">Password required</h1>
-                <p className="text-sm text-muted">Enter the password shared by the photographer.</p>
+                <h1 className="text-xl font-bold text-text">{t('Password required')}</h1>
+                <p className="text-sm text-muted">{t('Enter the password shared by the photographer.')}</p>
               </div>
             </div>
             <label className="block space-y-2 text-sm font-semibold text-text">
-              <span>Share password</span>
+              <span>{t('Share password')}</span>
               <input
                 type="password"
                 value={sharePasswordDraft}
@@ -717,7 +722,7 @@ export const PublicGalleryPage = () => {
             </label>
             {sharePasswordError || errorStatus === 401 ? (
               <p className="mt-3 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
-                {sharePasswordError || 'Password is required or incorrect. Please try again.'}
+                {sharePasswordError || t('Password is required or incorrect. Please try again.')}
               </p>
             ) : null}
             <button
@@ -725,7 +730,7 @@ export const PublicGalleryPage = () => {
               disabled={isVerifyingPassword}
               className="mt-5 inline-flex w-full items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isVerifyingPassword ? 'Checking…' : 'Unlock share'}
+              {isVerifyingPassword ? t('Checking…') : t('Unlock share')}
             </button>
           </form>
         </main>
@@ -736,6 +741,9 @@ export const PublicGalleryPage = () => {
   if (isInitialGalleryLoading) {
     return (
       <div className="min-h-screen bg-surface text-text">
+        <div className="fixed top-4 right-4 z-30 sm:top-6 sm:right-6">
+          <LanguageSelect />
+        </div>
         <SkipToContentLink targetId="main-content" />
         <main
           id="main-content"
@@ -745,10 +753,10 @@ export const PublicGalleryPage = () => {
           <div
             role="status"
             aria-live="polite"
-            aria-label="Loading gallery"
+            aria-label={t('Loading gallery')}
             className="rounded-2xl border border-border/50 bg-surface-1/70 px-5 py-4 text-sm font-medium text-muted shadow-xs"
           >
-            Loading gallery...
+            {t('Loading gallery...')}
           </div>
         </main>
       </div>
@@ -766,6 +774,9 @@ export const PublicGalleryPage = () => {
     if (projectShare.galleries.length === 0) {
       return (
         <div className="min-h-screen bg-surface text-text">
+          <div className="fixed top-4 right-4 z-30 sm:top-6 sm:right-6">
+            <LanguageSelect />
+          </div>
           <SkipToContentLink targetId="main-content" />
           <main
             id="main-content"
@@ -774,13 +785,13 @@ export const PublicGalleryPage = () => {
           >
             <div className="w-full rounded-3xl border border-border/50 bg-surface p-8 shadow-xs">
               <p className="text-xs font-semibold uppercase tracking-[0.24em] text-muted">
-                Project share
+                {t('Project share')}
               </p>
               <h1 className="mt-3 font-oswald text-4xl font-bold uppercase tracking-wide text-text">
-                {projectShare.project_name || 'Public Project'}
+                {projectShare.project_name || t('Public Project')}
               </h1>
               <p className="mt-3 text-sm text-muted">
-                No visible galleries are available in this project.
+                {t('No visible galleries are available in this project.')}
               </p>
             </div>
           </main>
@@ -790,6 +801,9 @@ export const PublicGalleryPage = () => {
 
     return (
       <div className="min-h-screen bg-surface text-text">
+        <div className="fixed top-4 right-4 z-30 sm:top-6 sm:right-6">
+          <LanguageSelect />
+        </div>
         <SkipToContentLink targetId="main-content" />
         <main
           id="main-content"
@@ -799,10 +813,10 @@ export const PublicGalleryPage = () => {
           <div
             role="status"
             aria-live="polite"
-            aria-label="Opening project gallery"
+            aria-label={t('Opening project gallery')}
             className="rounded-2xl border border-border/50 bg-surface-1/70 px-5 py-4 text-sm font-medium text-muted shadow-xs"
           >
-            Opening the first gallery…
+            {t('Opening the first gallery…')}
           </div>
         </main>
       </div>
@@ -826,13 +840,14 @@ export const PublicGalleryPage = () => {
         <button
           type="button"
           onClick={openShareDrawer}
-          aria-label={`Share ${heroTitle}`}
+          aria-label={t('Share {name}', { name: heroTitle })}
           className="inline-flex h-11 items-center gap-2 rounded-2xl border border-border/50 bg-surface/90 px-4 text-sm font-semibold text-text shadow-lg backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:border-accent/40 hover:text-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent"
         >
           <Share2 className="h-4 w-4" />
-          <span className="hidden sm:inline">Share</span>
+          <span className="hidden sm:inline">{t('Share')}</span>
         </button>
         <ReadabilitySettingsButton variant="public-gallery" />
+        <LanguageSelect />
       </div>
     </>
   );
@@ -844,15 +859,15 @@ export const PublicGalleryPage = () => {
       className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-3 py-2 text-sm font-semibold text-text hover:border-accent/40"
     >
       <ArrowLeft className="h-4 w-4" />
-      Back to gallery
+      {t('Back to gallery')}
     </button>
   ) : selection.config?.is_enabled ? (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <span className="font-medium text-text">
-        {selection.config.list_title || 'Favorites'}
+        {selection.config.list_title || t('Favorites')}
       </span>
       {selection.config.limit_enabled && selection.config.limit_value ? (
-        <span className="text-muted">Limit {selection.config.limit_value}</span>
+        <span className="text-muted">{t('Limit {count}', { count: selection.config.limit_value })}</span>
       ) : null}
     </div>
   ) : null;
@@ -865,10 +880,10 @@ export const PublicGalleryPage = () => {
           onClick={handleOpenFavorites}
           aria-label={
             selection.session
-              ? `Open favorites (${selection.session.selected_count} selected)`
-              : 'Start favorites'
+              ? t('Open favorites ({count} selected)', { count: selection.session.selected_count })
+              : t('Start favorites')
           }
-          title={selection.session ? 'Open favorites' : 'Start favorites'}
+          title={selection.session ? t('Open favorites') : t('Start favorites')}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${
             isFavoritesView
               ? 'bg-accent text-accent-foreground'
@@ -889,7 +904,7 @@ export const PublicGalleryPage = () => {
           className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-accent/40"
         >
           <Link2 className="h-4 w-4" />
-          {entryLinkCopied ? 'Link copied' : 'Entry link'}
+          {entryLinkCopied ? t('Link copied') : t('Entry link')}
         </button>
       ) : null}
 
@@ -899,7 +914,7 @@ export const PublicGalleryPage = () => {
           onClick={selection.startNewSession}
           className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-accent/40"
         >
-          New session
+          {t('New session')}
         </button>
       ) : null}
 
@@ -910,7 +925,7 @@ export const PublicGalleryPage = () => {
           className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-danger/40 hover:text-danger"
         >
           <LogOut className="h-4 w-4" />
-          Exit
+          {t('Exit')}
         </button>
       ) : null}
     </>
@@ -919,13 +934,13 @@ export const PublicGalleryPage = () => {
   const favorites = isFavoritesView ? (
     <div className="mb-8 rounded-3xl border border-border/50 bg-surface-1/70 p-6 text-center shadow-xs">
       <p className="text-xs font-semibold uppercase tracking-[0.24em] text-muted">
-        Favorites list
+        {t('Favorites list')}
       </p>
       <h2 className="mt-3 text-4xl font-semibold tracking-tight text-text">
-        {selection.config?.list_title || 'Selected photos'}
+        {selection.config?.list_title || t('Selected photos')}
       </h2>
       <p className="mt-3 text-sm text-muted">
-        {selection.session?.client_name || 'Anonymous guest'}
+        {selection.session?.client_name || t('Anonymous guest')}
         {selection.session?.status ? ` • ${getStatusLabel(selection.session.status)}` : ''}
       </p>
 
@@ -936,7 +951,7 @@ export const PublicGalleryPage = () => {
           className="inline-flex items-center gap-2 hover:text-accent"
         >
           <ArrowLeft className="h-4 w-4" />
-          Go to gallery
+          {t('Go to gallery')}
         </button>
         <button
           type="button"
@@ -946,7 +961,7 @@ export const PublicGalleryPage = () => {
           className="inline-flex items-center gap-2 hover:text-accent"
         >
           <Link2 className="h-4 w-4" />
-          {entryLinkCopied ? 'Link copied' : 'Entry link'}
+          {entryLinkCopied ? t('Link copied') : t('Entry link')}
         </button>
       </div>
 
@@ -961,8 +976,8 @@ export const PublicGalleryPage = () => {
             }}
             disabled={!selection.canMutateSession}
             className="min-h-28 w-full rounded-2xl border border-border/50 bg-surface px-4 py-3 text-sm text-text outline-none focus:border-accent disabled:cursor-not-allowed disabled:opacity-70"
-            placeholder="General note for selected photos"
-            aria-label="General note for selected photos"
+            placeholder={t('General note for selected photos')}
+            aria-label={t('General note for selected photos')}
           />
 
           <div className="flex flex-wrap items-center justify-center gap-3">
@@ -975,7 +990,7 @@ export const PublicGalleryPage = () => {
               className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60"
             >
               <CircleCheckBig className="h-4 w-4" />
-              Finish selection
+              {t('Finish selection')}
             </button>
             <button
               type="button"
@@ -983,7 +998,7 @@ export const PublicGalleryPage = () => {
               className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-5 py-3 text-sm font-semibold text-text hover:border-danger/40 hover:text-danger"
             >
               <LogOut className="h-4 w-4" />
-              Exit guest
+              {t('Exit guest')}
             </button>
           </div>
         </div>
@@ -994,7 +1009,7 @@ export const PublicGalleryPage = () => {
   const afterPhotos = (
     <>
       {isFavoritesView && isLoadingSelectedPhotos ? (
-        <div className="mt-4 text-center text-sm text-muted">Loading selected photos...</div>
+        <div className="mt-4 text-center text-sm text-muted">{t('Loading selected photos...')}</div>
       ) : null}
 
       {downloadError ? (
@@ -1054,7 +1069,7 @@ export const PublicGalleryPage = () => {
       afterPhotos={afterPhotos}
       footerLink={
         <Link to="/accessibility" className="font-semibold text-accent hover:underline">
-          Accessibility
+          {t('Accessibility')}
         </Link>
       }
     >
@@ -1071,10 +1086,10 @@ export const PublicGalleryPage = () => {
         >
           <form onSubmit={handleStartSelectionSubmit}>
             <AppDialogTitle className="text-lg font-semibold text-text">
-              Start selection
+              {t('Start selection')}
             </AppDialogTitle>
             <AppDialogDescription className="mt-2 text-sm text-muted">
-              Enter your details to begin selecting photos.
+              {t('Enter your details to begin selecting photos.')}
             </AppDialogDescription>
             <div className="mt-4 space-y-3">
               <div>
@@ -1082,7 +1097,7 @@ export const PublicGalleryPage = () => {
                   htmlFor="selection-client-name"
                   className="mb-1.5 block text-sm font-medium text-text"
                 >
-                  Your name
+                  {t('Your name')}
                 </label>
                 <input
                   id="selection-client-name"
@@ -1091,7 +1106,7 @@ export const PublicGalleryPage = () => {
                   onChange={(event) =>
                     setStartForm((prev) => ({ ...prev, client_name: event.target.value }))
                   }
-                  placeholder="Your name"
+                  placeholder={t('Your name')}
                   aria-invalid={startFormError ? 'true' : undefined}
                   aria-describedby={startFormError ? 'selection-start-error' : undefined}
                   className="w-full rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm text-text outline-none focus:border-accent"
@@ -1103,7 +1118,7 @@ export const PublicGalleryPage = () => {
                     htmlFor="selection-client-email"
                     className="mb-1.5 block text-sm font-medium text-text"
                   >
-                    Email
+                    {t('Email')}
                   </label>
                   <input
                     id="selection-client-email"
@@ -1112,7 +1127,7 @@ export const PublicGalleryPage = () => {
                     onChange={(event) =>
                       setStartForm((prev) => ({ ...prev, client_email: event.target.value }))
                     }
-                    placeholder="Email"
+                    placeholder={t('Email')}
                     aria-invalid={startFormError ? 'true' : undefined}
                     aria-describedby={startFormError ? 'selection-start-error' : undefined}
                     className="w-full rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm text-text outline-none focus:border-accent"
@@ -1125,7 +1140,7 @@ export const PublicGalleryPage = () => {
                     htmlFor="selection-client-phone"
                     className="mb-1.5 block text-sm font-medium text-text"
                   >
-                    Phone
+                    {t('Phone')}
                   </label>
                   <input
                     id="selection-client-phone"
@@ -1133,7 +1148,7 @@ export const PublicGalleryPage = () => {
                     onChange={(event) =>
                       setStartForm((prev) => ({ ...prev, client_phone: event.target.value }))
                     }
-                    placeholder="Phone"
+                    placeholder={t('Phone')}
                     aria-invalid={startFormError ? 'true' : undefined}
                     aria-describedby={startFormError ? 'selection-start-error' : undefined}
                     className="w-full rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm text-text outline-none focus:border-accent"
@@ -1146,7 +1161,7 @@ export const PublicGalleryPage = () => {
                     htmlFor="selection-client-note"
                     className="mb-1.5 block text-sm font-medium text-text"
                   >
-                    Note
+                    {t('Note')}
                   </label>
                   <textarea
                     id="selection-client-note"
@@ -1154,7 +1169,7 @@ export const PublicGalleryPage = () => {
                     onChange={(event) =>
                       setStartForm((prev) => ({ ...prev, client_note: event.target.value }))
                     }
-                    placeholder="Note"
+                    placeholder={t('Note')}
                     aria-invalid={startFormError ? 'true' : undefined}
                     aria-describedby={startFormError ? 'selection-start-error' : undefined}
                     className="w-full min-h-20 rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm text-text outline-none focus:border-accent"
@@ -1181,14 +1196,14 @@ export const PublicGalleryPage = () => {
                   }}
                   className="rounded-xl border border-border/50 px-3 py-2 text-sm font-semibold text-text"
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={selection.isMutating}
                   className="rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-foreground disabled:opacity-60"
                 >
-                  Continue
+                  {t('Continue')}
                 </button>
               </div>
             </div>
@@ -1225,7 +1240,7 @@ export const PublicGalleryPage = () => {
 
       <DownloadOptionsDialog
         open={downloadModal.isOpen}
-        title={downloadTarget?.kind === 'photo' ? 'Download photo' : 'Download files'}
+        title={downloadTarget?.kind === 'photo' ? t('Download photo') : t('Download files')}
         isArchive={downloadTarget?.kind !== 'photo'}
         onClose={closeDownload}
         loadEstimate={loadDownloadEstimate}

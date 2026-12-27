@@ -1,3 +1,4 @@
+import { locale, t } from '../../i18n';
 import {
   CircleCheckBig,
   Clock3,
@@ -82,6 +83,8 @@ export interface SelectionTabProps {
   onMutateSessionStatus: (sessionId: string, action: 'close' | 'reopen') => void | Promise<void>;
 }
 
+const requiredFieldsFormatter = new Intl.ListFormat(locale);
+
 export const SelectionTab = ({
   isProjectLink,
   selectionFlowStatus,
@@ -118,12 +121,12 @@ export const SelectionTab = ({
   onMutateSessionStatus,
 }: SelectionTabProps) => {
   const selectionLimitLabel = selectionConfigDraft?.limit_enabled
-    ? `Up to ${selectionConfigDraft.limit_value || savedSelectionLimitValue || '—'} photos`
-    : 'No photo limit';
+    ? t('Up to {limit} photos', { limit: selectionConfigDraft.limit_value ? numberFormatter.format(Number(selectionConfigDraft.limit_value)) : savedSelectionLimitValue ? numberFormatter.format(savedSelectionLimitValue) : '—' })
+    : t('No photo limit');
   const requiredClientFields = [
-    selectionConfigDraft?.require_email ? 'email' : null,
-    selectionConfigDraft?.require_phone ? 'phone' : null,
-    selectionConfigDraft?.require_client_note ? 'note' : null,
+    selectionConfigDraft?.require_email ? t('Email address') : null,
+    selectionConfigDraft?.require_phone ? t('Phone') : null,
+    selectionConfigDraft?.require_client_note ? t('Note') : null,
   ].filter((field): field is string => Boolean(field));
   const itemGroups =
     selectedSessionDetail && !isProjectLink
@@ -138,7 +141,7 @@ export const SelectionTab = ({
             <div className="max-w-3xl">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-2xl font-black tracking-tight text-text dark:text-accent-foreground">
-                  Photo Selection
+                  {t('Photo Selection')}
                 </h2>
                 <span
                   className={`rounded-full border px-2.5 py-1 text-xs font-bold uppercase tracking-wide ${
@@ -147,17 +150,16 @@ export const SelectionTab = ({
                       : 'border-border/50 bg-surface text-muted'
                   }`}
                 >
-                  {selectionIsEnabled ? 'Client selection enabled' : 'Selection disabled'}
+                  {selectionIsEnabled ? t('Client selection enabled') : t('Selection disabled')}
                 </span>
                 {selectionConfigHasChanges ? (
                   <span className="rounded-full border border-accent/25 bg-accent/10 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-accent">
-                    Unsaved changes
+                    {t('Unsaved changes')}
                   </span>
                 ) : null}
               </div>
               <p className="mt-2 text-sm leading-6 text-muted">
-                Manage selection configuration and per-client selection sessions. Start with the
-                client-facing rules, then review active sessions and export the final picks.
+                {t('Manage selection configuration and per-client selection sessions. Start with the client-facing rules, then review active sessions and export the final picks.')}
               </p>
               <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-muted">
                 <span className="rounded-full border border-border/50 bg-surface/80 px-3 py-1.5 dark:border-white/10 dark:bg-surface-dark/70">
@@ -165,16 +167,22 @@ export const SelectionTab = ({
                 </span>
                 <span className="rounded-full border border-border/50 bg-surface/80 px-3 py-1.5 dark:border-white/10 dark:bg-surface-dark/70">
                   {selectionConfigDraft?.allow_photo_comments
-                    ? 'Photo comments allowed'
-                    : 'Photo comments off'}
+                    ? t('Photo comments allowed')
+                    : t('Photo comments off')}
                 </span>
                 <span className="rounded-full border border-border/50 bg-surface/80 px-3 py-1.5 dark:border-white/10 dark:bg-surface-dark/70">
                   {requiredClientFields.length
-                    ? `Requires ${requiredClientFields.join(', ')}`
-                    : 'Name only required'}
+                    ? t('Requires {fields}', { fields: requiredFieldsFormatter.format(requiredClientFields) })
+                    : t('Name only required')}
                 </span>
                 <span className="rounded-full border border-border/50 bg-surface/80 px-3 py-1.5 capitalize dark:border-white/10 dark:bg-surface-dark/70">
-                  {selectionFlowStatus.replaceAll('_', ' ')} flow
+                  {selectionFlowStatus === 'submitted'
+                    ? t('Submitted flow')
+                    : selectionFlowStatus === 'in_progress'
+                      ? t('In progress flow')
+                      : selectionFlowStatus === 'closed'
+                        ? t('Closed flow')
+                        : t('Not started flow')}
                 </span>
               </div>
             </div>
@@ -182,7 +190,7 @@ export const SelectionTab = ({
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:min-w-56">
               <button
                 type="button"
-                aria-label="Save selection settings"
+                aria-label={t('Save selection settings')}
                 disabled={
                   isSavingSelectionConfig || !selectionConfigDraft || !selectionConfigHasChanges
                 }
@@ -192,7 +200,7 @@ export const SelectionTab = ({
                 className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-foreground transition-all duration-200 hover:bg-accent/90 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none"
               >
                 {isSavingSelectionConfig ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
-                {selectionConfigHasChanges ? 'Save selection settings' : 'Selection settings saved'}
+                {selectionConfigHasChanges ? t('Save selection settings') : t('Selection settings saved')}
               </button>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -204,7 +212,7 @@ export const SelectionTab = ({
                   className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-border/50 bg-surface px-3 py-2 text-sm font-bold text-text transition-all duration-200 hover:border-accent/40 hover:text-accent focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:bg-surface-dark/70 dark:text-accent-foreground motion-reduce:transition-none"
                 >
                   <Download className="h-4 w-4" />
-                  CSV
+                  {t('CSV')}
                 </button>
                 <button
                   type="button"
@@ -215,7 +223,7 @@ export const SelectionTab = ({
                   className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-border/50 bg-surface px-3 py-2 text-sm font-bold text-text transition-all duration-200 hover:border-accent/40 hover:text-accent focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:bg-surface-dark/70 dark:text-accent-foreground motion-reduce:transition-none"
                 >
                   <FileText className="h-4 w-4" />
-                  Lightroom
+                  {t('Lightroom')}
                 </button>
               </div>
               <button
@@ -227,7 +235,7 @@ export const SelectionTab = ({
                 className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-border/50 bg-surface/80 px-3 py-2 text-sm font-bold text-text transition-all duration-200 hover:border-accent/40 hover:text-accent focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:bg-surface-dark/70 dark:text-accent-foreground motion-reduce:transition-none"
               >
                 <RefreshCw className={`h-4 w-4 ${isSelectionLoading ? 'animate-spin' : ''}`} />
-                Refresh selection
+                {t('Refresh selection')}
               </button>
             </div>
           </div>
@@ -235,22 +243,22 @@ export const SelectionTab = ({
 
         <div className="rounded-3xl border border-border/50 bg-surface-1 p-5 dark:border-white/10 dark:bg-white/[0.035]">
           <p className="text-xs font-bold uppercase tracking-[0.14em] text-muted">
-            Photographer checklist
+            {t('Photographer checklist')}
           </p>
           <ol className="mt-4 space-y-3 text-sm text-muted">
             <li className="flex gap-3">
               <CircleCheckBig className="mt-0.5 h-4 w-4 shrink-0 text-success" />
               <span>
-                Confirm the public list title and limits before sending the link to clients.
+                {t('Confirm the public list title and limits before sending the link to clients.')}
               </span>
             </li>
             <li className="flex gap-3">
               <CircleCheckBig className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-              <span>Filter sessions by status to find unfinished or submitted selections.</span>
+              <span>{t('Filter sessions by status to find unfinished or submitted selections.')}</span>
             </li>
             <li className="flex gap-3">
               <CircleCheckBig className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-              <span>Export CSV for files or Lightroom text when the final session is ready.</span>
+              <span>{t('Export CSV for files or Lightroom text when the final session is ready.')}</span>
             </li>
           </ol>
         </div>
@@ -259,35 +267,35 @@ export const SelectionTab = ({
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <SelectionMetricCard
           icon={MousePointerClick}
-          label="Total sessions"
+          label={t('Total sessions')}
           value={selectionAggregate.total_sessions}
           hint="Client selection starts"
           tone={selectionAggregate.total_sessions > 0 ? 'accent' : 'neutral'}
         />
         <SelectionMetricCard
           icon={CircleCheckBig}
-          label="Submitted"
+          label={t('Submitted')}
           value={selectionAggregate.submitted_sessions}
           hint="Ready for review/export"
           tone={selectionAggregate.submitted_sessions > 0 ? 'success' : 'neutral'}
         />
         <SelectionMetricCard
           icon={Clock3}
-          label="In progress"
+          label={t('In progress')}
           value={selectionAggregate.in_progress_sessions}
           hint="May need a reminder"
           tone={selectionAggregate.in_progress_sessions > 0 ? 'warning' : 'neutral'}
         />
         <SelectionMetricCard
           icon={Lock}
-          label="Closed"
+          label={t('Closed')}
           value={selectionAggregate.closed_sessions}
           hint="Locked from clients"
           tone="neutral"
         />
         <SelectionMetricCard
           icon={ImageIcon}
-          label="Selected photos"
+          label={t('Selected photos')}
           value={selectionAggregate.selected_count}
           hint="Across all sessions"
           tone={selectionAggregate.selected_count > 0 ? 'success' : 'neutral'}
@@ -303,7 +311,7 @@ export const SelectionTab = ({
               onClick={onRetrySelectionLoad}
               className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-danger/30 px-3 py-2 text-xs font-bold transition-colors hover:bg-danger/10 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-danger"
             >
-              Retry selection load
+              {t('Retry selection load')}
             </button>
           ) : null}
         </div>
@@ -315,14 +323,14 @@ export const SelectionTab = ({
             <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <h3 className="text-sm font-bold uppercase tracking-wide text-text dark:text-accent-foreground">
-                  Client-facing rules
+                  {t('Client-facing rules')}
                 </h3>
                 <p className="text-sm text-muted">
-                  Changes stay local until you save, so it is safe to adjust multiple options.
+                  {t('Changes stay local until you save, so it is safe to adjust multiple options.')}
                 </p>
               </div>
               <span className="mt-2 rounded-full border border-border/50 bg-surface px-3 py-1 text-xs font-bold text-muted dark:border-white/10 dark:bg-surface-dark/70 sm:mt-0">
-                {selectionConfigHasChanges ? 'Review and save changes' : 'Settings are saved'}
+                {selectionConfigHasChanges ? t('Review and save changes') : t('Settings are saved')}
               </span>
             </div>
 
@@ -331,10 +339,10 @@ export const SelectionTab = ({
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="font-semibold text-text dark:text-accent-foreground">
-                      Enable selection
+                      {t('Enable selection')}
                     </p>
                     <p className="mt-1 text-xs leading-5 text-muted">
-                      Controls whether clients see and use the selection drawer.
+                      {t('Controls whether clients see and use the selection drawer.')}
                     </p>
                   </div>
                   <AppSwitch
@@ -342,17 +350,17 @@ export const SelectionTab = ({
                     onChange={(checked) => onSelectionConfigChange({ is_enabled: checked })}
                     className={SETTINGS_SWITCH_CLASS}
                     thumbClassName={SETTINGS_SWITCH_THUMB_CLASS}
-                    aria-label="Enable selection"
+                    aria-label={t('Enable selection')}
                   />
                 </div>
               </div>
 
               <label className="rounded-2xl border border-border/50 bg-surface px-4 py-3 text-sm dark:border-white/10 dark:bg-surface-dark/70">
                 <span className="font-semibold text-text dark:text-accent-foreground">
-                  List title
+                  {t('List title')}
                 </span>
                 <span className="mt-1 block text-xs leading-5 text-muted">
-                  The label clients see for their selected-photo list.
+                  {t('The label clients see for their selected-photo list.')}
                 </span>
                 <input
                   value={selectionConfigDraft.list_title}
@@ -365,10 +373,10 @@ export const SelectionTab = ({
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="font-semibold text-text dark:text-accent-foreground">
-                      Limit selection count
+                      {t('Limit selection count')}
                     </p>
                     <p className="mt-1 text-xs leading-5 text-muted">
-                      Prevent clients from over-picking when the package has a fixed allowance.
+                      {t('Prevent clients from over-picking when the package has a fixed allowance.')}
                     </p>
                   </div>
                   <AppSwitch
@@ -376,12 +384,12 @@ export const SelectionTab = ({
                     onChange={(checked) => onSelectionConfigChange({ limit_enabled: checked })}
                     className={SETTINGS_SWITCH_CLASS}
                     thumbClassName={SETTINGS_SWITCH_THUMB_CLASS}
-                    aria-label="Limit selection count"
+                    aria-label={t('Limit selection count')}
                   />
                 </div>
                 {selectionConfigDraft.limit_enabled ? (
                   <label className="mt-3 block">
-                    <span className="text-xs font-semibold text-muted">Maximum photos</span>
+                    <span className="text-xs font-semibold text-muted">{t('Maximum photos')}</span>
                     <input
                       type="number"
                       min={1}
@@ -399,10 +407,10 @@ export const SelectionTab = ({
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="font-semibold text-text dark:text-accent-foreground">
-                      Photo comments
+                      {t('Photo comments')}
                     </p>
                     <p className="mt-1 text-xs leading-5 text-muted">
-                      Let clients leave retouching notes next to individual photos.
+                      {t('Let clients leave retouching notes next to individual photos.')}
                     </p>
                   </div>
                   <AppSwitch
@@ -412,7 +420,7 @@ export const SelectionTab = ({
                     }
                     className={SETTINGS_SWITCH_CLASS}
                     thumbClassName={SETTINGS_SWITCH_THUMB_CLASS}
-                    aria-label="Photo comments"
+                    aria-label={t('Photo comments')}
                   />
                 </div>
               </div>
@@ -421,29 +429,29 @@ export const SelectionTab = ({
 
           <div className="rounded-3xl border border-border/50 bg-surface-1 p-4 dark:border-white/10 dark:bg-white/[0.035] sm:p-5">
             <h3 className="text-sm font-bold uppercase tracking-wide text-text dark:text-accent-foreground">
-              Required client details
+              {t('Required client details')}
             </h3>
             <p className="mt-1 text-sm text-muted">
-              Keep this lightweight unless you need contact details for delivery follow-up.
+              {t('Keep this lightweight unless you need contact details for delivery follow-up.')}
             </p>
             <div className="mt-4 space-y-3">
               {[
                 {
                   key: 'require_email' as const,
-                  label: 'Require email',
-                  hint: 'Best for sending final proofing updates.',
+                  label: t('Require email'),
+                  hint: t('Best for sending final proofing updates.'),
                   checked: selectionConfigDraft.require_email,
                 },
                 {
                   key: 'require_phone' as const,
-                  label: 'Require phone',
-                  hint: 'Useful for urgent client follow-up.',
+                  label: t('Require phone'),
+                  hint: t('Useful for urgent client follow-up.'),
                   checked: selectionConfigDraft.require_phone,
                 },
                 {
                   key: 'require_client_note' as const,
-                  label: 'Require note',
-                  hint: 'Ask for overall instructions before submit.',
+                  label: t('Require note'),
+                  hint: t('Ask for overall instructions before submit.'),
                   checked: selectionConfigDraft.require_client_note,
                 },
               ].map((field) => (
@@ -471,8 +479,7 @@ export const SelectionTab = ({
         </div>
       ) : (
         <div className="rounded-2xl border border-border/50 bg-surface-1 p-5 text-sm text-muted dark:border-white/10 dark:bg-white/[0.035]">
-          Selection settings are unavailable. Refresh the selection data or check whether this link
-          still exists.
+          {t('Selection settings are unavailable. Refresh the selection data or check whether this link still exists.')}
         </div>
       )}
 
@@ -483,33 +490,33 @@ export const SelectionTab = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold uppercase tracking-wide text-text dark:text-accent-foreground">
-                    Sessions
+                    {t('Sessions')}
                   </h3>
                   <p className="text-sm text-muted">
-                    Search by client, contact, note, or status before opening a session.
+                    {t('Search by client, contact, note, or status before opening a session.')}
                   </p>
                 </div>
                 {isSelectionLoading ? (
                   <span className="inline-flex items-center gap-2 text-sm text-muted">
                     <LoaderCircle className="h-4 w-4 animate-spin" />
-                    Loading selection...
+                    {t('Loading selection...')}
                   </span>
                 ) : null}
               </div>
 
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_12rem_13rem]">
                 <label className="relative block sm:col-span-2 xl:col-span-1">
-                  <span className="sr-only">Search sessions</span>
+                  <span className="sr-only">{t('Search sessions')}</span>
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
                   <input
                     value={sessionSearch}
                     onChange={(event) => onSessionSearchChange(event.target.value)}
-                    placeholder="Search client, email, phone, note..."
+                    placeholder={t('Search client, email, phone, note...')}
                     className="w-full rounded-xl border border-border/50 bg-surface px-9 py-2 text-sm text-text outline-none transition-colors placeholder:text-muted/75 focus:border-accent focus:ring-2 focus:ring-accent/15 dark:border-white/10 dark:bg-surface-dark dark:text-accent-foreground"
                   />
                 </label>
                 <label className="block">
-                  <span className="sr-only">Filter sessions by status</span>
+                  <span className="sr-only">{t('Filter sessions by status')}</span>
                   <select
                     value={sessionStatusFilter}
                     onChange={(event) =>
@@ -519,14 +526,14 @@ export const SelectionTab = ({
                     }
                     className="w-full cursor-pointer rounded-xl border border-border/50 bg-surface px-3 py-2 text-sm font-semibold text-text outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/15 dark:border-white/10 dark:bg-surface-dark dark:text-accent-foreground"
                   >
-                    <option value="all">All statuses</option>
-                    <option value="in_progress">In progress</option>
-                    <option value="submitted">Submitted</option>
-                    <option value="closed">Closed</option>
+                    <option value="all">{t('All statuses')}</option>
+                    <option value="in_progress">{t('In progress')}</option>
+                    <option value="submitted">{t('Submitted')}</option>
+                    <option value="closed">{t('Closed')}</option>
                   </select>
                 </label>
                 <label className="block">
-                  <span className="sr-only">Sort selection sessions</span>
+                  <span className="sr-only">{t('Sort selection sessions')}</span>
                   <select
                     value={sessionSort}
                     onChange={(event) =>
@@ -534,10 +541,10 @@ export const SelectionTab = ({
                     }
                     className="w-full cursor-pointer rounded-xl border border-border/50 bg-surface px-3 py-2 text-sm font-semibold text-text outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/15 dark:border-white/10 dark:bg-surface-dark dark:text-accent-foreground"
                   >
-                    <option value="recent">Recent activity</option>
-                    <option value="oldest">Oldest activity</option>
-                    <option value="client_name">Client name A–Z</option>
-                    <option value="selected_count">Selected count</option>
+                    <option value="recent">{t('Recent activity')}</option>
+                    <option value="oldest">{t('Oldest activity')}</option>
+                    <option value="client_name">{t('Client name A–Z')}</option>
+                    <option value="selected_count">{t('Selected count')}</option>
                   </select>
                 </label>
               </div>
@@ -548,7 +555,7 @@ export const SelectionTab = ({
             visibleSessions.length > 0 ? (
               <div
                 role="list"
-                aria-label="Selection sessions"
+                aria-label={t('Selection sessions')}
                 className="max-h-136 overflow-auto p-2"
               >
                 {visibleSessions.map((session) => {
@@ -566,14 +573,14 @@ export const SelectionTab = ({
                       <button
                         type="button"
                         onClick={() => onSelectSession(session.id)}
-                        aria-label={`Open selection session for ${session.client_name || 'Unnamed client'}`}
+                        aria-label={t('Open selection session for {name}', { name: session.client_name || t('Unnamed client') })}
                         className="w-full cursor-pointer px-4 py-3 text-left focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent"
                         aria-pressed={active}
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="truncate font-bold text-text dark:text-accent-foreground">
-                              {session.client_name || 'Unnamed client'}
+                              {session.client_name || t('Unnamed client')}
                             </p>
                             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
                               {session.client_email ? (
@@ -595,13 +602,10 @@ export const SelectionTab = ({
                         </div>
                         <div className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-2">
                           <span className="rounded-xl border border-border/50 bg-surface px-3 py-2 dark:border-white/10 dark:bg-surface-dark/70">
-                            <strong className="text-text dark:text-accent-foreground">
-                              {numberFormatter.format(session.selected_count)}
-                            </strong>{' '}
-                            selected
+                            {t('{count} selected', { count: session.selected_count })}
                           </span>
                           <span className="rounded-xl border border-border/50 bg-surface px-3 py-2 dark:border-white/10 dark:bg-surface-dark/70">
-                            Updated {formatDateTime(session.updated_at)}
+                            {t('Updated {date}', { date: formatDateTime(session.updated_at) })}
                           </span>
                         </div>
                         {session.client_note ? (
@@ -621,7 +625,7 @@ export const SelectionTab = ({
                             className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-success/40 bg-success/10 px-2.5 py-1.5 text-xs font-bold text-success transition-colors hover:bg-success/15 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-success disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <LockOpen className="h-3.5 w-3.5" />
-                            Reopen
+                            {t('Reopen')}
                           </button>
                         ) : (
                           <button
@@ -633,7 +637,7 @@ export const SelectionTab = ({
                             className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-xs font-bold text-danger transition-colors hover:bg-danger/15 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-danger disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <Lock className="h-3.5 w-3.5" />
-                            Close
+                            {t('Close')}
                           </button>
                         )}
                       </div>
@@ -645,10 +649,10 @@ export const SelectionTab = ({
               <div className="p-6 text-center">
                 <Search className="mx-auto h-8 w-8 text-muted" />
                 <p className="mt-3 font-semibold text-text dark:text-accent-foreground">
-                  No sessions match your filters
+                  {t('No sessions match your filters')}
                 </p>
                 <p className="mt-1 text-sm text-muted">
-                  Clear the search or switch back to all statuses.
+                  {t('Clear the search or switch back to all statuses.')}
                 </p>
               </div>
             )
@@ -656,11 +660,10 @@ export const SelectionTab = ({
             <div className="p-6 text-center">
               <MousePointerClick className="mx-auto h-8 w-8 text-muted" />
               <p className="mt-3 font-semibold text-text dark:text-accent-foreground">
-                Selection sessions have not been started yet.
+                {t('Selection sessions have not been started yet.')}
               </p>
               <p className="mt-1 text-sm text-muted">
-                Once a client opens the public link and starts selecting, their session will appear
-                here automatically.
+                {t('Once a client opens the public link and starts selecting, their session will appear here automatically.')}
               </p>
             </div>
           )}
@@ -670,10 +673,10 @@ export const SelectionTab = ({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold uppercase tracking-wide text-text dark:text-accent-foreground">
-                Selected session detail
+                {t('Selected session detail')}
               </h3>
               <p className="text-sm text-muted">
-                Inspect chosen files, comments, and gallery context before exporting.
+                {t('Inspect chosen files, comments, and gallery context before exporting.')}
               </p>
             </div>
             {selectedSessionDetail ? (
@@ -689,7 +692,7 @@ export const SelectionTab = ({
                     <p className="text-lg font-bold text-text dark:text-accent-foreground">
                       {selectedSessionDetail.client_name ||
                         selectedSessionPreview?.client_name ||
-                        'Unnamed client'}
+                        t('Unnamed client')}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted">
                       {selectedSessionDetail.client_email ? (
@@ -704,9 +707,9 @@ export const SelectionTab = ({
                           {selectedSessionDetail.client_phone}
                         </span>
                       ) : null}
-                      <span>Updated {formatDateTime(selectedSessionDetail.updated_at)}</span>
+                      <span>{t('Updated {date}', { date: formatDateTime(selectedSessionDetail.updated_at) })}</span>
                       {selectedSessionDetail.submitted_at ? (
-                        <span>Submitted {formatDateTime(selectedSessionDetail.submitted_at)}</span>
+                        <span>{t('Submitted {date}', { date: formatDateTime(selectedSessionDetail.submitted_at) })}</span>
                       ) : null}
                     </div>
                   </div>
@@ -714,14 +717,14 @@ export const SelectionTab = ({
                     <p className="text-2xl font-black leading-none">
                       {numberFormatter.format(selectedSessionDetail.selected_count)}
                     </p>
-                    <p className="text-xs font-bold uppercase tracking-wide">selected</p>
+                    <p className="text-xs font-bold uppercase tracking-wide">{t('selected')}</p>
                   </div>
                 </div>
                 {selectedSessionDetail.client_note ? (
                   <div className="mt-4 rounded-2xl border border-border/50 bg-surface-1 p-3 dark:border-white/10 dark:bg-white/[0.035]">
                     <p className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-muted">
                       <MessageSquareText className="h-3.5 w-3.5" />
-                      Client note
+                      {t('Client note')}
                     </p>
                     <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-text dark:text-accent-foreground">
                       {selectedSessionDetail.client_note}
@@ -743,7 +746,7 @@ export const SelectionTab = ({
                             {group.galleryName}
                           </p>
                           <span className="rounded-full border border-border/50 bg-surface-1 px-2.5 py-1 text-xs font-bold text-muted dark:border-white/10 dark:bg-white/[0.035]">
-                            {group.items.length} photo{group.items.length === 1 ? '' : 's'}
+                            {t(group.items.length === 1 ? t('{count} photo') : t('{count} photos'), { count: group.items.length })}
                           </span>
                         </div>
                       ) : null}
@@ -758,7 +761,7 @@ export const SelectionTab = ({
                               {item.photo_thumbnail_url ? (
                                 <img
                                   src={item.photo_thumbnail_url}
-                                  alt={item.photo_display_name || 'Selected photo thumbnail'}
+                                  alt={item.photo_display_name || t('Selected photo thumbnail')}
                                   className="h-full w-full object-cover"
                                   loading="lazy"
                                 />
@@ -771,7 +774,7 @@ export const SelectionTab = ({
                                 {item.photo_display_name || item.photo_id}
                               </p>
                               <p className="mt-1 text-muted">
-                                Selected {formatDateTime(item.selected_at)}
+                                {t('Selected')} {formatDateTime(item.selected_at)}
                               </p>
                               {item.comment ? (
                                 <p className="mt-2 rounded-xl border border-border/50 bg-surface px-3 py-2 leading-5 text-muted dark:border-white/10 dark:bg-surface-dark/70">
@@ -788,10 +791,10 @@ export const SelectionTab = ({
                   <div className="rounded-2xl border border-border/50 bg-surface p-6 text-center dark:border-white/10 dark:bg-surface-dark/70">
                     <ImageIcon className="mx-auto h-8 w-8 text-muted" />
                     <p className="mt-3 font-semibold text-text dark:text-accent-foreground">
-                      No selected photos in this session.
+                      {t('No selected photos in this session.')}
                     </p>
                     <p className="mt-1 text-sm text-muted">
-                      Keep this session open or remind the client to choose favorites.
+                      {t('Keep this session open or remind the client to choose favorites.')}
                     </p>
                   </div>
                 )}
@@ -801,11 +804,10 @@ export const SelectionTab = ({
             <div className="mt-4 rounded-2xl border border-border/50 bg-surface p-6 text-center dark:border-white/10 dark:bg-surface-dark/70">
               <MousePointerClick className="mx-auto h-8 w-8 text-muted" />
               <p className="mt-3 font-semibold text-text dark:text-accent-foreground">
-                Select a session to inspect chosen photos.
+                {t('Select a session to inspect chosen photos.')}
               </p>
               <p className="mt-1 text-sm text-muted">
-                The first available session is selected automatically after loading. Use the session
-                list when you need another client.
+                {t('The first available session is selected automatically after loading. Use the session list when you need another client.')}
               </p>
             </div>
           )}

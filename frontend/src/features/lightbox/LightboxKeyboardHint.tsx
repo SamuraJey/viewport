@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Keyboard } from 'lucide-react';
+import { t } from '../../i18n';
 
 interface LightboxKeyboardHintProps {
   isOpen: boolean;
@@ -72,7 +73,7 @@ export const LightboxKeyboardHint = ({ isOpen }: LightboxKeyboardHintProps) => {
     >
       <span className="inline-flex items-center gap-2">
         <Keyboard className="h-4 w-4" aria-hidden="true" />
-        <span>← → to navigate • Esc to close</span>
+        <span>{t('← → to navigate • Esc to close')}</span>
       </span>
     </div>
   );

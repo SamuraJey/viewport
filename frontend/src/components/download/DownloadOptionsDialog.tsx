@@ -3,6 +3,7 @@ import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog
 import { formatFileSize } from '../../lib/utils';
 import { handleApiError } from '../../lib/errorHandling';
 import type { DownloadEstimate, DownloadOptions, DownloadQuality } from '../../types/download';
+import { t } from '../../i18n';
 
 interface DownloadOptionsDialogProps {
   open: boolean;
@@ -57,7 +58,7 @@ const DownloadOptionsContent = ({
       (reason: unknown) => {
         if (!current) return;
         setEstimateResult({
-          loadEstimate, includeVideos, retry, estimate: null, error: handleApiError(reason).message,
+          loadEstimate, includeVideos, retry, estimate: null, error: t(handleApiError(reason).message),
         });
       },
     );
@@ -78,7 +79,7 @@ const DownloadOptionsContent = ({
   const confirmDisabled = loading || downloading || !estimate || empty ||
     (!videoOnly && quality === 'publication' && publicationUnavailable);
   const sizeLabel = (bytes: number | null | undefined) =>
-    bytes === null || bytes === undefined ? 'Unavailable' : `${isArchive ? 'Approx. ' : ''}${formatFileSize(bytes)}`;
+    bytes === null || bytes === undefined ? t('Unavailable') : `${isArchive ? t('Approx. ') : ''}${formatFileSize(bytes)}`;
 
   const confirm = async () => {
     if (confirmDisabled) return;
@@ -88,7 +89,7 @@ const DownloadOptionsContent = ({
       await onDownload({ quality: videoOnly ? 'original' : quality, includeVideos });
       if (mounted.current) onClose();
     } catch (reason) {
-      if (mounted.current) setDownloadError(handleApiError(reason).message);
+      if (mounted.current) setDownloadError(t(handleApiError(reason).message));
     } finally {
       if (mounted.current) setDownloading(false);
     }
@@ -98,15 +99,15 @@ const DownloadOptionsContent = ({
     <AppDialog open onClose={onClose} size="sm" panelClassName="rounded-3xl bg-surface p-5 text-text shadow-xl sm:p-6">
       <AppDialogTitle className="text-xl font-semibold text-text">{title}</AppDialogTitle>
       <AppDialogDescription className="mt-2 text-sm text-muted">
-        Choose the files that suit your download.
+        {t('Choose the files that suit your download.')}
       </AppDialogDescription>
       <div className="mt-5 space-y-4" aria-busy={loading}>
         {!videoOnly ? (
           <fieldset disabled={downloading} className="space-y-2">
-            <legend className="sr-only">Download quality</legend>
+            <legend className="sr-only">{t('Download quality')}</legend>
             {([
-              ['original', 'Full size', 'Full-resolution files for printing', estimate?.original_size_bytes],
-              ['publication', 'For publishing', 'JPEG · up to 2048 px · sRGB', estimate?.publication_size_bytes],
+              ['original', t('Full size'), t('Full-resolution files for printing'), estimate?.original_size_bytes],
+              ['publication', t('For publishing'), t('JPEG · up to 2048 px · sRGB'), estimate?.publication_size_bytes],
             ] as const).map(([value, label, description, bytes]) => (
               <label key={value} htmlFor={`${radioName}-${value}`} aria-label={label} className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border p-3 ${quality === value ? 'border-accent bg-accent/5' : 'border-border/60'} ${value === 'publication' && publicationUnavailable ? 'cursor-not-allowed opacity-60' : ''}`}>
                 <input id={`${radioName}-${value}`} type="radio" name={radioName} value={value} checked={quality === value}
@@ -116,7 +117,7 @@ const DownloadOptionsContent = ({
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm font-semibold">
                     <span>{label}</span>
-                    <span id={`${radioName}-${value}-size`} className="tabular-nums text-muted">{loading ? 'Estimating…' : sizeLabel(bytes)}</span>
+                    <span id={`${radioName}-${value}-size`} className="tabular-nums text-muted">{loading ? t('Estimating…') : sizeLabel(bytes)}</span>
                   </span>
                   <span id={`${radioName}-${value}-description`} className="mt-1 block text-sm text-muted">{description}</span>
                 </span>
@@ -129,32 +130,32 @@ const DownloadOptionsContent = ({
             <input type="checkbox" checked={includeVideos} disabled={downloading}
               onChange={(event) => { setDownloadError(''); setIncludeVideos(event.target.checked); }}
               className="mt-1 !h-4 !min-h-0 w-4 shrink-0 accent-accent" />
-            <span className="text-sm font-semibold">Include videos
-              <span className="mt-1 block font-normal text-muted">Videos are included at their original quality</span>
+            <span className="text-sm font-semibold">{t('Include videos')}
+              <span className="mt-1 block font-normal text-muted">{t('Videos are included at their original quality')}</span>
             </span>
           </label>
         ) : null}
-        {loading ? <p role="status" aria-label="Loading download estimate" className="text-sm text-muted">Loading download estimate…</p> : null}
+        {loading ? <p role="status" aria-label={t('Loading download estimate')} className="text-sm text-muted">{t('Loading download estimate…')}</p> : null}
         {!loading && estimate && !empty ? (
-          <p className="text-sm text-muted">{estimate.image_count} {estimate.image_count === 1 ? 'photo' : 'photos'} · {estimate.video_count} {estimate.video_count === 1 ? 'video' : 'videos'}{videoOnly ? ` · ${sizeLabel(estimate.original_size_bytes)}` : ''}</p>
+          <p className="text-sm text-muted">{estimate.image_count} {estimate.image_count === 1 ? t('photo') : 'photos'} · {estimate.video_count} {estimate.video_count === 1 ? 'video' : 'videos'}{videoOnly ? ` · ${sizeLabel(estimate.original_size_bytes)}` : ''}</p>
         ) : null}
         {!loading && estimate && estimate.publication_pending_count > 0 ? (
-          <p className="text-sm text-muted">{estimate.publication_pending_count} {estimate.publication_pending_count === 1 ? 'photo unavailable' : 'photos unavailable'} for publishing. Publishing files are not available yet. Full-size files remain available.</p>
+          <p className="text-sm text-muted">{estimate.publication_pending_count} {estimate.publication_pending_count === 1 ? 'photo unavailable' : 'photos unavailable'} {t('for publishing. Publishing files are not available yet. Full-size files remain available.')}</p>
         ) : null}
-        {!loading && empty ? <p role="status" className="text-sm text-muted">No downloadable files</p> : null}
+        {!loading && empty ? <p role="status" className="text-sm text-muted">{t('No downloadable files')}</p> : null}
         {error ? (
           <div role="alert" className="rounded-xl bg-danger/10 p-3 text-sm text-danger">
             <p>{error}</p>
-            {!estimate ? <button type="button" onClick={() => setRetry((value) => value + 1)} className="mt-2 min-h-11 underline underline-offset-4">Retry estimate</button> : null}
+            {!estimate ? <button type="button" onClick={() => setRetry((value) => value + 1)} className="mt-2 min-h-11 underline underline-offset-4">{t('Retry estimate')}</button> : null}
           </div>
         ) : null}
-        {isDemo ? <p className="text-sm text-muted">Demo: sizes and archive downloads are simulated. Sample photo downloads do not demonstrate the publishing JPEG profile.</p> : null}
+        {isDemo ? <p className="text-sm text-muted">{t('Demo: sizes and archive downloads are simulated. Sample photo downloads do not demonstrate the publishing JPEG profile.')}</p> : null}
       </div>
       <div className="mt-6 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="min-h-11 rounded-xl border border-border/60 px-4 text-sm font-semibold text-text hover:bg-surface-1">Cancel</button>
+        <button type="button" onClick={onClose} className="min-h-11 rounded-xl border border-border/60 px-4 text-sm font-semibold text-text hover:bg-surface-1">{t('Cancel')}</button>
         <button type="button" disabled={confirmDisabled} onClick={() => { void confirm(); }}
           className="min-h-11 rounded-xl bg-accent px-5 text-sm font-semibold text-accent-foreground hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50">
-          {downloading ? 'Starting download…' : 'Download'}
+          {downloading ? t('Starting download…') : t('Download')}
         </button>
       </div>
     </AppDialog>

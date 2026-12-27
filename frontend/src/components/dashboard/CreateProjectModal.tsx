@@ -4,6 +4,7 @@ import { FolderPlus, LoaderCircle } from 'lucide-react';
 import { GALLERY_NAME_MAX_LENGTH } from '../../constants/gallery';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog';
 import { CalendarField } from '../ui/CalendarField';
+import { t } from '../../i18n';
 
 interface CreateProjectModalProps {
   isOpen: boolean;
@@ -56,10 +57,10 @@ export const CreateProjectModal = ({
             </span>
             <div>
               <AppDialogTitle className="mt-1 font-oswald text-xl font-bold uppercase tracking-wide text-text sm:text-2xl">
-                New project
+                {t('New project')}
               </AppDialogTitle>
               <AppDialogDescription className="mobile-dialog-detail mt-1 text-sm leading-6 text-muted">
-                Create a project to organize and share your galleries.
+                {t('Create a project to organize and share your galleries.')}
               </AppDialogDescription>
             </div>
           </div>
@@ -72,7 +73,7 @@ export const CreateProjectModal = ({
                 htmlFor="project-name-input"
                 className="mb-1.5 block text-xs font-bold uppercase tracking-[0.16em] text-muted"
               >
-                Project name
+                {t('Project name')}
               </label>
               <input
                 id="project-name-input"
@@ -83,7 +84,7 @@ export const CreateProjectModal = ({
                 aria-describedby="project-name-limit"
                 onChange={(event) => onNameChange(event.target.value)}
                 className="h-12 w-full rounded-2xl border border-border/45 bg-surface-1 px-4 text-sm font-semibold text-text outline-none transition-colors placeholder:text-muted/70 hover:border-accent/45 focus:border-accent dark:border-border/30 dark:bg-surface-dark-1"
-                placeholder="Project name"
+                placeholder={t('Project name')}
               />
               <p
                 id="project-name-limit"
@@ -92,7 +93,10 @@ export const CreateProjectModal = ({
                 }`}
                 aria-live="polite"
               >
-                Up to {GALLERY_NAME_MAX_LENGTH} characters. {charsLeft} left.
+                {t('Up to {limit} characters. {remaining} left.', {
+                  limit: GALLERY_NAME_MAX_LENGTH,
+                  remaining: charsLeft,
+                })}
               </p>
             </div>
 
@@ -101,11 +105,11 @@ export const CreateProjectModal = ({
                 className="mb-1.5 block text-xs font-bold uppercase tracking-[0.16em] text-muted"
                 htmlFor="project-shooting-date-input"
               >
-                Project date
+                {t('Project date')}
               </label>
               <CalendarField
                 id="project-shooting-date-input"
-                label="Project date"
+                label={t('Project date')}
                 value={shootingDate}
                 onChange={onShootingDateChange}
               />
@@ -125,7 +129,7 @@ export const CreateProjectModal = ({
             disabled={isCreating}
             className="rounded-xl border border-border/40 bg-surface px-4 py-2.5 text-sm font-semibold text-text transition-all duration-200 hover:bg-surface-2 disabled:opacity-50 dark:bg-surface-dark dark:hover:bg-surface-dark-2"
           >
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             type="submit"
@@ -133,7 +137,7 @@ export const CreateProjectModal = ({
             className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 disabled:hover:shadow-none"
           >
             {isCreating && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
-            {isCreating ? 'Creating…' : 'Create Project'}
+            {isCreating ? t('Creating…') : t('Create Project')}
           </button>
         </div>
       </form>

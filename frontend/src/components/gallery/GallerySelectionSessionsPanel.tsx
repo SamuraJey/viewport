@@ -1,3 +1,4 @@
+import { locale, t } from '../../i18n';
 import { memo, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, List, LoaderCircle, Lock, LockOpen } from 'lucide-react';
 import { PaginationControls } from '../PaginationControls';
@@ -48,7 +49,7 @@ const FavoriteSelectionGridItem = memo(({ item, thumbnailSrc }: FavoriteSelectio
         />
       ) : (
         <div className="flex h-full items-center justify-center text-xs font-medium text-muted">
-          No preview
+          {t('No preview')}
         </div>
       )}
     </div>
@@ -56,7 +57,7 @@ const FavoriteSelectionGridItem = memo(({ item, thumbnailSrc }: FavoriteSelectio
       <p className="truncate text-sm font-semibold text-text">
         {item.photo_display_name || item.photo_id}
       </p>
-      <p className="text-xs text-muted">Selected: {new Date(item.selected_at).toLocaleString()}</p>
+      <p className="text-xs text-muted">{t('Selected:')} {new Date(item.selected_at).toLocaleString(locale)}</p>
       {item.comment ? <p className="line-clamp-2 text-xs text-muted">{item.comment}</p> : null}
     </div>
   </article>
@@ -75,7 +76,7 @@ const FavoriteSelectionListItem = memo(({ item, thumbnailSrc }: FavoriteSelectio
         />
       ) : (
         <div className="flex h-full items-center justify-center text-[11px] font-medium text-muted">
-          No preview
+          {t('No preview')}
         </div>
       )}
     </div>
@@ -84,9 +85,9 @@ const FavoriteSelectionListItem = memo(({ item, thumbnailSrc }: FavoriteSelectio
         {item.photo_display_name || item.photo_id}
       </p>
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
-        <span>Selected: {new Date(item.selected_at).toLocaleString()}</span>
-        <span>Updated: {new Date(item.updated_at).toLocaleString()}</span>
-        <span className="font-mono">ID: {item.photo_id}</span>
+        <span>{t('Selected:')} {new Date(item.selected_at).toLocaleString(locale)}</span>
+        <span>{t('Updated:')} {new Date(item.updated_at).toLocaleString(locale)}</span>
+        <span className="font-mono">{t('ID:')} {item.photo_id}</span>
       </div>
       {item.comment ? <p className="mt-1 truncate text-xs text-muted">{item.comment}</p> : null}
     </div>
@@ -230,28 +231,28 @@ export const GallerySelectionSessionsPanel = ({
     <div className="text-sm text-muted">
       <span className="inline-flex items-center gap-2">
         <LoaderCircle className="h-4 w-4 animate-spin" />
-        Loading selected list...
+        {t('Loading selected list...')}
       </span>
     </div>
   ) : activeUserTab && selectedSession ? (
     <div className="space-y-4">
       <div className="grid gap-2 sm:grid-cols-4">
         <div className="rounded-lg border border-border/40 bg-surface px-3 py-2">
-          <p className="text-xs text-muted">Client</p>
+          <p className="text-xs text-muted">{t('Client')}</p>
           <p className="font-semibold text-text">{activeUserTab.clientName}</p>
         </div>
         <div className="rounded-lg border border-border/40 bg-surface px-3 py-2">
-          <p className="text-xs text-muted">Selected photos</p>
-          <p className="font-semibold text-text">{activeUserTab.selectedCount}</p>
+          <p className="text-xs text-muted">{t('Selected photos')}</p>
+          <p className="font-semibold text-text">{activeUserTab.selectedCount.toLocaleString(locale)}</p>
         </div>
         <div className="rounded-lg border border-border/40 bg-surface px-3 py-2">
-          <p className="text-xs text-muted">Sessions</p>
-          <p className="font-semibold text-text">{activeUserTab.sessionCount}</p>
+          <p className="text-xs text-muted">{t('Sessions')}</p>
+          <p className="font-semibold text-text">{activeUserTab.sessionCount.toLocaleString(locale)}</p>
         </div>
         <div className="rounded-lg border border-border/40 bg-surface px-3 py-2">
-          <p className="text-xs text-muted">Share link</p>
+          <p className="text-xs text-muted">{t('Share link')}</p>
           <p className="font-semibold text-text">
-            {activeUserTab.shareLinkLabel || 'Untitled link'}
+            {activeUserTab.shareLinkLabel || t('Untitled link')}
           </p>
         </div>
       </div>
@@ -260,7 +261,7 @@ export const GallerySelectionSessionsPanel = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full border border-border/40 bg-surface-1 px-2 py-1 text-xs font-semibold text-text">
-              Showing {totalItems} / {selectedSession.items.length}
+              {t('Showing {shown} / {total}', { shown: totalItems.toLocaleString(locale), total: selectedSession.items.length.toLocaleString(locale) })}
             </span>
             <button
               type="button"
@@ -271,7 +272,7 @@ export const GallerySelectionSessionsPanel = ({
                   : 'border-border/40 bg-surface-1 text-text'
               }`}
             >
-              Only active sessions
+              {t('Only active sessions')}
             </button>
             <button
               type="button"
@@ -282,7 +283,7 @@ export const GallerySelectionSessionsPanel = ({
                   : 'border-border/40 bg-surface-1 text-text'
               }`}
             >
-              With comments
+              {t('With comments')}
             </button>
             <button
               type="button"
@@ -293,7 +294,7 @@ export const GallerySelectionSessionsPanel = ({
                   : 'border-border/40 bg-surface-1 text-text'
               }`}
             >
-              Recent (7d)
+              {t('Recent (7d)')}
             </button>
           </div>
           {selectedSession.status === 'closed' ? (
@@ -304,7 +305,7 @@ export const GallerySelectionSessionsPanel = ({
               className="inline-flex items-center gap-1 rounded-lg border border-success/40 bg-success/10 px-2 py-1 text-xs font-semibold text-success disabled:cursor-not-allowed disabled:opacity-60"
             >
               <LockOpen className="h-3 w-3" />
-              Reopen list
+              {t('Reopen list')}
             </button>
           ) : (
             <button
@@ -314,7 +315,7 @@ export const GallerySelectionSessionsPanel = ({
               className="inline-flex items-center gap-1 rounded-lg border border-danger/40 bg-danger/10 px-2 py-1 text-xs font-semibold text-danger disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Lock className="h-3 w-3" />
-              Close list
+              {t('Close list')}
             </button>
           )}
         </div>
@@ -322,13 +323,13 @@ export const GallerySelectionSessionsPanel = ({
 
       <div className="rounded-xl border border-border/40 bg-surface p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-text">Selected photos</h3>
+          <h3 className="text-sm font-semibold text-text">{t('Selected photos')}</h3>
           <input
             type="search"
             value={itemSearch}
             onChange={(event) => setItemSearch(event.target.value)}
-            placeholder="Search by filename, id, comment"
-            aria-label="Search selected photos"
+            placeholder={t('Search by filename, id, comment')}
+            aria-label={t('Search selected photos')}
             className="h-9 w-full rounded-lg border border-border/50 bg-surface-1 px-3 text-xs text-text placeholder:text-muted sm:w-72"
           />
           <div className="inline-flex items-center gap-1 rounded-lg border border-border/40 bg-surface-1 p-1">
@@ -343,7 +344,7 @@ export const GallerySelectionSessionsPanel = ({
               }`}
             >
               <LayoutGrid className="h-3.5 w-3.5" />
-              Grid
+              {t('Grid')}
             </button>
             <button
               type="button"
@@ -356,7 +357,7 @@ export const GallerySelectionSessionsPanel = ({
               }`}
             >
               <List className="h-3.5 w-3.5" />
-              List
+              {t('List')}
             </button>
           </div>
         </div>
@@ -388,7 +389,7 @@ export const GallerySelectionSessionsPanel = ({
           )
         ) : (
           <p className="mt-2 text-sm text-muted">
-            No selected photos match current filters in the active list.
+            {t('No selected photos match current filters in the active list.')}
           </p>
         )}
 
@@ -400,7 +401,7 @@ export const GallerySelectionSessionsPanel = ({
       </div>
     </div>
   ) : (
-    <p className="text-sm text-muted">Pick a client tab to inspect favorites.</p>
+    <p className="text-sm text-muted">{t('Pick a client tab to inspect favorites.')}</p>
   );
 
   const tabItems = visibleUserTabs.map((userTab) => ({
@@ -417,7 +418,7 @@ export const GallerySelectionSessionsPanel = ({
       <>
         <p className="text-sm font-semibold text-text">{userTab.clientName}</p>
         <p className="text-xs text-muted">
-          {userTab.selectedCount} selected • {userTab.sessionCount} sessions • {userTab.status}
+          {t('{count} selected', { count: userTab.selectedCount })} • {t(userTab.sessionCount === 1 ? t('{count} session') : t('{count} sessions'), { count: userTab.sessionCount })} • {t(userTab.status)}
         </p>
       </>
     ),
@@ -429,29 +430,29 @@ export const GallerySelectionSessionsPanel = ({
     <section className="rounded-3xl border border-border/50 bg-surface p-6 shadow-xs">
       <div className="mb-4 flex items-center justify-between gap-2">
         <div>
-          <h2 className="text-xl font-bold text-text">Favorites</h2>
-          <p className="text-sm text-muted">Selected photos grouped by client in separate tabs.</p>
+          <h2 className="text-xl font-bold text-text">{t('Favorites')}</h2>
+          <p className="text-sm text-muted">{t('Selected photos grouped by client in separate tabs.')}</p>
         </div>
         <button
           type="button"
           onClick={onRefresh}
           className="rounded-xl border border-border/50 bg-surface-1 px-3 py-2 text-xs font-semibold text-text hover:border-accent/40"
         >
-          Refresh
+          {t('Refresh')}
         </button>
       </div>
 
       <div className="mb-4 grid gap-2 sm:grid-cols-3">
         <div className="rounded-lg border border-border/40 bg-surface-1 px-3 py-2">
-          <p className="text-xs text-muted">Clients</p>
+          <p className="text-xs text-muted">{t('Clients')}</p>
           <p className="font-semibold text-text">{userTabs.length}</p>
         </div>
         <div className="rounded-lg border border-border/40 bg-surface-1 px-3 py-2">
-          <p className="text-xs text-muted">Sessions</p>
+          <p className="text-xs text-muted">{t('Sessions')}</p>
           <p className="font-semibold text-text">{totalSessions}</p>
         </div>
         <div className="rounded-lg border border-border/40 bg-surface-1 px-3 py-2">
-          <p className="text-xs text-muted">Selected photos</p>
+          <p className="text-xs text-muted">{t('Selected photos')}</p>
           <p className="font-semibold text-text">{totalSelectedPhotos}</p>
         </div>
       </div>
@@ -467,7 +468,7 @@ export const GallerySelectionSessionsPanel = ({
           {isLoadingRows ? (
             <div className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface-1 px-3 py-2 text-sm text-muted">
               <LoaderCircle className="h-4 w-4 animate-spin" />
-              Loading favorite lists...
+              {t('Loading favorite lists...')}
             </div>
           ) : visibleUserTabs.length ? (
             <AppTabs
@@ -478,7 +479,7 @@ export const GallerySelectionSessionsPanel = ({
             />
           ) : (
             <div className="rounded-xl border border-border/50 bg-surface-1 px-3 py-2 text-sm text-muted">
-              No favorites yet.
+              {t('No favorites yet.')}
             </div>
           )}
         </div>

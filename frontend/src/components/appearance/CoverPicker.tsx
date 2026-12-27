@@ -7,6 +7,7 @@ import type { GalleryPhoto } from '../../types/photo';
 import { toPublicPhotoSlide } from '../public-gallery/PublicGalleryPresentation';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog';
 import { COVER_PICKER_PAGE_SIZE, type AppearanceEditorProps } from './constants';
+import { t } from '../../i18n';
 
 interface CoverPickerProps extends Pick<AppearanceEditorProps, 'onLoadCoverPhotos'> {
   selectedId: string | null;
@@ -118,15 +119,15 @@ export function CoverPicker({
     >
       <div className="flex shrink-0 items-center justify-between gap-4 border-b border-border p-4 sm:px-6">
         <div>
-          <AppDialogTitle className="text-xl font-bold">Choose cover</AppDialogTitle>
+          <AppDialogTitle className="text-xl font-bold">{t('Choose cover')}</AppDialogTitle>
           <AppDialogDescription className="mt-1 text-sm text-muted">
-            Only photos and videos ready for viewing are shown.
+            {t('Only photos and videos ready for viewing are shown.')}
           </AppDialogDescription>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close cover picker"
+          aria-label={t('Close cover picker')}
           className="grid size-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-surface-1 hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
         >
           <X aria-hidden="true" size={20} />
@@ -143,7 +144,7 @@ export function CoverPicker({
                   type="button"
                   onClick={() => onSelect(cover)}
                   aria-pressed={selected}
-                  aria-label={`Select ${name} as cover`}
+                  aria-label={t('Select {name} as cover', { name })}
                   className="block w-full overflow-hidden rounded-xl border border-border bg-surface-1 text-left hover:border-accent focus-visible:ring-2 focus-visible:ring-accent aria-pressed:border-accent aria-pressed:ring-2 aria-pressed:ring-accent"
                 >
                   <img
@@ -154,7 +155,7 @@ export function CoverPicker({
                   />
                   <span className="flex items-center gap-2 p-2 text-sm font-semibold">
                     {cover.media_type === 'video' && (
-                      <Video aria-label="Video" size={16} className="shrink-0" />
+                      <Video aria-label={t('Video')} size={16} className="shrink-0" />
                     )}
                     <span className="truncate" title={name}>
                       {name}
@@ -168,7 +169,7 @@ export function CoverPicker({
                 </button>
                 <button
                   type="button"
-                  aria-label={`Preview ${name} full screen`}
+                  aria-label={t('Preview {name} full screen', { name })}
                   onClick={() => openLightbox(index)}
                   className="absolute left-2 top-2 grid size-11 place-items-center rounded-xl bg-photo-overlay text-white focus-visible:ring-2 focus-visible:ring-white"
                 >
@@ -181,15 +182,15 @@ export function CoverPicker({
         <div className="text-center text-sm">
           {(status === 'initial' || status === 'loading') && (
             <p role="status" className="py-4 text-muted">
-              Loading media…
+              {t('Loading media…')}
             </p>
           )}
           {status === 'done' && !covers.length && (
-            <p className="py-4 text-muted">No photos or videos are ready yet.</p>
+            <p className="py-4 text-muted">{t('No photos or videos are ready yet.')}</p>
           )}
           {status === 'failed' && (
             <p role="alert" className="pt-4 text-danger">
-              Could not load cover media.
+              {t('Could not load cover media.')}
             </p>
           )}
           {(status === 'more' || status === 'failed') && (
@@ -199,7 +200,7 @@ export function CoverPicker({
               onClick={load}
               className="mt-4 min-h-11 rounded-xl border border-border px-4 font-semibold hover:bg-surface-1 focus-visible:ring-2 focus-visible:ring-accent"
             >
-              {status === 'failed' ? 'Retry' : 'Load more'}
+              {status === 'failed' ? t('Retry') : t('Load more')}
             </button>
           )}
         </div>

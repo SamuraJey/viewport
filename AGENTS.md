@@ -60,6 +60,7 @@
 
 ## Frontend conventions (React)
 
+- **Localization**: Put complete user-facing phrases in explicit `t('English source text')` calls, including copy split across JSX elements; interpolate values rather than leaving English fragments in markup. Add each Russian translation to exactly one corresponding `frontend/src/i18n/ru/` catalog. Use the exported `locale` for display formatting; never translate data, routes, protocol values, or machine error comparisons. See `docs/frontend/localization.md`.
 - **Type system**: Centralized in `frontend/src/types/` (common.ts, gallery.ts, project.ts, photo.ts, sharelink.ts, auth.ts).
   - Services re-export types for backward compatibility but new code should import from `types/`.
   - Use `PaginatedResponse<T>`, `ApiError`, `AsyncState<T>` for consistent patterns.

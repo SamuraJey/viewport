@@ -1,12 +1,13 @@
+import { t } from '../../../i18n';
 import { FileText, Sparkles, Timer, Users } from 'lucide-react';
 import type { SelectionSettingsDraft, SettingsTabId, TtlPreset } from './types';
 
 export const TTL_OPTIONS: { value: TtlPreset; label: string; description: string }[] = [
-  { value: 'none', label: 'No expiration', description: 'The link stays available until paused' },
-  { value: '24h', label: '24 hours', description: 'Short review window' },
-  { value: '7d', label: '7 days', description: 'Client delivery default' },
-  { value: '30d', label: '30 days', description: 'Longer campaign access' },
-  { value: 'custom', label: 'Custom date', description: 'Pick an exact UTC time' },
+  { value: 'none', label: t('No expiration'), description: t('The link stays available until paused') },
+  { value: '24h', label: t('24 hours'), description: t('Short review window') },
+  { value: '7d', label: t('7 days'), description: t('Client delivery default') },
+  { value: '30d', label: t('30 days'), description: t('Longer campaign access') },
+  { value: 'custom', label: t('Custom date'), description: t('Pick an exact UTC time') },
 ];
 export const SHARE_LINK_PASSWORD_MIN_LENGTH = 8;
 export const SHARE_LINK_PASSWORD_MAX_BYTES = 72;
@@ -17,15 +18,15 @@ export const SETTINGS_TABS: {
   Icon: typeof FileText;
   createOnly?: boolean;
 }[] = [
-  { id: 'link', label: 'Link', Icon: FileText },
-  { id: 'access', label: 'Access', Icon: Timer },
-  { id: 'selection', label: 'Selection', Icon: Users, createOnly: true },
-  { id: 'review', label: 'Review', Icon: Sparkles },
+  { id: 'link', label: t('Link'), Icon: FileText },
+  { id: 'access', label: t('Access'), Icon: Timer },
+  { id: 'selection', label: t('Selection'), Icon: Users, createOnly: true },
+  { id: 'review', label: t('Review'), Icon: Sparkles },
 ];
 
 export const DEFAULT_SELECTION_DRAFT: SelectionSettingsDraft = {
   is_enabled: false,
-  list_title: 'Selected photos',
+  list_title: t('Selected photos'),
   limit_enabled: false,
   limit_value: '',
   allow_photo_comments: false,

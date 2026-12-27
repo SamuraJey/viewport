@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { t } from '../../i18n';
 
 interface Props {
   count: number;
@@ -189,7 +190,7 @@ export function WindowedUploadGrid({
     <div
       ref={root}
       role="list"
-      aria-label="Upload queue"
+      aria-label={t('Upload queue')}
       className={`${GRID_CLASSES} relative`}
       style={{ height: Math.max(0, offsets[rowCount] - GAP) }}
       onFocusCapture={onFocusCapture}

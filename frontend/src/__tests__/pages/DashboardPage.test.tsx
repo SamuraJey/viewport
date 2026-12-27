@@ -176,6 +176,8 @@ describe('DashboardPage', () => {
       screen.getByRole('article', { name: /A Very Long Editorial.*2 active share links/i }),
     ).toBeInTheDocument();
     expect(screen.getByText('3 watching')).toBeInTheDocument();
+    expect(screen.getByText('2 projects')).toBeInTheDocument();
+
     expect(screen.getAllByText('Photos')).toHaveLength(2);
     expect(screen.getAllByText('Storage')).toHaveLength(2);
     expect(screen.getAllByText('Links')).toHaveLength(2);
@@ -195,6 +197,19 @@ describe('DashboardPage', () => {
     expect(screen.queryByText('No share link')).not.toBeInTheDocument();
     expect(screen.queryByText('Single-gallery project')).not.toBeInTheDocument();
     expect(screen.queryByText('Multi-gallery project')).not.toBeInTheDocument();
+  });
+  it('localizes singular project counts with active search text', async () => {
+    const { projectService } = await import('../../services/projectService');
+    vi.mocked(projectService.getProjects).mockResolvedValue({
+      projects: [makeProject({ name: 'Porto wedding' })],
+      total: 1,
+      page: 1,
+      size: 18,
+    });
+
+    render(<DashboardPageWrapper initialPath="/dashboard?search=Porto" />);
+
+    expect(await screen.findByText('1 project matching “Porto”')).toBeInTheDocument();
   });
 
   it('fetches projects using the project-only pagination defaults', async () => {

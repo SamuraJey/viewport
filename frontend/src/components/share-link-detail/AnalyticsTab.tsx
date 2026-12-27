@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import type { AnalyticsPoint } from './types';
 
 interface AnalyticsTabProps {
@@ -9,20 +10,20 @@ interface AnalyticsTabProps {
 export const AnalyticsTab = ({ points, formatDay, numberFormatter }: AnalyticsTabProps) => (
   <div className="overflow-hidden rounded-2xl border border-border/50 bg-surface shadow-xs">
     <div className="border-b border-border/50 bg-surface-1 px-4 py-3">
-      <h2 className="text-lg font-semibold text-text">Daily analytics breakdown</h2>
+      <h2 className="text-lg font-semibold text-text">{t('Daily analytics breakdown')}</h2>
       <p className="text-sm text-muted">
-        Reverse chronological table for comparing day-by-day engagement.
+        {t('Reverse chronological table for comparing day-by-day engagement.')}
       </p>
     </div>
     <div className="overflow-x-auto">
       <table className="min-w-full text-sm">
         <thead className="bg-surface-1 text-muted">
           <tr>
-            <th className="px-4 py-3 text-left text-xs uppercase tracking-wide">Day</th>
-            <th className="px-4 py-3 text-right text-xs uppercase tracking-wide">Views total</th>
-            <th className="px-4 py-3 text-right text-xs uppercase tracking-wide">Views unique</th>
-            <th className="px-4 py-3 text-right text-xs uppercase tracking-wide">ZIP</th>
-            <th className="px-4 py-3 text-right text-xs uppercase tracking-wide">Single</th>
+            <th className="px-4 py-3 text-left text-xs uppercase tracking-wide">{t('Day')}</th>
+            <th className="px-4 py-3 text-right text-xs uppercase tracking-wide">{t('Views total')}</th>
+            <th className="px-4 py-3 text-right text-xs uppercase tracking-wide">{t('Views unique')}</th>
+            <th className="px-4 py-3 text-right text-xs uppercase tracking-wide">{t('ZIP')}</th>
+            <th className="px-4 py-3 text-right text-xs uppercase tracking-wide">{t('Single')}</th>
           </tr>
         </thead>
         <tbody>

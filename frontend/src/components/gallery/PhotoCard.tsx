@@ -18,6 +18,7 @@ import { getAccessiblePhotoName } from '../../lib/accessibility';
 import { formatDuration } from '../../lib/utils';
 import { observeViewportVisibility } from '../../lib/observeNearViewport';
 import { OwnerPhotoThumbnail } from './OwnerPhotoThumbnail';
+import { t } from '../../i18n';
 
 interface PhotoCardProps {
   photo: GalleryPhoto;
@@ -137,9 +138,9 @@ const PhotoCardComponent = ({
           tone="warning"
           icon={<Star className="h-3 w-3 fill-current" />}
           className="absolute top-3 right-3 z-10"
-          aria-label="Cover photo"
+          aria-label={t('Cover photo')}
         >
-          Cover
+          {t('Cover')}
         </AppBadge>
       )}
 
@@ -156,7 +157,7 @@ const PhotoCardComponent = ({
               ? 'bg-accent text-accent-foreground shadow-md scale-110'
               : 'bg-surface/90 dark:bg-surface-dark-1/90 text-muted hover:text-text shadow-sm hover:scale-105 backdrop-blur-md'
           }`}
-          title={isSelected ? 'Deselect' : 'Select'}
+          title={isSelected ? t('Deselect') : t('Select')}
           aria-pressed={isSelected}
         >
           {isSelected ? <SquareCheck className="w-5 h-5" /> : <Square className="w-5 h-5" />}
@@ -174,9 +175,9 @@ const PhotoCardComponent = ({
             tone="warning"
             icon={<LoaderCircle className="h-3 w-3 animate-spin" />}
             className="absolute top-3 right-3 z-10"
-            aria-label="Photo is processing"
+            aria-label={t('Photo is processing')}
           >
-            Processing
+            {t('Processing')}
           </AppBadge>
         )}
         {photo.status === 'pending' && (
@@ -184,9 +185,9 @@ const PhotoCardComponent = ({
             tone="info"
             icon={<LoaderCircle className="h-3 w-3 animate-spin" />}
             className="absolute top-3 right-3 z-10"
-            aria-label="Photo upload is pending"
+            aria-label={t('Photo upload is pending')}
           >
-            Pending
+            {t('Pending')}
           </AppBadge>
         )}
         {photo.status === 'failed' && (
@@ -200,9 +201,9 @@ const PhotoCardComponent = ({
               )
             }
             className="absolute top-3 right-3 z-10"
-            aria-label="Photo processing failed"
+            aria-label={t('Photo processing failed')}
           >
-            Failed
+            {t('Failed')}
           </AppBadge>
         )}
 
@@ -211,9 +212,9 @@ const PhotoCardComponent = ({
           <AppBadge
             tone="success"
             className="absolute bottom-3 left-3 z-10"
-            aria-label="For publishing: ready"
+            aria-label={t('For publishing: ready')}
           >
-            For publishing: ready
+            {t('For publishing: ready')}
           </AppBadge>
         )}
 
@@ -249,8 +250,8 @@ const PhotoCardComponent = ({
           aria-label={accessiblePhotoName}
           title={
             isSelectionMode
-              ? 'Click to toggle selection. Use Shift+Click to select range.'
-              : 'Click to view'
+              ? t('Click to toggle selection. Use Shift+Click to select range.')
+              : t('Click to view')
           }
         >
           <OwnerPhotoThumbnail
@@ -272,8 +273,8 @@ const PhotoCardComponent = ({
           <div className="absolute inset-x-0 bottom-0 z-20 flex flex-wrap items-center justify-center gap-x-0 gap-y-2 bg-linear-to-t from-black/80 to-transparent px-0 pb-4 pt-6 opacity-100 @min-[260px]/photo:gap-x-1 @min-[260px]/photo:px-2 @min-[300px]/photo:gap-x-2 @min-[400px]/photo:gap-x-3.5 can-hover:opacity-0 can-hover:group-hover:opacity-100 can-hover:group-focus-within:opacity-100">
             <button
               type="button"
-              aria-label={isCover ? 'Remove cover' : 'Set as cover'}
-              title={isCover ? 'Remove cover' : 'Set as cover'}
+              aria-label={isCover ? t('Remove cover') : t('Set as cover')}
+              title={isCover ? t('Remove cover') : t('Set as cover')}
               aria-pressed={isCover}
               onClick={(event) => {
                 event.stopPropagation();
@@ -298,8 +299,8 @@ const PhotoCardComponent = ({
             )}
             <button
               type="button"
-              aria-label="Download photo"
-              title={pending ? 'Rotation is saving' : 'Download photo'}
+              aria-label={t('Download photo')}
+              title={pending ? t('Rotation is saving') : t('Download photo')}
               disabled={pending}
               onClick={handleDownload}
               className={`${cardButton} bg-white/20 enabled:hover:bg-green-500/80 focus-visible:outline-green-500`}
@@ -308,8 +309,8 @@ const PhotoCardComponent = ({
             </button>
             <button
               type="button"
-              aria-label="Delete photo"
-              title="Delete photo"
+              aria-label={t('Delete photo')}
+              title={t('Delete photo')}
               onClick={(event) => {
                 event.stopPropagation();
                 onDeletePhoto(photo.id);
@@ -327,8 +328,8 @@ const PhotoCardComponent = ({
         <button
           type="button"
           onClick={() => onRenamePhoto(photo.id, photo.filename)}
-          aria-label={`Rename ${photo.filename}`}
-          title="Rename photo"
+          aria-label={t('Rename {filename}', { filename: photo.filename })}
+          title={t('Rename photo')}
           className="min-h-11 w-full truncate rounded-lg text-center text-sm font-medium text-text hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
         >
           {photo.filename}
@@ -339,7 +340,7 @@ const PhotoCardComponent = ({
             className="mt-1 flex items-center justify-center gap-1.5 text-xs text-muted"
           >
             <LoaderCircle className="h-3 w-3 animate-spin motion-reduce:animate-none" />
-            Saving rotation
+            {t('Saving rotation')}
           </span>
         )}
         {photo.rotation_status === 'failed' && (
@@ -347,14 +348,14 @@ const PhotoCardComponent = ({
             role="status"
             className="mt-1 flex items-center justify-center gap-2 text-xs text-danger"
           >
-            Rotation not saved
+            {t('Rotation not saved')}
             <button
               type="button"
-              aria-label="Retry rotation"
+              aria-label={t('Retry rotation')}
               className="min-h-11 px-2 font-semibold underline focus-visible:outline focus-visible:outline-2"
               onClick={() => onRotatePhoto?.(photo.id, 'retry')}
             >
-              Retry
+              {t('Retry')}
             </button>
           </div>
         )}

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { t } from '../i18n';
 
 interface LazyImageProps {
   src: string;
@@ -89,7 +90,7 @@ export const LazyImage = ({
         className={`bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 text-sm p-4 flex items-center justify-center rounded-xl border border-red-200 dark:border-red-500/20 ${className}`}
         style={style}
       >
-        Failed to load
+        {t('Failed to load')}
       </div>
     );
   }
@@ -116,12 +117,12 @@ export const LazyImage = ({
           className={`h-full w-full bg-surface-1 dark:bg-surface-dark-1 animate-pulse flex items-center justify-center ${layoutTransitionClass}`}
           style={{ aspectRatio }}
         >
-          <div className="text-muted text-sm font-medium">Loading...</div>
+          <div className="text-muted text-sm font-medium">{t('Loading...')}</div>
         </div>
       )}
       {isLoading && imageSrc && (
         <div className="absolute inset-0 bg-surface-1 dark:bg-surface-dark-1 animate-pulse flex items-center justify-center">
-          <div className="text-muted text-sm font-medium">Loading...</div>
+          <div className="text-muted text-sm font-medium">{t('Loading...')}</div>
         </div>
       )}
     </div>

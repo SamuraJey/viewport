@@ -1,11 +1,12 @@
+import { locale, t } from '../../i18n';
 import type { ShareLinkDashboardItem } from '../../types';
 import { resetScrollForBreadcrumbNavigation } from '../share-link-detail/utils';
 
 export { resetScrollForBreadcrumbNavigation };
 
-export const numberFormatter = new Intl.NumberFormat();
+export const numberFormatter = new Intl.NumberFormat(locale);
 
-export const compactFormatter = new Intl.NumberFormat(undefined, {
+export const compactFormatter = new Intl.NumberFormat(locale, {
   notation: 'compact',
   maximumFractionDigits: 1,
 });
@@ -30,11 +31,11 @@ const parseDateLabelValue = (value: string) => {
   return new Date(value);
 };
 
-export const formatDateLabel = (value?: string | null, fallback = 'Not set') => {
+export const formatDateLabel = (value?: string | null, fallback = t('Not set')) => {
   if (!value) return fallback;
   const date = parseDateLabelValue(value);
   if (Number.isNaN(date.getTime())) return fallback;
-  return date.toLocaleDateString('en-US', {
+  return date.toLocaleDateString(locale, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -42,45 +43,44 @@ export const formatDateLabel = (value?: string | null, fallback = 'Not set') => 
 };
 
 export const formatRelativeDateLabel = (value?: string | null) => {
-  if (!value) return 'No recent activity';
+  if (!value) return t('No recent activity');
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'No recent activity';
+  if (Number.isNaN(date.getTime())) return t('No recent activity');
   const diffMs = Date.now() - date.getTime();
   const diffDays = Math.max(0, Math.floor(diffMs / 86_400_000));
-  if (diffDays === 0) return 'today';
-  if (diffDays === 1) return 'yesterday';
-  return `${numberFormatter.format(diffDays)} days ago`;
+  if (diffDays === 0) return t('today');
+  if (diffDays === 1) return t('yesterday');
+  return t('{count} days ago', { count: diffDays });
 };
 
 export const formatSelectionStatusLabel = (status: string | null | undefined) => {
   switch (status) {
     case 'submitted':
-      return 'Submitted';
+      return t('Submitted');
     case 'in_progress':
-      return 'In progress';
+      return t('In progress');
     case 'closed':
-      return 'Closed';
+      return t('Closed');
     case 'not_started':
     case null:
     case undefined:
-      return 'Not started';
+      return t('Not started');
     default:
-      return status.replaceAll('_', ' ');
+      return t('Unknown');
   }
 };
 
 export const getShareLinkSource = (link: ShareLinkDashboardItem) =>
   link.scope_type === 'project'
-    ? link.project_name?.trim() || 'Untitled project'
-    : link.gallery_name?.trim() || 'Untitled gallery';
+    ? link.project_name?.trim() || t('Untitled project')
+    : link.gallery_name?.trim() || t('Untitled gallery');
 
 export const getShareLinkTitle = (link: ShareLinkDashboardItem) => {
   const label = link.label?.trim();
   if (label) return label;
-  const source = getShareLinkSource(link);
-  if (source === 'Untitled project') return 'Project share link';
-  if (source === 'Untitled gallery') return 'Gallery share link';
-  return `Share link for \u201c${source}\u201d`;
+  const source = link.scope_type === 'project' ? link.project_name?.trim() : link.gallery_name?.trim();
+  if (!source) return link.scope_type === 'project' ? t('Project share link') : t('Gallery share link');
+  return t('Share link for “{name}”', { name: source });
 };
 
 export const getPublicLinkLabel = (id: string) =>

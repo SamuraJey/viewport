@@ -1,4 +1,5 @@
 import { ExternalLink, FolderPlus, Link2 } from 'lucide-react';
+import { t } from '../../i18n';
 
 interface ProjectCardActionsProps {
   canOpenShare: boolean;
@@ -22,29 +23,29 @@ export const ProjectCardActions = ({
       className={actionClassName}
       onClick={onCopyLink}
       disabled={!canOpenShare}
-      aria-label="Copy latest project share link"
+      aria-label={t('Copy latest project share link')}
     >
       <Link2 className="hidden h-3.5 w-3.5 @xs/project:block" aria-hidden="true" />
-      Copy link
+      {t('Copy link')}
     </button>
     <button
       type="button"
       className={actionClassName}
       onClick={onOpenShare}
       disabled={!canOpenShare}
-      aria-label="Client view using the latest project share link"
+      aria-label={t('Client view using the latest project share link')}
     >
       <ExternalLink className="hidden h-3.5 w-3.5 @xs/project:block" aria-hidden="true" />
-      Client view
+      {t('Client view')}
     </button>
     <button
       type="button"
       className={actionClassName}
       onClick={onAddGallery}
-      aria-label="Add gallery to project"
+      aria-label={t('Add gallery to project')}
     >
       <FolderPlus className="hidden h-3.5 w-3.5 @xs/project:block" aria-hidden="true" />
-      Add gallery
+      {t('Add gallery')}
     </button>
   </div>
 );

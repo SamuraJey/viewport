@@ -1,3 +1,4 @@
+import { locale, t } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
@@ -30,6 +31,7 @@ import { ShareLinkDetailHero } from '../components/share-link-detail/ShareLinkDe
 import { ShareLinkDetailSkeleton } from '../components/share-link-detail/ShareLinkDetailSkeleton';
 import {
   formatDateTime,
+  formatPercent,
   formatDay,
   formatRelativeDateLabel,
   numberFormatter,
@@ -93,9 +95,9 @@ const sortSelectionSessions = (
     }
 
     if (sort === 'client_name') {
-      const nameOrder = (left.client_name || 'Unnamed client')
-        .toLocaleLowerCase()
-        .localeCompare((right.client_name || 'Unnamed client').toLocaleLowerCase());
+      const nameOrder = (left.client_name || t('Unnamed client'))
+        .toLocaleLowerCase(locale)
+        .localeCompare((right.client_name || t('Unnamed client')).toLocaleLowerCase(locale), locale);
       return nameOrder || compareRecentActivity(left, right);
     }
 
@@ -144,7 +146,7 @@ export const ShareLinkDetailPage = () => {
   useDocumentTitle(
     analytics?.share_link.label?.trim()
       ? `${analytics.share_link.label} · Viewport`
-      : 'Share Link Details · Viewport',
+      : t('Share Link Details · Viewport'),
   );
 
   useEffect(
@@ -182,7 +184,7 @@ export const ShareLinkDetailPage = () => {
 
   const fetchAnalytics = useCallback(async () => {
     if (!shareLinkId) {
-      setError('Missing share link id');
+      setError(t('Missing share link id'));
       setIsLoading(false);
       return;
     }
@@ -196,7 +198,7 @@ export const ShareLinkDetailPage = () => {
       setAnalytics(result);
     } catch (err) {
       if (analyticsRequestRef.current !== requestId) return;
-      setError(handleApiError(err).message || 'Failed to load share link analytics');
+      setError(t(handleApiError(err).message) || t('Failed to load share link analytics'));
     } finally {
       if (analyticsRequestRef.current === requestId) {
         setIsLoading(false);
@@ -232,7 +234,7 @@ export const ShareLinkDetailPage = () => {
       return detail;
     } catch (err) {
       if (selectionDetailRequestRef.current !== requestId) return null;
-      setSelectionError(handleApiError(err).message || 'Failed to load selection details');
+      setSelectionError(t(handleApiError(err).message) || t('Failed to load selection details'));
       return null;
     } finally {
       if (selectionDetailRequestRef.current === requestId) {
@@ -261,7 +263,7 @@ export const ShareLinkDetailPage = () => {
       } catch (err) {
         if (selectedSessionRequestRef.current === requestId) {
           setSelectedSessionDetail(null);
-          setSelectionError(handleApiError(err).message || 'Failed to load selection session');
+          setSelectionError(t(handleApiError(err).message) || t('Failed to load selection session'));
         }
         return null;
       }
@@ -319,7 +321,7 @@ export const ShareLinkDetailPage = () => {
   );
 
   const visibleSelectionSessions = useMemo(() => {
-    const searchNeedle = sessionSearch.trim().toLocaleLowerCase();
+    const searchNeedle = sessionSearch.trim().toLocaleLowerCase(locale);
     const searchedSessions = (selectionDetail?.sessions ?? []).filter((session) => {
       if (!searchNeedle) return true;
       return [
@@ -330,7 +332,7 @@ export const ShareLinkDetailPage = () => {
         session.status,
       ]
         .filter(Boolean)
-        .some((value) => String(value).toLocaleLowerCase().includes(searchNeedle));
+        .some((value) => String(value).toLocaleLowerCase(locale).includes(searchNeedle));
     });
     const statusFilteredSessions = searchedSessions.filter(
       (session) => sessionStatusFilter === 'all' || session.status === sessionStatusFilter,
@@ -409,7 +411,7 @@ export const ShareLinkDetailPage = () => {
   const selectedSessionItemGroups = useMemo<SelectionItemGroup[]>(() => {
     const groups = new Map<string, SelectionSession['items']>();
     for (const item of selectedSessionDetail?.items ?? []) {
-      const groupKey = item.gallery_name?.trim() || 'Selected photos';
+      const groupKey = item.gallery_name?.trim() || t('Selected photos');
       const existingGroup = groups.get(groupKey);
       if (existingGroup) {
         existingGroup.push(item);
@@ -438,10 +440,10 @@ export const ShareLinkDetailPage = () => {
   const handleDeleteLink = () => {
     if (!analytics) return;
     openConfirm({
-      title: 'Delete share link',
-      message: 'This action will remove the link and all its aggregated analytics.',
+      title: t('Delete share link'),
+      message: t('This action will remove the link and all its aggregated analytics.'),
       isDangerous: true,
-      confirmText: 'Delete',
+      confirmText: t('Delete'),
       onConfirm: async () => {
         if (analytics.share_link.scope_type === 'project') {
           await shareLinkService.deleteProjectShareLink(
@@ -498,7 +500,7 @@ export const ShareLinkDetailPage = () => {
     };
 
     if (payload.limit_enabled && (!payload.limit_value || payload.limit_value < 1)) {
-      setSelectionError('Selection limit must be at least 1');
+      setSelectionError(t('Selection limit must be at least 1'));
       return;
     }
 
@@ -519,7 +521,7 @@ export const ShareLinkDetailPage = () => {
       await fetchAnalytics();
       await fetchSelectionDetail();
     } catch (err) {
-      setSelectionError(handleApiError(err).message || 'Failed to save selection settings');
+      setSelectionError(t(handleApiError(err).message) || t('Failed to save selection settings'));
     } finally {
       setIsSavingSelectionConfig(false);
     }
@@ -542,10 +544,10 @@ export const ShareLinkDetailPage = () => {
       await fetchAnalytics();
     } catch (err) {
       setSelectionError(
-        handleApiError(err).message ||
+        t(handleApiError(err).message) ||
           (action === 'close'
-            ? 'Failed to close selection session'
-            : 'Failed to reopen selection session'),
+            ? t('Failed to close selection session')
+            : t('Failed to reopen selection session')),
       );
     } finally {
       setIsMutatingSelectionStatus(false);
@@ -559,7 +561,7 @@ export const ShareLinkDetailPage = () => {
     try {
       await shareLinkService.exportShareLinkSelectionFilesCsv(shareLinkId);
     } catch (err) {
-      setSelectionError(handleApiError(err).message || 'Failed to export files CSV');
+      setSelectionError(t(handleApiError(err).message) || t('Failed to export files CSV'));
     } finally {
       setIsExporting(false);
     }
@@ -572,7 +574,7 @@ export const ShareLinkDetailPage = () => {
     try {
       await shareLinkService.exportShareLinkSelectionLightroom(shareLinkId);
     } catch (err) {
-      setSelectionError(handleApiError(err).message || 'Failed to export Lightroom text');
+      setSelectionError(t(handleApiError(err).message) || t('Failed to export Lightroom text'));
     } finally {
       setIsExporting(false);
     }
@@ -604,14 +606,14 @@ export const ShareLinkDetailPage = () => {
   if (!analytics || analytics.share_link.id !== shareLinkId) {
     return (
       <div className="rounded-2xl border border-danger/30 bg-danger/10 p-8 text-center">
-        <h1 className="text-2xl font-bold text-danger">Unable to load share link</h1>
-        <p className="mt-2 text-sm text-danger/90">{error || 'Unknown error'}</p>
+        <h1 className="text-2xl font-bold text-danger">{t('Unable to load share link')}</h1>
+        <p className="mt-2 text-sm text-danger/90">{error || t('Unknown error')}</p>
         <Link
           to="/share-links"
           className="mt-5 inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Dashboard
+          {t('Back to Dashboard')}
         </Link>
       </div>
     );
@@ -635,8 +637,8 @@ export const ShareLinkDetailPage = () => {
       ? `${analytics.share_link.id.slice(0, 8)}…${analytics.share_link.id.slice(-4)}`
       : analytics.share_link.id;
   const sourceLabel = isProjectLink
-    ? analytics.share_link.project_name || 'Untitled project'
-    : analytics.share_link.gallery_name || 'Untitled gallery';
+    ? analytics.share_link.project_name || t('Untitled project')
+    : analytics.share_link.gallery_name || t('Untitled gallery');
   const sourcePath = isProjectLink
     ? `/projects/${analytics.share_link.project_id}`
     : analytics.share_link.project_id
@@ -646,37 +648,37 @@ export const ShareLinkDetailPage = () => {
   const healthCards: LinkHealthCardProps[] = [
     {
       icon: status === 'active' ? ShieldCheck : status === 'expired' ? TriangleAlert : Lock,
-      label: 'Link health',
-      value: status === 'active' ? 'Public and reachable' : status,
+      label: t('Link health'),
+      value: status === 'active' ? t('Public and reachable') : status,
       hint:
         status === 'active'
-          ? 'Clients can open this share link now.'
+          ? t('Clients can open this share link now.')
           : status === 'expired'
-            ? 'Extend the expiration date before sending it again.'
-            : 'Resume the link when you are ready for clients.',
+            ? t('Extend the expiration date before sending it again.')
+            : t('Resume the link when you are ready for clients.'),
       tone: status === 'active' ? 'success' : status === 'expired' ? 'danger' : 'warning',
     },
     {
       icon: MousePointerClick,
-      label: 'Engagement',
-      value: `${numberFormatter.format(totals.totalViews)} views`,
-      hint: `${numberFormatter.format(totals.uniqueViews)} unique · ${numberFormatter.format(totalDownloads)} downloads`,
+      label: t('Engagement'),
+      value: t(totals.totalViews === 1 ? t('{count} view') : t('{count} views'), { count: totals.totalViews }),
+      hint: t('Unique: {unique} · Downloads: {downloads}', { unique: numberFormatter.format(totals.uniqueViews), downloads: numberFormatter.format(totalDownloads) }),
       tone: totals.totalViews > 0 ? 'accent' : 'neutral',
     },
     {
       icon: CircleCheckBig,
-      label: 'Selection',
+      label: t('Selection'),
       value: selectionSummary.is_enabled
-        ? `${numberFormatter.format(selectionSummary.selected_count)} selected`
-        : 'Disabled',
+        ? t('{count} selected', { count: selectionSummary.selected_count })
+        : t('Disabled'),
       hint: selectionSummary.is_enabled
-        ? `${numberFormatter.format(selectionSummary.in_progress_sessions)} in progress · ${numberFormatter.format(selectionSummary.submitted_sessions)} submitted`
-        : 'Enable photo selection from the Selection tab.',
+        ? t('In progress: {active} · Submitted: {submitted}', { active: numberFormatter.format(selectionSummary.in_progress_sessions), submitted: numberFormatter.format(selectionSummary.submitted_sessions) })
+        : t('Enable photo selection from the Selection tab.'),
       tone: selectionSummary.in_progress_sessions > 0 ? 'warning' : 'neutral',
     },
     {
       icon: CalendarClock,
-      label: 'Latest signal',
+      label: t('Latest signal'),
       value: latestPoint
         ? formatDay(latestPoint.day)
         : formatRelativeDateLabel(latestActivityLabel),
@@ -717,14 +719,14 @@ export const ShareLinkDetailPage = () => {
 
   const selectionTabLabel =
     selectionAggregate.total_sessions > 0
-      ? `Photo selection (${selectionAggregate.total_sessions})`
-      : 'Photo selection';
+      ? t('Photo selection ({count})', { count: selectionAggregate.total_sessions })
+      : t('Photo selection');
 
   const detailTabItems = [
     {
       key: 'overview' as const,
       tabClassName,
-      tab: 'Overview',
+      tab: t('Overview'),
       panel: (
         <OverviewTab
           totals={totals}
@@ -745,7 +747,7 @@ export const ShareLinkDetailPage = () => {
     {
       key: 'analytics' as const,
       tabClassName,
-      tab: 'Daily analytics',
+      tab: t('Daily analytics'),
       panel: (
         <AnalyticsTab
           points={analytics.points}
@@ -823,17 +825,17 @@ export const ShareLinkDetailPage = () => {
         healthCards={healthCards}
         metaItems={[
           {
-            label: 'Expires',
-            value: formatDateTime(analytics.share_link.expires_at, 'No expiration'),
+            label: t('Expires'),
+            value: formatDateTime(analytics.share_link.expires_at, t('No expiration')),
           },
           {
-            label: 'Updated',
+            label: t('Updated'),
             value: formatDateTime(
               analytics.share_link.updated_at ?? analytics.share_link.created_at,
             ),
           },
-          { label: 'Source', value: sourceLabel },
-          { label: 'Download rate', value: `${downloadsPerView}% per view` },
+          { label: t('Source'), value: sourceLabel },
+          { label: t('Download rate'), value: t('{rate} per view', { rate: formatPercent(downloadsPerView) }) },
         ]}
         nextAction={nextAction}
         copied={copied}
@@ -855,7 +857,7 @@ export const ShareLinkDetailPage = () => {
           activeTab === 'selection' ? null : (
             <div
               role="group"
-              aria-label="Analytics period"
+              aria-label={t('Analytics period')}
               className="flex flex-wrap items-center gap-2"
             >
               {isLoading ? (
@@ -863,15 +865,15 @@ export const ShareLinkDetailPage = () => {
                   className="inline-flex items-center gap-2 text-sm font-semibold text-muted"
                   role="status"
                   aria-live="polite"
-                  aria-label="Updating analytics"
+                  aria-label={t('Updating analytics')}
                 >
                   <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-                  Updating analytics…
+                  {t('Updating analytics…')}
                 </span>
               ) : null}
               <span className="hidden items-center gap-2 text-sm font-semibold text-muted lg:inline-flex">
                 <Clock3 className="h-4 w-4" />
-                Period
+                {t('Period')}
               </span>
               {DAY_PRESETS.map((preset) => (
                 <button
@@ -885,7 +887,7 @@ export const ShareLinkDetailPage = () => {
                       : 'border border-border/50 bg-surface-1 text-text hover:border-accent/40 hover:text-accent dark:border-white/10 dark:bg-white/[0.035] dark:text-accent-foreground'
                   }`}
                 >
-                  Last {preset} days
+                  {t('Last {count} days', { count: preset })}
                 </button>
               ))}
             </div>

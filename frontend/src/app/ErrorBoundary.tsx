@@ -1,6 +1,7 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { ErrorPage } from '../pages/ErrorPage';
+import { t } from '../i18n';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -41,8 +42,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return (
         <ErrorPage
           statusCode={500}
-          title="Application Error"
-          message="Something went wrong while rendering this page"
+          title={t('Application Error')}
+          message={t('Something went wrong while rendering this page')}
           error={this.state.error}
           errorInfo={this.state.errorInfo}
           onRetry={this.handleRetry}

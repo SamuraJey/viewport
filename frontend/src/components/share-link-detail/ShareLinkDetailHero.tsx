@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { Copy, ExternalLink, Lock, LockOpen, PencilLine, Trash2 } from 'lucide-react';
 import { Link } from 'react-router';
 import type { ShareLinkAnalyticsItem } from '../../types';
@@ -55,7 +56,7 @@ export const ShareLinkDetailHero = ({
           onClick={resetScrollForBreadcrumbNavigation}
           className="transition-colors hover:text-accent focus:outline-hidden focus-visible:rounded-md focus-visible:ring-[3px] focus-visible:ring-accent"
         >
-          Share Links Dashboard
+          {t('Share Links Dashboard')}
         </Link>
         <span aria-hidden="true">/</span>
         <span className="font-semibold text-text">{shareLink.label || shareLink.id}</span>
@@ -68,33 +69,33 @@ export const ShareLinkDetailHero = ({
             <div className="relative space-y-5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full border border-accent/25 bg-accent/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.16em] text-accent">
-                  Share delivery cockpit
+                  {t('Share delivery cockpit')}
                 </span>
                 <ShareLinkStatusBadge status={status} />
                 <span className="rounded-full border border-border/45 bg-surface-1 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-muted dark:border-white/10 dark:bg-white/[0.035]">
-                  {isProjectLink ? 'Project scope' : 'Gallery scope'}
+                  {isProjectLink ? t('Project scope') : t('Gallery scope')}
                 </span>
                 {shareLink.has_password ? (
                   <span className="inline-flex items-center gap-1 rounded-full border border-border/45 bg-surface-1 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-muted dark:border-white/10 dark:bg-white/[0.035]">
                     <Lock className="h-3.5 w-3.5" />
-                    Password
+                    {t('Password')}
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-full border border-success/25 bg-success/10 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-success">
                     <LockOpen className="h-3.5 w-3.5" />
-                    Open access
+                    {t('Open access')}
                   </span>
                 )}
               </div>
 
               <div className="max-w-4xl">
                 <h1 className="text-balance font-oswald text-4xl font-bold uppercase tracking-wider text-text dark:text-accent-foreground sm:text-5xl">
-                  {shareLink.label || 'Untitled Share Link'}
+                  {shareLink.label || t('Untitled Share Link')}
                 </h1>
                 <p className="mt-3 max-w-3xl text-sm leading-6 text-muted sm:text-base">
                   {isProjectLink
-                    ? 'A project-level client link with one shared photo-selection flow across all listed galleries.'
-                    : 'A gallery-level delivery link with analytics, client access controls, and selection sessions in one workspace.'}
+                    ? t('A project-level client link with one shared photo-selection flow across all listed galleries.')
+                    : t('A gallery-level delivery link with analytics, client access controls, and selection sessions in one workspace.')}
                 </p>
               </div>
 
@@ -106,7 +107,9 @@ export const ShareLinkDetailHero = ({
                   to={sourcePath}
                   className="inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-3 py-1.5 font-bold text-accent transition-all duration-200 hover:-translate-y-0.5 hover:bg-accent/15 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                 >
-                  Open source {isProjectLink ? 'project' : 'gallery'}: {sourceLabel}
+                  {isProjectLink
+                    ? t('Open source project: {name}', { name: sourceLabel })
+                    : t('Open source gallery: {name}', { name: sourceLabel })}
                   <ExternalLink className="h-3.5 w-3.5" />
                 </Link>
               </div>
@@ -128,7 +131,7 @@ export const ShareLinkDetailHero = ({
           <aside className="border-t border-border/50 bg-surface-1/85 p-5 dark:border-white/10 dark:bg-white/[0.035] lg:border-t-0 lg:border-l">
             <div className="rounded-3xl border border-border/50 bg-surface p-4 shadow-xs dark:border-white/10 dark:bg-surface-dark/80">
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted">
-                Client-facing URL
+                {t('Client-facing URL')}
               </p>
               <div className="mt-3 rounded-2xl border border-border/50 bg-surface-1 px-3 py-3 dark:border-white/10 dark:bg-white/[0.035]">
                 <p className="break-all font-mono text-sm font-semibold text-text dark:text-accent-foreground">
@@ -143,7 +146,7 @@ export const ShareLinkDetailHero = ({
                 >
                   <Copy className="h-4 w-4" />
                   <span aria-live="polite">
-                    {copied ? 'Copied to clipboard' : 'Copy client link'}
+                    {copied ? t('Copied to clipboard') : t('Copy client link')}
                   </span>
                 </button>
                 <a
@@ -153,13 +156,13 @@ export const ShareLinkDetailHero = ({
                   className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-border/50 bg-surface px-3 py-2.5 text-sm font-bold text-text transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:text-accent focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface dark:border-white/10 dark:bg-white/[0.035] motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                 >
                   <ExternalLink className="h-4 w-4" />
-                  Open public page
+                  {t('Open public page')}
                 </a>
               </div>
             </div>
 
             <div className="mt-4 rounded-3xl border border-accent/20 bg-accent/10 p-4 text-accent dark:border-accent/25">
-              <p className="text-xs font-bold uppercase tracking-[0.16em]">Next best action</p>
+              <p className="text-xs font-bold uppercase tracking-[0.16em]">{t('Next best action')}</p>
               <p className="mt-2 text-sm font-semibold leading-6 text-text dark:text-accent-foreground">
                 {nextAction.hint}
               </p>
@@ -180,7 +183,7 @@ export const ShareLinkDetailHero = ({
                 className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-sm font-bold text-accent transition-all hover:-translate-y-0.5 hover:bg-accent/15 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent motion-reduce:transition-none motion-reduce:hover:translate-y-0"
               >
                 <PencilLine className="h-4 w-4" />
-                Edit
+                {t('Edit')}
               </button>
               <button
                 type="button"
@@ -188,7 +191,7 @@ export const ShareLinkDetailHero = ({
                 className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-sm font-bold text-danger transition-all hover:-translate-y-0.5 hover:bg-danger/15 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-danger motion-reduce:transition-none motion-reduce:hover:translate-y-0"
               >
                 <Trash2 className="h-4 w-4" />
-                Delete
+                {t('Delete')}
               </button>
             </div>
           </aside>
