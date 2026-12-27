@@ -8,6 +8,7 @@ import {
   PublicGalleryPresentation,
   toPublicPhotoSlide,
 } from '../public-gallery/PublicGalleryPresentation';
+import { t } from '../../i18n';
 
 interface PreviewPresentationProps {
   scope: AppearanceScope;
@@ -41,13 +42,13 @@ export function PreviewPresentation({ scope, draft, cover, data }: PreviewPresen
   );
   const error = failed ? (
     <div role="alert" className="flex flex-wrap items-center justify-center gap-3 py-6 text-sm">
-      <span>{preview ? 'Could not load more photos.' : 'Could not load gallery preview.'}</span>
+      <span>{preview ? t('Could not load more photos.') : t('Could not load gallery preview.')}</span>
       <button
         type="button"
         className="min-h-11 rounded-xl border border-border px-4 font-semibold text-accent hover:bg-accent/10 focus-visible:ring-[3px] focus-visible:ring-accent"
         onClick={() => void load()}
       >
-        Retry
+        {t('Retry')}
       </button>
     </div>
   ) : null;
@@ -55,7 +56,7 @@ export function PreviewPresentation({ scope, draft, cover, data }: PreviewPresen
   if (!preview) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-surface p-4 text-text">
-        {error ?? <p role="status">Loading gallery preview…</p>}
+        {error ?? <p role="status">{t('Loading gallery preview…')}</p>}
       </div>
     );
   }

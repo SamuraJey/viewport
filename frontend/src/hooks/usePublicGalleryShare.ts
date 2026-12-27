@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useCallback, useState } from 'react';
 
 import { useCopyToClipboard } from './useCopyToClipboard';
@@ -77,7 +78,7 @@ export const usePublicGalleryShare = (payload: PublicGallerySharePayload) => {
       if (isShareCancellation(error)) {
         return;
       }
-      setNativeShareError("Couldn't open device sharing. Try Copy link instead.");
+      setNativeShareError(t('Couldn\'t open device sharing. Try Copy link instead.'));
     }
   }, [closeShareDrawer, payload]);
 

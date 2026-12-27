@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import type { ComponentProps, ReactNode, Ref } from 'react';
 import { Link } from 'react-router';
 import { Download as DownloadIcon } from 'lucide-react';
@@ -116,14 +117,17 @@ export function PublicGalleryPresentation({
             <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
               <div className="min-w-0 wrap-anywhere">
                 <p className="text-xs font-semibold uppercase tracking-[0.24em] text-muted">
-                  Project
+                  {t('Project')}
                 </p>
                 <h2 className="mt-1 text-lg font-semibold text-text">
-                  {project.project_name || 'Public Project'}
+                  {project.project_name || t('Public Project')}
                 </h2>
                 <p className="mt-1 text-sm text-muted">
-                  {project.photographer || 'Photographer'} · {project.total_listed_galleries || 0}{' '}
-                  galleries · {project.total_listed_photos || 0} photos
+                  {project.photographer || t('Photographer')} · {(project.total_listed_galleries || 0) === 1
+                    ? t('{count} gallery', { count: project.total_listed_galleries || 0 })
+                    : t('{count} galleries', { count: project.total_listed_galleries || 0 })} · {(project.total_listed_photos || 0) === 1
+                    ? t('{count} photo', { count: project.total_listed_photos || 0 })
+                    : t('{count} photos', { count: project.total_listed_photos || 0 })}
                 </p>
               </div>
               {!isFavoritesView ? (
@@ -136,7 +140,7 @@ export function PublicGalleryPresentation({
                       className="inline-flex items-center gap-2 rounded-xl border border-accent/30 bg-accent/10 px-4 py-2.5 text-sm font-semibold text-accent hover:bg-accent/15"
                     >
                       <DownloadIcon className="h-4 w-4" />
-                      Download gallery
+                      {t('Download gallery')}
                     </button>
                   ) : null}
                   <button
@@ -146,7 +150,7 @@ export function PublicGalleryPresentation({
                     className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-accent/40"
                   >
                     <DownloadIcon className="h-4 w-4" />
-                    Download project
+                    {t('Download project')}
                   </button>
                 </div>
               ) : null}
@@ -195,7 +199,7 @@ export function PublicGalleryPresentation({
                 className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-surface px-4 py-2.5 text-sm font-semibold text-text hover:border-accent/40"
               >
                 <DownloadIcon className="h-4 w-4" />
-                Download All Photos
+                {t('Download All Photos')}
               </button>
             ) : null}
             {selectionActions}
@@ -207,11 +211,11 @@ export function PublicGalleryPresentation({
           photos={photos}
           totalPhotos={totalPhotos}
           displayedPhotos={photos.length}
-          sectionTitle={isFavoritesView ? 'Selected Photos' : undefined}
-          emptyTitle={isFavoritesView ? 'No photos selected yet' : undefined}
+          sectionTitle={isFavoritesView ? t('Selected Photos') : undefined}
+          emptyTitle={isFavoritesView ? t('No photos selected yet') : undefined}
           emptyDescription={
             isFavoritesView
-              ? 'Use the corner heart on any gallery photo to add it to this shortlist.'
+              ? t('Use the corner heart on any gallery photo to add it to this shortlist.')
               : undefined
           }
           gridClassNames={grid.gridClassNames}
@@ -232,7 +236,7 @@ export function PublicGalleryPresentation({
         />
         {afterPhotos}
         <div className="mt-16 flex flex-wrap items-center justify-center gap-3 text-center text-sm font-medium text-muted">
-          <p>Powered by Viewport - Your Photo Gallery Solution</p>
+          <p>{t('Powered by Viewport - Your Photo Gallery Solution')}</p>
           {footerLink}
         </div>
       </main>

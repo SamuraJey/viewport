@@ -11,6 +11,7 @@ import type {
   PhotoUploadResult,
   UploadJob,
 } from '../types';
+import { t } from '../i18n';
 
 export type UploadProgress = PhotoUploadProgress;
 const EMPTY_FILENAMES: string[] = [];
@@ -146,7 +147,7 @@ export const usePhotoUpload = (
         validUploadCount: validFiles.length,
         hasValidFiles: validFiles.length > 0,
         hasInvalidTypes: files.some((file) =>
-          getUploadValidationError(file)?.startsWith('Unsupported format'),
+          getUploadValidationError(file)?.startsWith(t('Unsupported format')),
         ),
       };
     }, [files]);
@@ -399,7 +400,7 @@ export const usePhotoUpload = (
             filename: item.filename,
             original_filename: item.filename,
             success: false,
-            error: 'Upload failed. Check your connection and retry this file.',
+            error: t('Upload failed. Check your connection and retry this file.'),
           })),
           total_files: preparedFiles.length,
           successful_uploads: 0,
@@ -483,7 +484,7 @@ export const usePhotoUpload = (
                   filename: item.filename,
                   original_filename: item.filename,
                   success: false,
-                  error: 'Retry failed. Check your connection and try again.',
+                  error: t('Retry failed. Check your connection and try again.'),
                 },
               ],
               total_files: 1,

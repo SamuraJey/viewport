@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyze } from './import-graph.mjs';
+import { analyze } from './graph.mjs';
 import { owner, publicLeaves } from './ownership.mjs';
 
 const check = (sources) => analyze(new Map(Object.entries(sources)), [{find: '@', replacement: '/src'}], owner, publicLeaves);

@@ -1,4 +1,5 @@
 import { AxiosError } from 'axios';
+import { t, translateKnownMessage } from '../i18n';
 
 export interface ApiErrorData {
   detail?: unknown;
@@ -58,11 +59,18 @@ const normalizeApiErrorMessage = (data?: ApiErrorData): string | null => {
 export class ApiError extends Error {
   public statusCode: number;
   public data?: ApiErrorData;
+  readonly retryAfterSeconds?: number;
 
-  constructor(statusCode: number, message: string, data?: ApiErrorData) {
+  constructor(
+    statusCode: number,
+    message: string,
+    data?: ApiErrorData,
+    retryAfterSeconds?: number,
+  ) {
     super(message);
     this.statusCode = statusCode;
     this.data = data;
+    this.retryAfterSeconds = retryAfterSeconds;
     this.name = 'ApiError';
   }
 
@@ -71,7 +79,13 @@ export class ApiError extends Error {
     const data = error.response?.data;
     const message = normalizeApiErrorMessage(data) || error.message || 'An error occurred';
 
-    return new ApiError(statusCode, message, data);
+    const retryAfter = statusCode === 429 ? Number(error.response?.headers?.['retry-after']) : NaN;
+    return new ApiError(
+      statusCode,
+      message,
+      data,
+      retryAfter > 0 && Number.isSafeInteger(retryAfter) ? retryAfter : undefined,
+    );
   }
 }
 
@@ -109,9 +123,34 @@ export const handleApiError = (error: unknown): ApiError => {
   return new ApiError(500, 'An unexpected error occurred');
 };
 
+type ErrorMessageKey = Parameters<typeof translateKnownMessage>[1];
+export type ErrorFeedback = ErrorMessageKey | { error: ApiError; fallback: ErrorMessageKey };
+
+export const apiErrorFeedback = (error: unknown, fallback: ErrorMessageKey): ErrorFeedback => ({
+  error: handleApiError(error), fallback,
+});
+
+const localizeRateLimit = (error: ApiError): string => {
+  if (error.retryAfterSeconds !== undefined) {
+    return error.retryAfterSeconds === 1
+      ? t('Too many attempts. Wait at least {count} second before trying again.', { count: error.retryAfterSeconds })
+      : t('Too many attempts. Wait at least {count} seconds before trying again.', { count: error.retryAfterSeconds });
+  }
+  return error.message === 'Too many authentication attempts'
+    ? t('Too many authentication attempts. Please wait a moment and try again.')
+    : t('Too many requests. Please wait a moment and try again.');
+};
+
+export const localizeApiError = (error: ApiError, fallback: ErrorMessageKey): string =>
+  error.statusCode === 429 ? localizeRateLimit(error) : translateKnownMessage(error.message, fallback);
+
+export const localizeError = (feedback: ErrorFeedback | null): string => {
+  if (!feedback) return '';
+  return typeof feedback === 'string' ? t(feedback) : localizeApiError(feedback.error, feedback.fallback);
+};
+
 export const getErrorMessage = (error: unknown): string => {
-  const apiError = handleApiError(error);
-  return apiError.message;
+  return handleApiError(error).message;
 };
 
 // Error message formatting for user display
@@ -120,27 +159,29 @@ export const formatErrorMessage = (error: unknown): string => {
 
   switch (apiError.statusCode) {
     case 400:
-      return 'Invalid request. Please check your input and try again.';
+      return t('Invalid request. Please check your input and try again.');
     case 401:
-      return 'Authentication required. Please sign in to continue.';
+      return t('Authentication required. Please sign in to continue.');
     case 403:
-      return "You don't have permission to perform this action.";
+      return t("You don't have permission to perform this action.");
     case 404:
-      return 'The requested resource was not found.';
+      return t('The requested resource was not found.');
     case 408:
-      return 'Request timeout. Please check your connection and try again.';
+      return t('Request timeout. Please check your connection and try again.');
     case 429:
-      return 'Too many requests. Please wait a moment and try again.';
+      return localizeRateLimit(apiError);
     case 500:
-      return 'Server error. Please try again later.';
+      return t('Server error. Please try again later.');
     case 502:
-      return 'Bad gateway. The server is temporarily unavailable.';
+      return t('Bad gateway. The server is temporarily unavailable.');
     case 503:
-      return "Service unavailable. We're working to restore service.";
+      return t("Service unavailable. We're working to restore service.");
     case 504:
-      return 'Gateway timeout. The server is taking too long to respond.';
+      return t('Gateway timeout. The server is taking too long to respond.');
     default:
-      return apiError.message || 'An unexpected error occurred.';
+      return apiError.message
+        ? translateKnownMessage(apiError.message, 'An unexpected error occurred.')
+        : t('An unexpected error occurred.');
   }
 };
 

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useErrorDetails } from '../hooks/useErrorDetails';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { t, useLocale } from '../i18n';
 
 interface ErrorPageProps {
   statusCode?: number;
@@ -44,7 +45,7 @@ const ErrorActions = ({ showBackButton, onRetry }: ErrorActionsProps) => (
         className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-6 py-3 font-semibold text-accent-foreground no-underline transition-all duration-200 hover:-translate-y-0.5 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface"
       >
         <Home className="w-5 h-5" />
-        Go Home
+        {t('Go Home')}
       </Link>
     )}
 
@@ -55,7 +56,7 @@ const ErrorActions = ({ showBackButton, onRetry }: ErrorActionsProps) => (
         className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-border/50 bg-surface-1 px-6 py-3 font-semibold text-text shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:text-accent focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px]"
       >
         <RefreshCw className="w-5 h-5" />
-        Try Again
+        {t('Try Again')}
       </button>
     )}
 
@@ -65,7 +66,7 @@ const ErrorActions = ({ showBackButton, onRetry }: ErrorActionsProps) => (
       className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-border/50 bg-transparent px-6 py-3 font-medium text-muted shadow-sm transition-all duration-200 hover:border-accent/30 hover:bg-surface-1 hover:text-text focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px]"
     >
       <RefreshCw className="w-5 h-5" />
-      Refresh Page
+      {t('Refresh Page')}
     </button>
   </div>
 );
@@ -78,16 +79,16 @@ interface ErrorDiagnosticsProps {
 
 const ErrorDiagnostics = ({ errorStatus, stackTrace, error }: ErrorDiagnosticsProps) => (
   <div className="mt-12 text-sm text-muted">
-    <p>Error Code: {errorStatus}</p>
+    <p>{t('Error Code:')} {errorStatus}</p>
     {stackTrace ? (
       <details className="mt-4 rounded-xl border border-border/40 bg-surface-1 p-4 text-left">
-        <summary className="cursor-pointer text-muted mb-2">Stack Trace</summary>
+        <summary className="cursor-pointer text-muted mb-2">{t('Stack Trace')}</summary>
         <pre className="text-xs text-muted overflow-auto whitespace-pre-wrap">{stackTrace}</pre>
       </details>
     ) : null}
     {error && import.meta.env.DEV && typeof error === 'object' && error !== null ? (
       <details className="mt-4 rounded-xl border border-border/40 bg-surface-1 p-4 text-left">
-        <summary className="cursor-pointer text-muted mb-2">Debug Information (JSON)</summary>
+        <summary className="cursor-pointer text-muted mb-2">{t('Debug Information (JSON)')}</summary>
         <pre className="text-xs text-muted overflow-auto">{JSON.stringify(error, null, 2)}</pre>
       </details>
     ) : null}
@@ -104,6 +105,7 @@ const ErrorPageContent = ({
   error,
   errorInfo,
 }: ErrorPageProps) => {
+  useLocale();
   const { errorStatus, errorDetails, stackTrace } = useErrorDetails(
     statusCode,
     title,
@@ -111,7 +113,7 @@ const ErrorPageContent = ({
     error,
     errorInfo,
   );
-  useDocumentTitle(`${errorDetails.title} · Viewport`);
+  useDocumentTitle(t('{title} · Viewport', { title: errorDetails.title }));
 
   const errorIcon = statusIcons[errorStatus] ?? <TriangleAlert className="w-20 h-20 text-muted" />;
 
@@ -147,7 +149,7 @@ export const ErrorPage = (props: ErrorPageProps) => <ErrorPageContent {...props}
 export const NotFoundPage = () => (
   <ErrorPage
     statusCode={404}
-    title="Page Not Found"
-    message="The page you're looking for doesn't exist"
+    title={t('Page Not Found')}
+    message={t('The page you\'re looking for doesn\'t exist')}
   />
 );

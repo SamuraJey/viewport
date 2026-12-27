@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import { Eye, EyeOff, Key, LoaderCircle, ShieldCheck } from 'lucide-react';
+import { t } from '../../i18n';
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -11,7 +12,7 @@ function getStrength(pwd: string): { score: number; label: string; bg: string; t
   if (/[A-Z]/.test(pwd)) score++;
   if (/[0-9]/.test(pwd)) score++;
   if (/[^A-Za-z0-9]/.test(pwd)) score++;
-  const labels = ['', 'Weak', 'Fair', 'Good', 'Strong', 'Excellent'];
+  const labels = ['', t('Weak'), t('Fair'), t('Good'), t('Strong'), t('Excellent')];
   const colors = ['', 'bg-danger', 'bg-amber-500', 'bg-yellow-400', 'bg-accent', 'bg-success'];
   const textColors = [
     '',
@@ -72,7 +73,7 @@ const PasswordField = ({
       />
       <button
         type="button"
-        aria-label={`${show ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
+        aria-label={`${show ? t('Hide') : t('Show')} ${label.toLowerCase()}`}
         onClick={onToggleShow}
         className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-muted transition-all duration-200 hover:bg-surface-2 hover:text-text hover:scale-110 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent dark:hover:bg-surface-dark-2"
       >
@@ -140,16 +141,15 @@ export const ProfilePasswordSection = ({
       <div className="flex items-start gap-3 rounded-xl border border-border/30 bg-surface-1/50 px-4 py-3 text-xs text-muted dark:bg-surface-dark-1/40">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
         <span>
-          Use at least <strong className="text-text">8 characters</strong> with a mix of uppercase,
-          numbers, and symbols for a strong password.
+          {t('Use at least 8 characters with a mix of uppercase, numbers, and symbols for a strong password.')}
         </span>
       </div>
 
       <PasswordField
         id="currentPassword"
-        label="Current password"
+        label={t('Current password')}
         value={currentPassword}
-        placeholder="Enter current password"
+        placeholder={t('Enter current password')}
         show={showCurrentPassword}
         onChange={setCurrentPassword}
         onToggleShow={() => setShowCurrentPassword(!showCurrentPassword)}
@@ -159,9 +159,9 @@ export const ProfilePasswordSection = ({
       <div className="space-y-2">
         <PasswordField
           id="newPassword"
-          label="New password"
+          label={t('New password')}
           value={newPassword}
-          placeholder="Enter new password"
+          placeholder={t('Enter new password')}
           show={showNewPassword}
           onChange={setNewPassword}
           onToggleShow={() => setShowNewPassword(!showNewPassword)}
@@ -189,9 +189,9 @@ export const ProfilePasswordSection = ({
       <div>
         <PasswordField
           id="confirmPassword"
-          label="Confirm new password"
+          label={t('Confirm new password')}
           value={confirmPassword}
-          placeholder="Repeat new password"
+          placeholder={t('Repeat new password')}
           show={showConfirmPassword}
           inputRef={confirmPassRef}
           onChange={setConfirmPassword}
@@ -199,12 +199,12 @@ export const ProfilePasswordSection = ({
         />
         {passwordMismatch && (
           <p className="mt-1.5 text-xs font-semibold text-danger" role="alert">
-            Passwords do not match
+            {t('Passwords do not match')}
           </p>
         )}
         {passwordMatch && (
           <p className="mt-1.5 text-xs font-semibold text-success" role="status">
-            Passwords match ✓
+            {t('Passwords match ✓')}
           </p>
         )}
       </div>
@@ -217,12 +217,12 @@ export const ProfilePasswordSection = ({
         {changingPassword ? (
           <>
             <LoaderCircle className="h-4 w-4 animate-spin" />
-            Changing password…
+            {t('Changing password…')}
           </>
         ) : (
           <>
             <Key className="h-4 w-4" />
-            Change Password
+            {t('Change Password')}
           </>
         )}
       </button>

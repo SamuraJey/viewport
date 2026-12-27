@@ -1,5 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { ImageOff, VideoOff } from 'lucide-react';
+import { t } from '../../i18n';
 
 interface OwnerPhotoThumbnailProps {
   src: string;
@@ -53,8 +54,8 @@ export const OwnerPhotoThumbnail = memo(function OwnerPhotoThumbnail({
             {isVideo ? <VideoOff className="h-6 w-6" /> : <ImageOff className="h-6 w-6" />}
           </div>
           <div className="space-y-1">
-            <p className="text-sm font-semibold text-text">Preview unavailable</p>
-            <p className="text-xs font-medium text-muted">Tap to open original</p>
+            <p className="text-sm font-semibold text-text">{t('Preview unavailable')}</p>
+            <p className="text-xs font-medium text-muted">{t('Tap to open original')}</p>
           </div>
         </div>
       ) : (

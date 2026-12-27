@@ -1,4 +1,5 @@
 import type { ProjectDetail, ProjectGallerySummary } from '../../types';
+import { t } from '../../i18n';
 
 export const describeGalleryDragStart = (
   galleries: ProjectGallerySummary[],
@@ -8,9 +9,9 @@ export const describeGalleryDragStart = (
   const index = galleries.findIndex((entry) => entry.id === String(id));
   const position = index >= 0 ? index + 1 : null;
 
-  return `Picked up ${gallery?.name ?? 'gallery'}${
-    position ? `, position ${position} of ${galleries.length}` : ''
-  }.`;
+  return position
+    ? t('Picked up {name}, position {position} of {length}.', { name: gallery?.name ?? t('Gallery'), position, length: galleries.length })
+    : t('Picked up {name}.', { name: gallery?.name ?? t('Gallery') });
 };
 
 export const applyProjectGalleryOrder = (

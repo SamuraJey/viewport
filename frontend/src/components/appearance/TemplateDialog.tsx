@@ -4,6 +4,7 @@ import { handleApiError } from '../../lib/errorHandling';
 import { appearanceService } from '../../services/appearanceService';
 import type { AppearanceDraft, AppearanceTemplate } from '../../types/appearance';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog';
+import { t } from '../../i18n';
 
 interface TemplateDialogProps {
   draft: AppearanceDraft;
@@ -38,12 +39,12 @@ export function TemplateDialog({ draft, template, onClose, onComplete }: Templat
     } catch (cause) {
       const { statusCode } = handleApiError(cause);
       if (template) {
-        setError(statusCode === 404 ? 'Template not found.' : 'Could not delete the template.');
+        setError(statusCode === 404 ? t('Template not found.') : t('Could not delete the template.'));
       } else {
         setError(
           statusCode === 409
-            ? 'Template name already exists. Choose a different name.'
-            : 'Could not save the template.',
+            ? t('Template name already exists. Choose a different name.')
+            : t('Could not save the template.'),
         );
       }
       setBusy(false);
@@ -62,17 +63,17 @@ export function TemplateDialog({ draft, template, onClose, onComplete }: Templat
       panelClassName="rounded-2xl bg-surface p-6 text-text shadow-xl"
     >
       <AppDialogTitle className="text-xl font-bold">
-        {template ? 'Delete template?' : 'Save as template'}
+        {template ? t('Delete template?') : t('Save as template')}
       </AppDialogTitle>
       <AppDialogDescription className="mt-2 text-muted [overflow-wrap:anywhere]">
         {template
-          ? `Remove “${template.name}” from your templates? This won’t change any gallery or project.`
-          : 'Save the current style without publishing changes. Cover photos and cropping are not included.'}
+          ? t('Remove “{name}” from your templates? This won’t change any gallery or project.', { name: template.name })
+          : t('Save the current style without publishing changes. Cover photos and cropping are not included.')}
       </AppDialogDescription>
       <form onSubmit={submit}>
         {!template && (
           <label className="mt-4 block text-sm font-semibold">
-            Template name
+            {t('Template name')}
             <input
               ref={input}
               type="text"
@@ -90,7 +91,7 @@ export function TemplateDialog({ draft, template, onClose, onComplete }: Templat
         )}
         {(error || tooLong) && (
           <p role="alert" className="mt-3 text-sm text-danger">
-            {tooLong ? 'Use up to 64 characters.' : error}
+            {tooLong ? t('Use up to 64 characters.') : error}
           </p>
         )}
         <div className="mt-6 flex justify-end gap-2">
@@ -101,7 +102,7 @@ export function TemplateDialog({ draft, template, onClose, onComplete }: Templat
             disabled={busy}
             onClick={onClose}
           >
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             type="submit"
@@ -110,13 +111,13 @@ export function TemplateDialog({ draft, template, onClose, onComplete }: Templat
           >
             {busy
               ? template
-                ? 'Deleting…'
-                : 'Saving…'
+                ? t('Deleting…')
+                : t('Saving…')
               : error
-                ? 'Retry'
+                ? t('Retry')
                 : template
-                  ? 'Delete'
-                  : 'Save template'}
+                  ? t('Delete')
+                  : t('Save template')}
           </button>
         </div>
       </form>

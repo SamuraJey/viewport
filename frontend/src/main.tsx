@@ -6,7 +6,8 @@ import { DeferredLenis } from './app/DeferredLenis.tsx';
 import { ReadabilityInitializer } from './components/ReadabilityInitializer';
 import { ThemeInitializer } from './components/ThemeInitializer';
 import './index.css';
-import App from './App.tsx';
+import App, { RouteFallback } from './App.tsx';
+import { initializeLocale } from './i18n';
 
 // Set to false if you want to disable duplicate requests in development
 const ENABLE_STRICT_MODE = false;
@@ -15,7 +16,8 @@ const AppWrapper = ENABLE_STRICT_MODE
   ? StrictMode
   : ({ children }: { children: ReactNode }) => <>{children}</>;
 
-createRoot(document.getElementById('root')!).render(
+const root = createRoot(document.getElementById('root')!);
+const app = (
   <AppWrapper>
     <DeferredLenis>
       <BrowserRouter>
@@ -25,5 +27,13 @@ createRoot(document.getElementById('root')!).render(
         <AppToaster />
       </BrowserRouter>
     </DeferredLenis>
-  </AppWrapper>,
+  </AppWrapper>
 );
+
+const initialLocale = initializeLocale();
+if (initialLocale) {
+  root.render(<RouteFallback />);
+  void initialLocale.then(() => root.render(app));
+} else {
+  root.render(app);
+}

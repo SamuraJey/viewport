@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { AppPopover } from './AppPopover';
 import { cn } from '../../lib/utils';
+import { getLocale, t, useLocale } from '../../i18n';
 
 interface CalendarFieldProps {
   id: string;
@@ -14,17 +15,21 @@ interface CalendarFieldProps {
   disabled?: boolean;
 }
 
-const formatter = (options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(undefined, { ...options, timeZone: 'UTC' });
-const fullDate = formatter({ dateStyle: 'full' });
-const shortDate = formatter({ dateStyle: 'medium' });
-const monthName = formatter({ month: 'long' });
-const months = Array.from({ length: 12 }, (_, month) =>
-  monthName.format(new Date(Date.UTC(2024, month, 1))),
-);
 const yearPageSize = 12;
 const lastYear = 9999;
-const weekday = formatter({ weekday: 'short' });
+const getFormatters = () => {
+  const formatter = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(getLocale(), { ...options, timeZone: 'UTC' });
+  const monthName = formatter({ month: 'long' });
+  return {
+    fullDate: formatter({ dateStyle: 'full' }),
+    shortDate: formatter({ dateStyle: 'medium' }),
+    months: Array.from({ length: 12 }, (_, month) =>
+      monthName.format(new Date(Date.UTC(2024, month, 1))),
+    ),
+    weekday: formatter({ weekday: 'short' }),
+  };
+};
 const iso = (date: Date) => date.toISOString().slice(0, 10);
 const parseDay = (value: string) => new Date(value + 'T12:00:00Z');
 const shift = (day: Date, days: number) => new Date(day.getTime() + days * 86400000);
@@ -50,6 +55,8 @@ function Calendar({
   today: string;
   choose: (key: string) => void;
 }) {
+  useLocale();
+  const { months, weekday, fullDate } = getFormatters();
   const [cursor, setCursor] = useState(() => parseDay(value || today));
   const [view, setView] = useState<'days' | 'months' | 'years'>('days');
   const yearInputId = useId();
@@ -101,7 +108,11 @@ function Calendar({
     }
   }
 
-  const navigationUnit = { days: 'month', months: 'year', years: 'years' }[view];
+  const navigationLabels = {
+    days: [t('Previous month'), t('Next month')],
+    months: [t('Previous year'), t('Next year')],
+    years: [t('Previous years'), t('Next years')],
+  }[view];
   const atStart =
     view === 'years' ? yearStart === 1 : year === 1 && (view === 'months' || month === 0);
   const atEnd =
@@ -116,7 +127,7 @@ function Calendar({
           <button
             ref={monthTrigger}
             type="button"
-            aria-label={`Change month, ${months[month]}`}
+            aria-label={t('Change month, {month}', { month: months[month] })}
             aria-expanded={view === 'months'}
             onClick={() => setView(view === 'months' ? 'days' : 'months')}
             className="inline-flex min-h-10 min-w-0 items-center gap-1 rounded-lg px-1 text-text hover:bg-accent/10 focus-visible:outline-accent"
@@ -127,7 +138,7 @@ function Calendar({
           <button
             ref={yearTrigger}
             type="button"
-            aria-label={`Change year, ${year}`}
+            aria-label={t('Change year, {year}', { year: String(year) })}
             aria-expanded={view === 'years'}
             onClick={toggleYearView}
             className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-1 text-sm tabular-nums text-muted hover:bg-accent/10 hover:text-accent-text focus-visible:outline-accent"
@@ -140,7 +151,7 @@ function Calendar({
           <button
             type="button"
             className={smallButton}
-            aria-label={`Previous ${navigationUnit}`}
+            aria-label={navigationLabels[0]}
             disabled={atStart}
             onClick={() => navigate(-1)}
           >
@@ -149,7 +160,7 @@ function Calendar({
           <button
             type="button"
             className={smallButton}
-            aria-label={`Next ${navigationUnit}`}
+            aria-label={navigationLabels[1]}
             disabled={atEnd}
             onClick={() => navigate(1)}
           >
@@ -158,7 +169,7 @@ function Calendar({
         </div>
       </div>
       {view === 'months' && (
-        <div role="group" aria-label="Choose month" className="grid grid-cols-3 gap-1">
+        <div role="group" aria-label={t('Choose month')} className="grid grid-cols-3 gap-1">
           {months.map((name, index) => (
             <button
               type="button"
@@ -176,7 +187,7 @@ function Calendar({
         <>
           <div className="mb-3 flex items-center gap-2 rounded-xl bg-surface-1 p-2 dark:bg-surface-dark-1">
             <label htmlFor={yearInputId} className="text-sm font-semibold text-muted">
-              Year
+              {t('Year')}
             </label>
             <input
               id={yearInputId}
@@ -198,13 +209,13 @@ function Calendar({
               onClick={() => finishJump(typedYear, month)}
               className="min-h-10 rounded-lg px-3 text-sm font-bold text-accent-text hover:bg-accent/10 focus-visible:outline-accent disabled:opacity-45"
             >
-              Go
+              {t('Go')}
             </button>
           </div>
           <p aria-live="polite" className="mb-2 px-1 text-sm tabular-nums text-muted">
             {yearStart}–{yearStart + yearPageSize - 1}
           </p>
-          <div role="group" aria-label="Choose year" className="grid grid-cols-4 gap-1">
+          <div role="group" aria-label={t('Choose year')} className="grid grid-cols-4 gap-1">
             {Array.from({ length: yearPageSize }, (_, index) => {
               const option = yearStart + index;
               return (
@@ -282,14 +293,14 @@ function Calendar({
           className="min-h-10 rounded-lg px-2 text-sm text-muted hover:text-text disabled:opacity-45"
           onClick={() => choose('')}
         >
-          Clear
+          {t('Clear')}
         </button>
         <button
           type="button"
           className="min-h-10 rounded-lg px-3 text-sm font-bold text-accent-text hover:bg-accent/10"
           onClick={() => choose(today)}
         >
-          Today
+          {t('Today')}
         </button>
       </div>
     </>
@@ -306,6 +317,8 @@ export function CalendarField({
   withTime,
   disabled,
 }: CalendarFieldProps) {
+  useLocale();
+  const { fullDate, shortDate } = getFormatters();
   const anchor = '--calendar-' + useId().replace(/[^\w-]/g, '');
   const [rawDate, time = '00:00'] = value.split('T');
   const date = rawDate && Number.isFinite(parseDay(rawDate).getTime()) ? rawDate : '';
@@ -326,7 +339,7 @@ export function CalendarField({
           <>
             <CalendarDays size={16} className="shrink-0 text-muted" />
             <span className="flex-1 text-left">
-              {date ? shortDate.format(parseDay(date)) : 'Choose date'}
+              {date ? shortDate.format(parseDay(date)) : t('Choose date')}
             </span>
             <ChevronDown size={14} aria-hidden="true" />
           </>
@@ -347,7 +360,7 @@ export function CalendarField({
       {withTime && (
         <label className="flex min-h-12 items-center gap-2 rounded-xl border border-border/50 px-3 text-sm text-muted">
           <input
-            aria-label="Expiration time in UTC"
+            aria-label={t('Expiration time in UTC')}
             aria-invalid={errorId ? true : undefined}
             aria-describedby={errorId}
             type="time"

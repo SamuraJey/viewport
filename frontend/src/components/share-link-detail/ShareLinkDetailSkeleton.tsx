@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { Skeleton } from '../ui/Skeleton';
 
 const HEALTH_KEYS = ['health', 'engagement', 'selection', 'signal'] as const;
@@ -8,7 +9,7 @@ export const ShareLinkDetailSkeleton = () => (
     className="space-y-6"
     role="status"
     aria-live="polite"
-    aria-label="Loading analytics"
+    aria-label={t('Loading analytics')}
     data-testid="share-link-detail-skeleton"
   >
     <Skeleton className="h-5 w-64 max-w-full rounded-full" />

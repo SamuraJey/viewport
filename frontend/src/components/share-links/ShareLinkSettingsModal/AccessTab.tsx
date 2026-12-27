@@ -1,11 +1,8 @@
+import { t } from '../../../i18n';
 import { CalendarField } from '../../ui/CalendarField';
 import { useState } from 'react';
 import { Eye, EyeOff, LockKeyhole } from 'lucide-react';
-import {
-  TTL_OPTIONS,
-  SHARE_LINK_PASSWORD_MIN_LENGTH,
-  SHARE_LINK_PASSWORD_MAX_BYTES,
-} from './constants';
+import { getTtlOptions, SHARE_LINK_PASSWORD_MIN_LENGTH, SHARE_LINK_PASSWORD_MAX_BYTES } from './constants';
 import type { EditableShareLink, PasswordMode, ShareLinkSettingsMode, TtlPreset } from './types';
 
 interface AccessTabProps {
@@ -42,25 +39,26 @@ export const AccessTab = ({
   isSaving,
 }: AccessTabProps) => {
   const [showPassword, setShowPassword] = useState(false);
+  const ttlOptions = getTtlOptions();
 
   return (
     <div className="space-y-5">
       <section className="space-y-3">
         <div>
-          <h3 className="text-sm font-semibold text-text">Availability</h3>
-          <p className="text-xs text-muted">Choose whether the public URL works immediately.</p>
+          <h3 className="text-sm font-semibold text-text">{t('Availability')}</h3>
+          <p className="text-xs text-muted">{t('Choose whether the public URL works immediately.')}</p>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
           {[
             {
               value: true,
-              label: mode === 'create' ? 'Active on create' : 'Active',
-              description: 'Visitors can open the link immediately.',
+              label: mode === 'create' ? t('Active on create') : t('Active'),
+              description: t('Visitors can open the link immediately.'),
             },
             {
               value: false,
-              label: mode === 'create' ? 'Create paused' : 'Paused',
-              description: 'Public access stays hidden until you activate it.',
+              label: mode === 'create' ? t('Create paused') : t('Paused'),
+              description: t('Public access stays hidden until you activate it.'),
             },
           ].map((option) => (
             <button
@@ -83,11 +81,11 @@ export const AccessTab = ({
 
       <section className="space-y-3">
         <div>
-          <h3 className="text-sm font-semibold text-text">Expiration</h3>
-          <p className="text-xs text-muted">TTL is stored in UTC.</p>
+          <h3 className="text-sm font-semibold text-text">{t('Expiration')}</h3>
+          <p className="text-xs text-muted">{t('TTL is stored in UTC.')}</p>
         </div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          {TTL_OPTIONS.map((option) => (
+          {ttlOptions.map((option) => (
             <button
               key={option.value}
               type="button"
@@ -107,11 +105,11 @@ export const AccessTab = ({
         {ttlPreset === 'custom' ? (
           <div className="space-y-2">
             <label htmlFor="share-link-expiration" className="text-xs font-semibold text-text">
-              Custom expiration
+              {t('Custom expiration')}
             </label>
             <CalendarField
               id="share-link-expiration"
-              label="Custom expiration"
+              label={t('Custom expiration')}
               value={customExpiresAt}
               errorId={expirationErrorId}
               onChange={setCustomExpiresAt}
@@ -126,10 +124,10 @@ export const AccessTab = ({
         <div>
           <h3 className="flex items-center gap-2 text-sm font-semibold text-text">
             <LockKeyhole className="h-4 w-4 text-accent" aria-hidden="true" />
-            Password protection
+            {t('Password protection')}
           </h3>
           <p className="text-xs text-muted">
-            Store only a hash; send the password to clients separately.
+            {t('Store only a hash; send the password to clients separately.')}
           </p>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -137,30 +135,30 @@ export const AccessTab = ({
             ? [
                 {
                   value: 'keep' as const,
-                  label: 'Keep current password',
-                  description: 'Do not change protection.',
+                  label: t('Keep current password'),
+                  description: t('Do not change protection.'),
                 },
                 {
                   value: 'set' as const,
-                  label: 'Replace password',
-                  description: 'Set a new password.',
+                  label: t('Replace password'),
+                  description: t('Set a new password.'),
                 },
                 {
                   value: 'clear' as const,
-                  label: 'Remove password',
-                  description: 'Make the link open without password.',
+                  label: t('Remove password'),
+                  description: t('Make the link open without password.'),
                 },
               ]
             : [
                 {
                   value: 'none' as const,
-                  label: 'No password',
-                  description: 'Anyone with the link can open it.',
+                  label: t('No password'),
+                  description: t('Anyone with the link can open it.'),
                 },
                 {
                   value: 'set' as const,
-                  label: 'Require password',
-                  description: 'Clients must enter a password.',
+                  label: t('Require password'),
+                  description: t('Clients must enter a password.'),
                 },
               ]
           ).map((option) => (
@@ -186,7 +184,7 @@ export const AccessTab = ({
         {passwordMode === 'set' ? (
           <div className="space-y-1.5 text-sm">
             <label htmlFor="share-link-password" className="font-semibold text-text">
-              New share password
+              {t('New share password')}
             </label>
             <div className="relative group">
               <input
@@ -204,7 +202,7 @@ export const AccessTab = ({
                 type="button"
                 className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-muted transition-colors hover:text-text focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent group-focus-within:text-accent disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => setShowPassword((previous) => !previous)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={showPassword ? t('Hide password') : t('Show password')}
                 disabled={isSaving}
               >
                 {showPassword ? (
@@ -215,8 +213,7 @@ export const AccessTab = ({
               </button>
             </div>
             <span className="block text-xs text-muted">
-              Use at least 8 characters and at most 72 UTF-8 bytes. The password cannot be recovered
-              later.
+              {t('Use at least 8 characters and at most 72 UTF-8 bytes. The password cannot be recovered later.')}
             </span>
           </div>
         ) : null}

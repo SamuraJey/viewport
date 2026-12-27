@@ -1,3 +1,4 @@
+import { getLocale, t } from '../../../i18n';
 import type { SelectionSettingsDraft, TtlPreset } from './types';
 import { DEFAULT_SELECTION_DRAFT } from './constants';
 import { parseUtcDateTimeInputValue } from '../shareLinkDateTime';
@@ -39,15 +40,15 @@ export const resolvePresetExpiry = (preset: TtlPreset, customValue: string): str
 
 export const formatExpirySummary = (expiresAt: string | null): string => {
   if (!expiresAt) {
-    return 'No expiration';
+    return t('No expiration');
   }
 
   const date = new Date(expiresAt);
   if (Number.isNaN(date.getTime())) {
-    return 'Invalid expiration';
+    return t('Invalid expiration');
   }
 
-  return `${date.toLocaleString(undefined, {
+  return `${date.toLocaleString(getLocale(), {
     month: 'short',
     day: 'numeric',
     year: 'numeric',

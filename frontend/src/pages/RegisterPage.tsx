@@ -2,29 +2,31 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { authService } from '../services/authService';
 import { validateEmail, validatePassword } from '../lib/utils';
-import { getErrorMessage } from '../lib/errorHandling';
+import { apiErrorFeedback, localizeError, type ErrorFeedback } from '../lib/errorHandling';
 import { UserPlus, Mail, CircleCheck } from 'lucide-react';
 import { AuthLayout } from '../components/AuthLayout';
 import { AuthCard } from '../components/auth/AuthCard';
 import { AuthPasswordField, AuthTextField } from '../components/auth/AuthFields';
 import { disableDemoMode } from '../lib/demoMode';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { t, useLocale } from '../i18n';
 
 export const RegisterPage = () => {
-  useDocumentTitle('Register · Viewport');
+  useLocale();
+  useDocumentTitle(t('Register · Viewport'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorFeedback | null>(null);
   const [success, setSuccess] = useState(false);
 
   const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setError(null);
 
     if (!validateEmail(email)) {
       setError('Please enter a valid email address.');
@@ -33,7 +35,7 @@ export const RegisterPage = () => {
 
     const passwordValidation = validatePassword(password);
     if (!passwordValidation.isValid) {
-      setError(passwordValidation.errors[0]);
+      setError('Password must be at least 8 characters long');
       return;
     }
 
@@ -56,18 +58,18 @@ export const RegisterPage = () => {
       setSuccess(true);
       setTimeout(() => {
         navigate('/auth/login', {
-          state: { message: 'Registration successful! Please sign in.' },
+          state: { message: t('Registration successful! Please sign in.') },
         });
       }, 2000);
     } catch (err: unknown) {
-      setError(getErrorMessage(err) || 'Registration failed. Please try again.');
+      setError(apiErrorFeedback(err, 'Registration failed. Please try again.'));
     } finally {
       setIsLoading(false);
     }
   };
 
   const renderForm = () => (
-    <AuthCard title="Create Account" subtitle="Join Viewport and start sharing your moments.">
+    <AuthCard title={t('Create Account')} subtitle={t('Join Viewport and start sharing your moments.')}>
       <form onSubmit={handleSubmit} className="space-y-6">
         <AuthTextField
           id="email"
@@ -75,11 +77,11 @@ export const RegisterPage = () => {
           type="email"
           autoComplete="email"
           required
-          label="Email Address"
-          placeholder="Enter your email"
+          label={t('Email Address')}
+          placeholder={t('Enter your email')}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          aria-label="Email address"
+          aria-label={t('Email address')}
           rightAdornment={<Mail className="h-5 w-5" />}
         />
         <AuthTextField
@@ -88,22 +90,22 @@ export const RegisterPage = () => {
           type="text"
           autoComplete="off"
           required
-          label="Invite Code"
-          placeholder="Enter your invite code"
+          label={t('Invite Code')}
+          placeholder={t('Enter your invite code')}
           value={inviteCode}
           onChange={(e) => setInviteCode(e.target.value)}
-          aria-label="Invite code"
+          aria-label={t('Invite code')}
         />
         <AuthPasswordField
           id="password"
           name="password"
           autoComplete="new-password"
           required
-          label="Password"
-          placeholder="Create a password"
+          label={t('Password')}
+          placeholder={t('Create a password')}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          aria-label="Password"
+          aria-label={t('Password')}
         />
         <div>
           <AuthPasswordField
@@ -111,20 +113,20 @@ export const RegisterPage = () => {
             name="confirmPassword"
             autoComplete="new-password"
             required
-            label="Confirm Password"
-            placeholder="Confirm your password"
+            label={t('Confirm Password')}
+            placeholder={t('Confirm your password')}
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
-            aria-label="Confirm password"
+            aria-label={t('Confirm password')}
           />
-          <p className="mt-2 text-xs text-muted">Password must be at least 8 characters long.</p>
+          <p className="mt-2 text-xs text-muted">{t('Password must be at least 8 characters long.')}</p>
         </div>
         {error && (
           <div
             role="alert"
             className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-center text-sm font-semibold text-danger shadow-xs"
           >
-            {error}
+            {localizeError(error)}
           </div>
         )}
         <button
@@ -135,12 +137,12 @@ export const RegisterPage = () => {
           {isLoading ? (
             <>
               <div className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin"></div>
-              Creating account...
+              {t('Creating account...')}
             </>
           ) : (
             <>
               <UserPlus className="h-5 w-5" />
-              Create Account
+              {t('Create Account')}
             </>
           )}
         </button>
@@ -149,7 +151,7 @@ export const RegisterPage = () => {
             <div className="w-full border-t border-border/60 dark:border-border/40"></div>
           </div>
           <div className="relative flex justify-center text-sm">
-            <span className="px-4 bg-surface text-muted font-medium">Already have an account?</span>
+            <span className="px-4 bg-surface text-muted font-medium">{t('Already have an account?')}</span>
           </div>
         </div>
         <div className="text-center">
@@ -157,7 +159,7 @@ export const RegisterPage = () => {
             to="/auth/login"
             className="inline-flex items-center gap-2 rounded-lg p-2 text-sm font-semibold text-text transition-colors duration-200 hover:bg-surface-1/50 hover:text-accent focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent"
           >
-            Sign in to your account
+            {t('Sign in to your account')}
           </Link>
         </div>
       </form>
@@ -169,8 +171,8 @@ export const RegisterPage = () => {
       <div className="w-20 h-20 mx-auto bg-green-50 dark:bg-green-500/10 rounded-full flex items-center justify-center mb-2">
         <CircleCheck className="h-10 w-10 text-green-500" />
       </div>
-      <h2 className="text-3xl font-bold tracking-tight text-text">Registration Successful!</h2>
-      <p className="text-lg text-muted font-medium">Redirecting you to sign in...</p>
+      <h2 className="text-3xl font-bold tracking-tight text-text">{t('Registration Successful!')}</h2>
+      <p className="text-lg text-muted font-medium">{t('Redirecting you to sign in...')}</p>
     </div>
   );
 

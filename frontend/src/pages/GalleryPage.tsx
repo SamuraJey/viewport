@@ -43,7 +43,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { galleryService } from '../services/galleryService';
 import { projectService } from '../services/projectService';
 import { shareLinkService } from '../services/shareLinkService';
-import { handleApiError } from '../lib/errorHandling';
+import { apiErrorFeedback, localizeError, type ErrorFeedback } from '../lib/errorHandling';
 import { consumePendingFiles, clearPendingFiles } from '../features/upload/pendingFilesQueue';
 import type {
   GalleryPhotoSortBy,
@@ -52,6 +52,7 @@ import type {
   ShareLink,
   SortOrder,
 } from '../types';
+import { t, useLocale } from '../i18n';
 
 const DEFAULT_SORT_BY: GalleryPhotoSortBy = 'original_filename';
 const DEFAULT_SORT_ORDER: SortOrder = 'asc';
@@ -109,6 +110,7 @@ const isSortOrder = (value: string | null): value is SortOrder =>
   value === 'asc' || value === 'desc';
 
 export const GalleryPage = () => {
+  useLocale();
   const navigate = useNavigate();
   const {
     id,
@@ -153,7 +155,7 @@ export const GalleryPage = () => {
   const [isLoadingSelectionRows, setIsLoadingSelectionRows] = useState(false);
   const [isLoadingSelectionDetail, setIsLoadingSelectionDetail] = useState(false);
   const [isMutatingSelectionSession, setIsMutatingSelectionSession] = useState(false);
-  const [selectionSessionsError, setSelectionSessionsError] = useState('');
+  const [selectionSessionsError, setSelectionSessionsError] = useState<ErrorFeedback | null>(null);
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [, startTabTransition] = useTransition();
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -407,18 +409,18 @@ export const GalleryPage = () => {
 
   const galleryHeaderSubtitle = project ? (
     <div className="flex min-w-0 items-center gap-2 text-sm text-muted">
-      <span className="truncate">{gallery?.name || 'Untitled Gallery'}</span>
+      <span className="truncate">{gallery?.name || t('Untitled Gallery')}</span>
       <span aria-hidden>•</span>
-      <span>{projectGalleries.length} galleries</span>
+      <span>{t('{count} galleries', { count: projectGalleries.length })}</span>
     </div>
   ) : null;
 
   useDocumentTitle(
     project?.name?.trim()
-      ? `${project.name} · Viewport`
+      ? t('{name} · Viewport', { name: project.name })
       : gallery?.name?.trim()
-        ? `${gallery.name} · Viewport`
-        : 'Gallery · Viewport',
+        ? t('{name} · Viewport', { name: gallery.name })
+        : t('Gallery · Viewport'),
   );
 
   useEffect(() => {
@@ -702,7 +704,7 @@ export const GalleryPage = () => {
   const fetchSelectionRows = useCallback(async () => {
     if (!galleryId) return;
     setIsLoadingSelectionRows(true);
-    setSelectionSessionsError('');
+    setSelectionSessionsError(null);
     try {
       const rows = await shareLinkService.getGallerySelections(galleryId);
       const shareLinksById = new Map(shareLinks.map((shareLink) => [shareLink.id, shareLink]));
@@ -734,7 +736,7 @@ export const GalleryPage = () => {
             key: userTabKey,
             shareLinkId: row.sharelink_id,
             sessionId: session.id,
-            clientName: session.client_name || 'Unnamed client',
+            clientName: session.client_name || t('Unnamed client'),
             status: session.status,
             selectedCount: session.selected_count,
             sessionCount: 1,
@@ -765,7 +767,7 @@ export const GalleryPage = () => {
         return tabs[0]?.key ?? null;
       });
     } catch (err) {
-      setSelectionSessionsError(handleApiError(err).message || 'Failed to load favorites');
+      setSelectionSessionsError(apiErrorFeedback(err, 'Failed to load favorites'));
     } finally {
       setIsLoadingSelectionRows(false);
     }
@@ -816,14 +818,14 @@ export const GalleryPage = () => {
       if (cached) {
         if (!silent) {
           setSelectedFavoritesSessionDetail(cached);
-          setSelectionSessionsError('');
+          setSelectionSessionsError(null);
         }
         return cached;
       }
 
       if (!silent) {
         setIsLoadingSelectionDetail(true);
-        setSelectionSessionsError('');
+        setSelectionSessionsError(null);
       }
 
       try {
@@ -835,9 +837,7 @@ export const GalleryPage = () => {
       } catch (err) {
         if (!silent) {
           setSelectedFavoritesSessionDetail(null);
-          setSelectionSessionsError(
-            handleApiError(err).message || 'Failed to load favorites session',
-          );
+          setSelectionSessionsError(apiErrorFeedback(err, 'Failed to load favorites session'));
         }
         return null;
       } finally {
@@ -860,7 +860,7 @@ export const GalleryPage = () => {
     setFavoritesTabs([]);
     setSelectedFavoritesTabKey(null);
     setSelectedFavoritesSessionDetail(null);
-    setSelectionSessionsError('');
+    setSelectionSessionsError(null);
     setHasLoadedFavorites(false);
     selectionSessionCacheRef.current.clear();
     selectionSessionInFlightRef.current.clear();
@@ -941,7 +941,7 @@ export const GalleryPage = () => {
   const handleCloseSelectionSession = useCallback(async () => {
     if (!selectedFavoritesTab) return;
     setIsMutatingSelectionSession(true);
-    setSelectionSessionsError('');
+    setSelectionSessionsError(null);
     try {
       await shareLinkService.closeOwnerSelectionSession(
         selectedFavoritesTab.shareLinkId,
@@ -954,7 +954,7 @@ export const GalleryPage = () => {
         { force: true },
       );
     } catch (err) {
-      setSelectionSessionsError(handleApiError(err).message || 'Failed to close favorites list');
+      setSelectionSessionsError(apiErrorFeedback(err, 'Failed to close favorites list'));
     } finally {
       setIsMutatingSelectionSession(false);
     }
@@ -963,7 +963,7 @@ export const GalleryPage = () => {
   const handleReopenSelectionSession = useCallback(async () => {
     if (!selectedFavoritesTab) return;
     setIsMutatingSelectionSession(true);
-    setSelectionSessionsError('');
+    setSelectionSessionsError(null);
     try {
       await shareLinkService.reopenOwnerSelectionSession(
         selectedFavoritesTab.shareLinkId,
@@ -976,7 +976,7 @@ export const GalleryPage = () => {
         { force: true },
       );
     } catch (err) {
-      setSelectionSessionsError(handleApiError(err).message || 'Failed to reopen favorites list');
+      setSelectionSessionsError(apiErrorFeedback(err, 'Failed to reopen favorites list'));
     } finally {
       setIsMutatingSelectionSession(false);
     }
@@ -1194,7 +1194,7 @@ export const GalleryPage = () => {
     {
       key: 'project' as const,
       tabClassName: contentTabClassName,
-      tab: 'Photos',
+      tab: t('Photos'),
       panel: (
         <div className="space-y-8">
           <GalleryPhotoSection
@@ -1270,7 +1270,7 @@ export const GalleryPage = () => {
     {
       key: 'appearance' as const,
       tabClassName: contentTabClassName,
-      tab: 'Appearance',
+      tab: t('Appearance'),
       panel: gallery.id === galleryId && (
         <GalleryAppearanceSection
           gallery={gallery}
@@ -1283,7 +1283,7 @@ export const GalleryPage = () => {
     {
       key: 'favorites' as const,
       tabClassName: contentTabClassName,
-      tab: `Favorites (${favoritesTabSessionCount})`,
+      tab: t('Favorites ({favoritesTabSessionCount})', { favoritesTabSessionCount }),
       panel: (
         <GallerySelectionSessionsPanel
           userTabs={favoritesTabs}
@@ -1293,7 +1293,7 @@ export const GalleryPage = () => {
           isLoadingRows={isLoadingSelectionRows}
           isLoadingDetail={isLoadingSelectionDetail}
           isMutating={isMutatingSelectionSession}
-          error={selectionSessionsError}
+          error={localizeError(selectionSessionsError)}
           onSelectUserTab={handleSelectFavoritesTab}
           onCloseSession={() => {
             void handleCloseSelectionSession();
@@ -1321,7 +1321,7 @@ export const GalleryPage = () => {
       />
       <div
         className="relative min-h-screen"
-        aria-label={isSelectionMode ? 'Selection mode active' : undefined}
+        aria-label={isSelectionMode ? t('Selection mode active') : undefined}
       >
         <div className="space-y-4">
           {/* Gallery Header */}
@@ -1330,7 +1330,7 @@ export const GalleryPage = () => {
             title={gallery.name || undefined}
             subtitle={galleryHeaderSubtitle}
             backTo={project ? `/projects/${project.id}` : undefined}
-            backLabel={project ? 'Back to Project' : undefined}
+            backLabel={project ? t('Back to Project') : undefined}
             projectNavigation={projectNavigation}
             settingsHref={project ? `/projects/${project.id}` : undefined}
             visiblePhotoCount={photoUrls.length}
@@ -1440,7 +1440,7 @@ export const GalleryPage = () => {
 
         <DownloadOptionsDialog
           open={downloadModal.isOpen}
-          title={downloadTarget?.kind === 'photo' ? 'Download photo' : 'Download photos'}
+          title={downloadTarget?.kind === 'photo' ? t('Download photo') : t('Download photos')}
           isArchive={downloadTarget?.kind !== 'photo'}
           onClose={closeDownload}
           loadEstimate={loadDownloadEstimate}

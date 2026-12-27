@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router';
@@ -9,6 +9,7 @@ import type { AppearancePreview } from '../../types/appearance';
 import { appearanceService } from '../../services/appearanceService';
 import { projectService } from '../../services/projectService';
 import { PENDING_ACTION_KEY } from '../../features/commands/commandActions';
+import { changeLocale } from '../../i18n';
 import { toast } from 'sonner';
 import { ApiError } from '../../lib/errorHandling';
 
@@ -34,8 +35,8 @@ vi.mock('../../components/ui/AppPopover', () => {
       panel,
     }: {
       buttonAriaLabel?: string;
-      buttonClassName?: string;
-      buttonContent: ReactNode;
+      buttonClassName?: string | ((open: boolean) => string);
+      buttonContent: ReactNode | ((open: boolean) => ReactNode);
       panelClassName?: string;
       panel: ReactNode | ((close: () => void) => ReactNode);
     }) => {
@@ -46,10 +47,10 @@ vi.mock('../../components/ui/AppPopover', () => {
           <button
             type="button"
             aria-label={buttonAriaLabel}
-            className={buttonClassName}
+            className={typeof buttonClassName === 'function' ? buttonClassName(open) : buttonClassName}
             onClick={() => setOpen((prev) => !prev)}
           >
-            {buttonContent}
+            {typeof buttonContent === 'function' ? buttonContent(open) : buttonContent}
           </button>
           {open ? (
             <div className={panelClassName}>
@@ -270,6 +271,8 @@ describe('ProjectPage', () => {
       },
     ] as any);
   });
+
+  afterEach(async () => { await act(() => changeLocale('en-US')); });
 
   it('renders a single polite layout skeleton during the initial project request', async () => {
     const { projectService } = await import('../../services/projectService');
@@ -782,7 +785,7 @@ describe('ProjectPage', () => {
     expect(screen.getByText('Listed galleries show')).toBeInTheDocument();
   });
 
-  it('warns before deleting a gallery when project proofing sessions already exist', async () => {
+  it('updates an open gallery deletion warning without losing its proofing counts or gallery name', async () => {
     const user = userEvent.setup();
     const { shareLinkService } = await import('../../services/shareLinkService');
 
@@ -804,6 +807,11 @@ describe('ProjectPage', () => {
     expect(
       await screen.findByText(/can remove photos that clients already selected/i),
     ).toBeInTheDocument();
+
+    await act(() => changeLocale('ru-RU'));
+
+    expect(screen.getByText(/Удалить галерею «3eds».*2 активных или отправленных сеанса отбора по 1 ссылке.*клиенты могут потерять уже отобранные фотографии/)).toBeInTheDocument();
+    expect(projectService.getProject).toHaveBeenCalledOnce();
   });
 
   it('warns before hiding a gallery from the project when proofing sessions already exist', async () => {

@@ -6,6 +6,7 @@ import {
   type DropzoneState,
 } from 'react-dropzone';
 import { ACCEPTED_MIME_TYPES, MAX_DROPZONE_FILE_SIZE, extractFilesFromEvent } from '../../features/upload/intake';
+import { t } from '../../i18n';
 
 export interface UploadDropzoneRenderState {
   isDragActive: boolean;
@@ -100,7 +101,7 @@ export const UploadDropzone = ({
     >
       <input
         {...dropzone.getInputProps({
-          'aria-label': 'Choose photos or videos to upload',
+          'aria-label': t('Choose photos or videos to upload'),
         })}
       />
       {children({

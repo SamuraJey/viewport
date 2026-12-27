@@ -1,4 +1,5 @@
 import { Skeleton } from '../ui/Skeleton';
+import { t } from '../../i18n';
 
 const METRIC_KEYS = ['galleries', 'photos', 'storage'] as const;
 const GALLERY_KEYS = ['gallery-one', 'gallery-two', 'gallery-three'] as const;
@@ -9,7 +10,7 @@ export const ProjectPageSkeleton = () => (
     className="space-y-5"
     role="status"
     aria-live="polite"
-    aria-label="Loading project"
+    aria-label={t('Loading project')}
     data-testid="project-page-skeleton"
   >
     <section className="overflow-hidden rounded-3xl border border-border/50 bg-surface dark:bg-surface-dark">

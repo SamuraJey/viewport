@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { AppBadge } from '../ui/AppBadge';
 import type { ShareLinkComputedStatus } from './shareLinkStatus';
 
@@ -11,8 +12,13 @@ const STATUS_TONE: Record<ShareLinkComputedStatus, 'success' | 'danger' | 'accen
   expired: 'accent',
 };
 
-export const ShareLinkStatusBadge = ({ status }: ShareLinkStatusBadgeProps) => (
-  <AppBadge tone={STATUS_TONE[status]} variant="subtle" size="xs">
-    {status}
-  </AppBadge>
-);
+const STATUS_LABEL = { active: 'Active', inactive: 'Inactive', expired: 'Expired' } as const;
+
+export const ShareLinkStatusBadge = ({ status }: ShareLinkStatusBadgeProps) => {
+  const t = useTranslation();
+  return (
+    <AppBadge tone={STATUS_TONE[status]} variant="subtle" size="xs">
+      {t(STATUS_LABEL[status])}
+    </AppBadge>
+  );
+};

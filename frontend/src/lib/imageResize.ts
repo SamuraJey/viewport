@@ -4,6 +4,7 @@ import {
   SUPPORTED_IMAGE_TYPES,
   getUploadContentType,
 } from '../constants/upload';
+import { t } from '../i18n';
 
 const SUPPORTED_RESIZE_TYPES = SUPPORTED_IMAGE_TYPES;
 
@@ -32,7 +33,7 @@ export async function resizeImageForUpload(
   // Cannot resize non-image files
   const resolvedType = getUploadContentType(file);
   if (!SUPPORTED_RESIZE_TYPES.includes(resolvedType)) {
-    throw new Error(`Cannot resize file type: ${file.type || 'unknown'}`);
+    throw new Error(t('Cannot resize file type: {fileType}', { fileType: file.type || 'unknown' }));
   }
 
   try {
@@ -60,7 +61,7 @@ export async function resizeImageForUpload(
     });
   } catch (err) {
     throw new Error(
-      `Failed to resize image: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      t('Failed to resize image: {errorMessage}', { errorMessage: err instanceof Error ? err.message : t('Unknown error') }),
     );
   }
 }

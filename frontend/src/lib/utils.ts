@@ -1,12 +1,32 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { getLocale, t } from '../i18n';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+let fileSizeFormatterLocale = getLocale();
+let fileSizeFormatter = new Intl.NumberFormat(fileSizeFormatterLocale, {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+  useGrouping: false,
+});
+function getFileSizeFormatter(): Intl.NumberFormat {
+  const currentLocale = getLocale();
+  if (currentLocale !== fileSizeFormatterLocale) {
+    fileSizeFormatterLocale = currentLocale;
+    fileSizeFormatter = new Intl.NumberFormat(currentLocale, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+      useGrouping: false,
+    });
+  }
+  return fileSizeFormatter;
+}
+
 export function formatDateOnly(date: string | Date): string {
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat(getLocale(), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -29,7 +49,7 @@ export function validatePassword(password: string): {
   const errors: string[] = [];
 
   if (password.length < 8) {
-    errors.push('Password must be at least 8 characters long');
+    errors.push(t('Password must be at least 8 characters long'));
   }
 
   return {
@@ -39,13 +59,13 @@ export function validatePassword(password: string): {
 }
 
 export function formatFileSize(bytes: number): string {
-  if (bytes === 0) return '0 Bytes';
+  if (bytes === 0) return t('0 Bytes');
 
   const k = 1024;
-  const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+  const sizes = [t('Bytes'), t('KB'), t('MB'), t('GB'), t('TB')];
   const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
 
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  return `${getFileSizeFormatter().format(bytes / k ** i)} ${sizes[i]}`;
 }
 
 /** Format milliseconds as MM:SS or H:MM:SS */

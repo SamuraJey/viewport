@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "jsx-a11y", "import", "vitest", "promise"],
+  "jsPlugins": ["./scripts/localization/oxlint-plugin.mjs"],
   "categories": {
     "correctness": "error"
   },
@@ -33,6 +34,25 @@
     "no-shadow": "off"
   },
   "overrides": [
+    {
+      "files": ["src/**/*.{ts,tsx,js,jsx}"],
+      "excludeFiles": [
+        "src/i18n/**",
+        "**/{__tests__,__fixtures__,fixtures,test,tests}/**",
+        "**/*.{test,spec}.{ts,tsx,js,jsx}"
+      ],
+      "rules": {
+        "localization/no-untranslated-jsx": "error",
+        "localization/no-eager-translation": "error"
+      }
+    },
+    {
+      "files": ["src/i18n/**"],
+      "rules": {
+        "no-dupe-keys": "error",
+        "import/no-cycle": "error"
+      }
+    },
     {
       "files": ["**/__tests__/**", "**/*.test.{ts,tsx}"],
       "rules": {

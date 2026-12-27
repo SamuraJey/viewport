@@ -734,6 +734,19 @@ describe('demoService', () => {
     expect(await countViews()).toBe(1);
   });
 
+  it('preserves a stored selection title when omitted and restores the canonical default when cleared', async () => {
+    const { getDemoService } = await import('../../services/demoService');
+    const service = getDemoService();
+    const shareId = 'sp-demo-project-porto';
+
+    expect((await service.getShareLinkSelectionConfig(shareId)).list_title).toBe('Selected photos');
+    await service.updateShareLinkSelectionConfig(shareId, { list_title: '  Выбранные фото  ' });
+    expect((await service.updateShareLinkSelectionConfig(shareId, { require_email: true })).list_title)
+      .toBe('Выбранные фото');
+    await service.updateShareLinkSelectionConfig(shareId, { list_title: '  ' });
+    expect((await service.getPublicSelectionConfig(shareId)).list_title).toBe('Selected photos');
+  });
+
   it('supports one project selection session across multiple listed galleries in demo mode', async () => {
     const { getDemoService } = await import('../../services/demoService');
     const service = getDemoService();

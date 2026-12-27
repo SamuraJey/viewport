@@ -6,6 +6,8 @@ import { ApplyAppearance } from './ApplyAppearance';
 import { CoverTools } from './CoverTools';
 import { DesignLibrary } from './DesignLibrary';
 import type { AppearanceEditorProps } from './constants';
+import { t, useLocale } from '../../i18n';
+import { getSchemeLabels, getSpacingLabels, getTitlePositionLabels } from './labels';
 
 const sections = { Design: Palette, Cover: Image, Type, Gallery: Grid2X2 };
 export type Section = keyof typeof sections;
@@ -60,6 +62,16 @@ export function AppearanceTools({
   onChange,
   onSelect,
 }: ToolsProps) {
+  useLocale();
+  const titlePositionLabels = getTitlePositionLabels();
+  const schemeLabels = getSchemeLabels();
+  const spacingLabels = getSpacingLabels();
+  const sectionLabels: Record<Section, string> = {
+    Design: t('Design'),
+    Cover: t('Cover'),
+    Type: t('Type'),
+    Gallery: t('Gallery'),
+  };
   const [expanded, setExpanded] = useState(desktop);
 
   const panels = {
@@ -83,7 +95,7 @@ export function AppearanceTools({
     Type: (
       <div className="space-y-5">
         <fieldset className="space-y-2">
-          <legend className="font-bold">Title font</legend>
+          <legend className="font-bold">{t('Title font')}</legend>
           {(Object.keys(fontNames) as TitleFont[]).map((font) => (
             <button
               type="button"
@@ -105,19 +117,19 @@ export function AppearanceTools({
           ))}
         </fieldset>
         <fieldset disabled={!cover} className="disabled:opacity-50">
-          <legend className="mb-2 font-bold">Title position</legend>
-          {!cover && <p className="mb-2 text-sm">Choose a cover to position the title.</p>}
+          <legend className="mb-2 font-bold">{t('Title position')}</legend>
+          {!cover && <p className="mb-2 text-sm">{t('Choose a cover to position the title.')}</p>}
           <button
             type="button"
             className={`${option} mb-2 w-full normal-case`}
             aria-pressed={draft.title_position === 'auto'}
             onClick={() => onChange({ title_position: 'auto' })}
           >
-            Auto
+            {t('Auto')}
           </button>
           <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface-1 p-1">
             {positions.map((position) => {
-              const label = position.charAt(0).toUpperCase() + position.slice(1).replace('_', ' ');
+              const label = titlePositionLabels[position];
               const selected = draft.title_position === position;
               return (
                 <button
@@ -140,8 +152,8 @@ export function AppearanceTools({
           </div>
           <p className="mt-2 text-center text-sm capitalize text-muted" aria-live="polite">
             {draft.title_position === 'auto'
-              ? 'Default for this composition'
-              : draft.title_position.replace('_', ' ')}
+              ? t('Default for this composition')
+              : titlePositionLabels[draft.title_position]}
           </p>
         </fieldset>
       </div>
@@ -149,7 +161,7 @@ export function AppearanceTools({
     Gallery: (
       <div className="space-y-6">
         <fieldset>
-          <legend className="mb-3 font-bold">Photo spacing</legend>
+          <legend className="mb-3 font-bold">{t('Photo spacing')}</legend>
           <div className="grid grid-cols-3 gap-2">
             {(['small', 'medium', 'large'] as const).map((spacing) => (
               <button
@@ -167,13 +179,13 @@ export function AppearanceTools({
                     <span key={cell} className="rounded-xs bg-current opacity-70" />
                   ))}
                 </span>
-                <span className="mb-2 block">{spacing}</span>
+                <span className="mb-2 block">{spacingLabels[spacing]}</span>
               </button>
             ))}
           </div>
         </fieldset>
         <fieldset>
-          <legend className="mb-3 font-bold">Color scheme</legend>
+          <legend className="mb-3 font-bold">{t('Color scheme')}</legend>
           <div className="grid grid-cols-2 gap-2">
             {(['light', 'dark'] as const).map((scheme) => (
               <button
@@ -188,7 +200,7 @@ export function AppearanceTools({
                 ) : (
                   <Moon className="mr-2 inline" size={17} />
                 )}
-                {scheme}
+                {schemeLabels[scheme]}
               </button>
             ))}
           </div>
@@ -219,7 +231,7 @@ export function AppearanceTools({
             tab: (
               <>
                 <Icon size={18} aria-hidden="true" />
-                {key}
+                {sectionLabels[key]}
               </>
             ),
             panel: panels[key],
@@ -244,7 +256,7 @@ export function AppearanceTools({
                 }}
               >
                 <Icon size={18} aria-hidden="true" />
-                {key}
+                {sectionLabels[key]}
               </button>
             );
           })}

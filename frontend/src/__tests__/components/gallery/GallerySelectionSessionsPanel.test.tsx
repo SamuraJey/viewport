@@ -56,7 +56,7 @@ describe('GallerySelectionSessionsPanel', () => {
       />,
     );
 
-    expect(screen.getByText('13 selected • 2 sessions • in_progress')).toBeInTheDocument();
+    expect(screen.getByText('13 selected • 2 sessions • In progress')).toBeInTheDocument();
     expect(screen.getByText('photo-1.jpg')).toBeInTheDocument();
     expect(screen.queryByText('photo-13.jpg')).not.toBeInTheDocument();
 

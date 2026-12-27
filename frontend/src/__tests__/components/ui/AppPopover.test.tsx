@@ -48,9 +48,8 @@ describe('AppPopover', () => {
       fireEvent.keyDown(action, { key: 'Escape' });
       expect(trigger).toHaveFocus();
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      await waitFor(() =>
-        expect(screen.queryByRole('button', { name: 'Open project' })).not.toBeInTheDocument(),
-      );
+      expect(screen.queryByRole('button', { name: 'Open project' })).not.toBeInTheDocument();
+      await waitFor(() => expect(action).not.toBeInTheDocument());
     }
   });
 

@@ -1,3 +1,5 @@
+import { t, useLocale } from '../../../i18n';
+import { apiErrorFeedback, localizeError, type ErrorFeedback } from '../../../lib/errorHandling';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -25,7 +27,7 @@ import type {
 } from './types';
 import {
   DEFAULT_SELECTION_DRAFT,
-  SETTINGS_TABS,
+  getSettingsTabs,
   SHARE_LINK_PASSWORD_MIN_LENGTH,
   SHARE_LINK_PASSWORD_MAX_BYTES,
 } from './constants';
@@ -63,19 +65,19 @@ export const ShareLinkSettingsModal = ({
   onSaveSelectionConfig,
   onManageCreated,
 }: ShareLinkSettingsModalProps) => {
+  useLocale();
   const [label, setLabel] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [ttlPreset, setTtlPreset] = useState<TtlPreset>('none');
   const [customExpiresAt, setCustomExpiresAt] = useState('');
   const [passwordMode, setPasswordMode] = useState<PasswordMode>('none');
   const [password, setPassword] = useState('');
-  const [selectionDraft, setSelectionDraft] =
-    useState<SelectionSettingsDraft>(DEFAULT_SELECTION_DRAFT);
+  const [selectionDraft, setSelectionDraft] = useState<SelectionSettingsDraft>(DEFAULT_SELECTION_DRAFT);
   const [createdLink, setCreatedLink] = useState<ShareLink | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isRetryingSelection, setIsRetryingSelection] = useState(false);
-  const [error, setError] = useState('');
-  const [selectionSaveError, setSelectionSaveError] = useState('');
+  const [error, setError] = useState<ErrorFeedback | null>(null);
+  const [selectionSaveError, setSelectionSaveError] = useState<ErrorFeedback | null>(null);
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<SettingsTabId>('link');
   const labelInputRef = useRef<HTMLInputElement>(null);
@@ -99,8 +101,8 @@ export const ShareLinkSettingsModal = ({
   if (isOpen && lastResetKey !== resetKey) {
     setLastResetKey(resetKey);
 
-    setError('');
-    setSelectionSaveError('');
+    setError(null);
+    setSelectionSaveError(null);
     setCopied(false);
     setCreatedLink(null);
     setSelectionDraft(DEFAULT_SELECTION_DRAFT);
@@ -141,10 +143,11 @@ export const ShareLinkSettingsModal = ({
     [selectionDraft],
   );
 
+  const selectionTitle = selectionDraft.list_title.trim();
   const selectionPayload = useMemo<SelectionConfigUpdateRequest>(
     () => ({
       is_enabled: selectionDraft.is_enabled,
-      list_title: selectionDraft.list_title.trim() || DEFAULT_SELECTION_DRAFT.list_title,
+      ...(selectionTitle ? { list_title: selectionTitle } : {}),
       limit_enabled: selectionDraft.limit_enabled,
       limit_value: selectionDraft.limit_enabled && selectionLimit !== null ? selectionLimit : null,
       allow_photo_comments: selectionDraft.allow_photo_comments,
@@ -152,7 +155,7 @@ export const ShareLinkSettingsModal = ({
       require_phone: selectionDraft.require_phone,
       require_client_note: selectionDraft.require_client_note,
     }),
-    [selectionDraft, selectionLimit],
+    [selectionDraft, selectionLimit, selectionTitle],
   );
 
   const normalizedLabel = label.trim();
@@ -240,8 +243,8 @@ export const ShareLinkSettingsModal = ({
       return;
     }
 
-    setError('');
-    setSelectionSaveError('');
+    setError(null);
+    setSelectionSaveError(null);
     setIsSaving(true);
 
     try {
@@ -260,11 +263,7 @@ export const ShareLinkSettingsModal = ({
           try {
             await onSaveSelectionConfig(created.id, selectionPayload);
           } catch (err) {
-            setSelectionSaveError(
-              err instanceof Error
-                ? err.message
-                : 'Link was created, but selection settings were not saved.',
-            );
+            setSelectionSaveError(apiErrorFeedback(err, 'Link was created, but selection settings were not saved.'));
             setCreatedLink(created);
             return;
           }
@@ -279,7 +278,7 @@ export const ShareLinkSettingsModal = ({
       await onSave(sharePayload);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save share link settings.');
+      setError(apiErrorFeedback(err, 'Failed to save share link settings.'));
     } finally {
       setIsSaving(false);
     }
@@ -296,15 +295,13 @@ export const ShareLinkSettingsModal = ({
     }
 
     setIsRetryingSelection(true);
-    setSelectionSaveError('');
+    setSelectionSaveError(null);
 
     try {
       await onSaveSelectionConfig(createdLink.id, selectionPayload);
       onClose();
     } catch (err) {
-      setSelectionSaveError(
-        err instanceof Error ? err.message : 'Failed to save selection settings.',
-      );
+      setSelectionSaveError(apiErrorFeedback(err, 'Failed to save selection settings.'));
     } finally {
       setIsRetryingSelection(false);
     }
@@ -330,47 +327,47 @@ export const ShareLinkSettingsModal = ({
     }, 2000);
   };
 
-  const title = mode === 'create' ? 'Create share link' : 'Edit share link';
+  const title = mode === 'create' ? t('Create share link') : t('Edit share link');
   const description =
     mode === 'create'
       ? galleryName
-        ? `Set up public access for ${galleryName}`
-        : 'Set up public access before creating the link'
-      : 'Update label, availability, and expiration';
+        ? t('Set up public access for {name}', { name: galleryName })
+        : t('Set up public access before creating the link')
+      : t('Update label, availability, and expiration');
 
   const reviewPanel = (
     <section className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-text">Review</h3>
-        <p className="text-xs text-muted">Confirm the public state before saving.</p>
+        <h3 className="text-sm font-semibold text-text">{t('Review')}</h3>
+        <p className="text-xs text-muted">{t('Confirm the public state before saving.')}</p>
       </div>
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div className="rounded-2xl border border-border/50 bg-surface-1 px-4 py-3 dark:bg-surface-dark-1">
-          <dt className="text-xs font-semibold uppercase text-muted">Label</dt>
-          <dd className="mt-1 text-text">{normalizedLabel || 'Untitled share link'}</dd>
+          <dt className="text-xs font-semibold uppercase text-muted">{t('Label')}</dt>
+          <dd className="mt-1 text-text">{normalizedLabel || t('Untitled share link')}</dd>
         </div>
         <div className="rounded-2xl border border-border/50 bg-surface-1 px-4 py-3 dark:bg-surface-dark-1">
-          <dt className="text-xs font-semibold uppercase text-muted">Public access</dt>
-          <dd className="mt-1 text-text">{isActive ? 'Active' : 'Paused'}</dd>
+          <dt className="text-xs font-semibold uppercase text-muted">{t('Public access')}</dt>
+          <dd className="mt-1 text-text">{isActive ? t('Active') : t('Paused')}</dd>
         </div>
         <div className="rounded-2xl border border-border/50 bg-surface-1 px-4 py-3 dark:bg-surface-dark-1">
-          <dt className="text-xs font-semibold uppercase text-muted">Expiration</dt>
+          <dt className="text-xs font-semibold uppercase text-muted">{t('Expiration')}</dt>
           <dd className="mt-1 text-text">{formatExpirySummary(resolvedExpiresAt)}</dd>
         </div>
         <div className="rounded-2xl border border-border/50 bg-surface-1 px-4 py-3 dark:bg-surface-dark-1">
-          <dt className="text-xs font-semibold uppercase text-muted">Password</dt>
+          <dt className="text-xs font-semibold uppercase text-muted">{t('Password')}</dt>
           <dd className="mt-1 text-text">
             {passwordMode === 'set'
-              ? 'Required'
+              ? t('Required')
               : passwordMode === 'clear' || passwordMode === 'none'
-                ? 'Not required'
-                : 'Current password kept'}
+                ? t('Not required')
+                : t('Current password kept')}
           </dd>
         </div>
         <div className="rounded-2xl border border-border/50 bg-surface-1 px-4 py-3 dark:bg-surface-dark-1">
-          <dt className="text-xs font-semibold uppercase text-muted">Selection</dt>
+          <dt className="text-xs font-semibold uppercase text-muted">{t('Selection')}</dt>
           <dd className="mt-1 text-text">
-            {showSelectionSettings && selectionDraft.is_enabled ? 'Enabled' : 'Off'}
+            {showSelectionSettings && selectionDraft.is_enabled ? t('Enabled') : t('Off')}
           </dd>
         </div>
       </dl>
@@ -395,13 +392,13 @@ export const ShareLinkSettingsModal = ({
       ttlPreset={ttlPreset}
       setTtlPreset={(value) => {
         setTtlPreset(value);
-        if (error === nonFutureExpiryError) setError('');
+        if (error === nonFutureExpiryError) setError(null);
       }}
       customExpiresAt={customExpiresAt}
       expirationErrorId={expirationErrorId}
       setCustomExpiresAt={(value) => {
         setCustomExpiresAt(value);
-        if (error === nonFutureExpiryError) setError('');
+        if (error === nonFutureExpiryError) setError(null);
       }}
       passwordMode={passwordMode}
       setPasswordMode={setPasswordMode}
@@ -430,20 +427,20 @@ export const ShareLinkSettingsModal = ({
   const tabItems = (
     mode === 'create'
       ? [
-          { id: 'setup' as const, label: 'Setup', Icon: FileText, panel: setupPanel },
+          { id: 'setup' as const, label: t('Setup'), Icon: FileText, panel: setupPanel },
           ...(showSelectionSettings && selectionPanel
             ? [
                 {
                   id: 'selection' as const,
-                  label: 'Selection',
+                  label: t('Selection'),
                   Icon: Users,
                   panel: selectionPanel,
                 },
               ]
             : []),
-          { id: 'review' as const, label: 'Review', Icon: Sparkles, panel: reviewPanel },
+          { id: 'review' as const, label: t('Review'), Icon: Sparkles, panel: reviewPanel },
         ]
-      : SETTINGS_TABS.filter((tab) => !(tab.createOnly && !showSelectionSettings)).map(
+      : getSettingsTabs().filter((tab) => !(tab.createOnly && !showSelectionSettings)).map(
           ({ id, label: tabLabel, Icon }) => ({
             id,
             label: tabLabel,
@@ -481,7 +478,7 @@ export const ShareLinkSettingsModal = ({
         className="rounded-xl border border-border/50 px-4 py-2.5 text-sm font-semibold text-text transition-colors hover:bg-surface-1"
         disabled={isSaving}
       >
-        Cancel
+        {t('Cancel')}
       </button>
       <button
         type="submit"
@@ -494,7 +491,7 @@ export const ShareLinkSettingsModal = ({
         ) : (
           <Share2 className="h-4 w-4" />
         )}
-        {mode === 'create' ? 'Create link' : 'Save changes'}
+        {mode === 'create' ? t('Create link') : t('Save changes')}
       </button>
     </div>
   );
@@ -509,26 +506,26 @@ export const ShareLinkSettingsModal = ({
       width="lg"
       title={title}
       description={description}
-      eyebrow={mode === 'create' ? 'Public delivery' : 'Link settings'}
+      eyebrow={mode === 'create' ? t('Public delivery') : t('Link settings')}
       icon={mode === 'create' ? <Share2 className="h-5 w-5" /> : <PencilLine className="h-5 w-5" />}
       initialFocusRef={labelInputRef}
       bodyClassName="p-0 md:px-0 md:py-0"
       footer={drawerFooter}
-      closeLabel="Close share link settings"
+      closeLabel={t('Close share link settings')}
     >
       {createdLink ? (
         <div className="space-y-5 px-5 py-5 sm:px-6">
           <div className="rounded-2xl border border-success/30 bg-success/10 px-4 py-4 text-success">
             <div className="flex items-center gap-2 font-semibold">
               <Check className="h-5 w-5" />
-              Share link created
+              {t('Share link created')}
             </div>
             <p className="mt-2 break-all text-sm text-text">{publicUrl}</p>
           </div>
 
           {selectionSaveError ? (
             <div className="rounded-2xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-              <p>{selectionSaveError}</p>
+              <p role="alert">{localizeError(selectionSaveError)}</p>
               <button
                 type="button"
                 onClick={() => void handleRetrySelectionSave()}
@@ -536,7 +533,7 @@ export const ShareLinkSettingsModal = ({
                 className="mt-3 inline-flex items-center gap-2 rounded-xl border border-danger/30 px-3 py-2 text-xs font-semibold transition-colors hover:bg-danger/10 disabled:opacity-60"
               >
                 {isRetryingSelection ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : null}
-                Retry selection settings
+                {t('Retry selection settings')}
               </button>
             </div>
           ) : null}
@@ -549,7 +546,7 @@ export const ShareLinkSettingsModal = ({
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent/90"
             >
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-              {copied ? 'Copied' : 'Copy link'}
+              {copied ? t('Copied') : t('Copy link')}
             </button>
             <a
               href={publicUrl}
@@ -558,7 +555,7 @@ export const ShareLinkSettingsModal = ({
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-border/50 bg-surface-1 px-4 py-2.5 text-sm font-semibold text-text transition-colors hover:border-accent/40"
             >
               <ExternalLink className="h-4 w-4" />
-              Open public view
+              {t('Open public view')}
             </a>
             {onManageCreated ? (
               <button
@@ -567,7 +564,7 @@ export const ShareLinkSettingsModal = ({
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-border/50 bg-surface-1 px-4 py-2.5 text-sm font-semibold text-text transition-colors hover:border-accent/40"
               >
                 <SlidersHorizontal className="h-4 w-4" />
-                Manage analytics
+                {t('Manage analytics')}
               </button>
             ) : null}
             <button
@@ -575,7 +572,7 @@ export const ShareLinkSettingsModal = ({
               onClick={handleClose}
               className="inline-flex items-center justify-center rounded-xl border border-border/50 px-4 py-2.5 text-sm font-semibold text-text transition-colors hover:bg-surface-1"
             >
-              Close
+              {t('Close')}
             </button>
           </div>
         </div>
@@ -585,7 +582,7 @@ export const ShareLinkSettingsModal = ({
             type="submit"
             className="sr-only"
             tabIndex={-1}
-            aria-label="Submit share link form"
+            aria-label={t('Submit share link form')}
           />
           <AppTabs
             items={tabItems}
@@ -599,22 +596,22 @@ export const ShareLinkSettingsModal = ({
           <div className="space-y-2 px-4 pb-4 sm:px-6">
             {hasMissingCustomExpiry ? (
               <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
-                Choose a custom expiration date or select another TTL.
+                {t('Choose a custom expiration date or select another TTL.')}
               </p>
             ) : null}
             {hasInvalidCustomExpiry ? (
               <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
-                Enter a valid expiration date and time.
+                {t('Enter a valid expiration date and time.')}
               </p>
             ) : null}
             {hasInvalidSelectionLimit ? (
               <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
-                Selection limit must be at least 1.
+                {t('Selection limit must be at least 1.')}
               </p>
             ) : null}
             {hasInvalidPassword ? (
               <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
-                Share password must be non-blank, at least 8 characters, and at most 72 UTF-8 bytes.
+                {t('Share password must be non-blank, at least 8 characters, and at most 72 UTF-8 bytes.')}
               </p>
             ) : null}
             {error ? (
@@ -623,7 +620,7 @@ export const ShareLinkSettingsModal = ({
                 role="alert"
                 className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger"
               >
-                {error}
+                {localizeError(error)}
               </p>
             ) : null}
           </div>

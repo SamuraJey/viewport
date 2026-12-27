@@ -18,10 +18,11 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { usePagination } from '../hooks/usePagination';
 import { usePendingAction } from '../features/commands/usePendingAction';
 import { copyTextToClipboard } from '../lib/clipboard';
-import { handleApiError } from '../lib/errorHandling';
+import { apiErrorFeedback, handleApiError, localizeApiError, localizeError, type ApiError, type ErrorFeedback } from '../lib/errorHandling';
 import { projectService } from '../services/projectService';
 import { shareLinkService } from '../services/shareLinkService';
 import type { Project, ProjectListSortBy, SortOrder } from '../types';
+import { t, useLocale } from '../i18n';
 
 const PROJECT_POLL_INTERVAL_MS = 60_000;
 const PROJECT_PAGE_SIZE = 18;
@@ -33,18 +34,18 @@ interface ProjectSortOption {
   label: string;
 }
 
-const PROJECT_SORT_OPTIONS: ProjectSortOption[] = [
-  { value: 'manual_order:asc', label: 'Manual order' },
-  { value: 'created_at:desc', label: 'Date created (new to old)' },
-  { value: 'created_at:asc', label: 'Date created (old to new)' },
-  { value: 'shooting_date:desc', label: 'Shooting date (new to old)' },
-  { value: 'shooting_date:asc', label: 'Shooting date (old to new)' },
-  { value: 'name:asc', label: 'Name (A to Z)' },
-  { value: 'name:desc', label: 'Name (Z to A)' },
-  { value: 'photo_count:desc', label: 'Photo count (high to low)' },
-  { value: 'photo_count:asc', label: 'Photo count (low to high)' },
-  { value: 'total_size_bytes:desc', label: 'Size (large to small)' },
-  { value: 'total_size_bytes:asc', label: 'Size (small to large)' },
+const getProjectSortOptions = (): ProjectSortOption[] => [
+  { value: 'manual_order:asc', label: t('Manual order') },
+  { value: 'created_at:desc', label: t('Date created (new to old)') },
+  { value: 'created_at:asc', label: t('Date created (old to new)') },
+  { value: 'shooting_date:desc', label: t('Shooting date (new to old)') },
+  { value: 'shooting_date:asc', label: t('Shooting date (old to new)') },
+  { value: 'name:asc', label: t('Name (A to Z)') },
+  { value: 'name:desc', label: t('Name (Z to A)') },
+  { value: 'photo_count:desc', label: t('Photo count (high to low)') },
+  { value: 'photo_count:asc', label: t('Photo count (low to high)') },
+  { value: 'total_size_bytes:desc', label: t('Size (large to small)') },
+  { value: 'total_size_bytes:asc', label: t('Size (small to large)') },
 ];
 
 const isProjectListSortBy = (value: string | null): value is ProjectListSortBy =>
@@ -69,6 +70,15 @@ const parseProjectSortValue = (value: string) => {
   return { sortBy, order };
 };
 
+
+const projectResultLabel = (count: number, search: string) => {
+  if (search) {
+    return count === 1
+      ? t('{count} project matching “{search}”', { count, search })
+      : t('{count} projects matching “{search}”', { count, search });
+  }
+  return count === 1 ? t('{count} project', { count }) : t('{count} projects', { count });
+};
 const sharePath = (shareLinkId: string) => `/share/${shareLinkId}`;
 
 const copyText = async (value: string): Promise<void> => {
@@ -82,7 +92,8 @@ const copyText = async (value: string): Promise<void> => {
 };
 
 export const DashboardPage = () => {
-  useDocumentTitle('Projects · Viewport');
+  useLocale();
+  useDocumentTitle(t('Projects · Viewport'));
 
   const navigate = useNavigate();
   const { openConfirm, ConfirmModal } = useConfirmation();
@@ -94,7 +105,7 @@ export const DashboardPage = () => {
   const [loadedView, setLoadedView] = useState<{ key: string; search: string } | null>(null);
   const [isCreatingShareLink, setIsCreatingShareLink] = useState(false);
   const [isReordering, setIsReordering] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorFeedback | { copyError: ApiError } | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [searchResetKey, setSearchResetKey] = useState(0);
   const fetchRequestIdRef = useRef(0);
@@ -130,7 +141,7 @@ export const DashboardPage = () => {
       if (!showLoading && isReorderingRef.current) return;
       const requestId = ++fetchRequestIdRef.current;
       if (showLoading) setIsLoading(true);
-      setError('');
+      setError(null);
       try {
         const response = await projectService.getProjects(page, pageSize, {
           search: activeSearch || undefined,
@@ -143,7 +154,7 @@ export const DashboardPage = () => {
         setLoadedView({ key: queryKey, search: activeSearch });
       } catch (err: unknown) {
         if (requestId !== fetchRequestIdRef.current) return;
-        setError(handleApiError(err).message || 'Failed to load projects');
+        setError(apiErrorFeedback(err, 'Failed to load projects'));
       } finally {
         if (requestId === fetchRequestIdRef.current) setIsLoading(false);
       }
@@ -217,10 +228,12 @@ export const DashboardPage = () => {
 
   const handleDeleteProject = (project: Project) => {
     openConfirm({
-      title: 'Delete project?',
-      message: `Delete “${project.name}” and all of its galleries? This action cannot be undone.`,
+      copy: () => ({
+        title: t('Delete project?'),
+        message: t('Delete “{name}” and all of its galleries? This action cannot be undone.', { name: project.name }),
+        confirmText: t('Delete'),
+      }),
       isDangerous: true,
-      confirmText: 'Delete',
       onConfirm: async () => {
         await projectService.deleteProject(project.id);
         const nextTotal = Math.max(0, total - 1);
@@ -237,19 +250,19 @@ export const DashboardPage = () => {
     setIsReordering(true);
     fetchRequestIdRef.current += 1;
     setProjects(reordered);
-    let failureMessage = '';
+    let failure: ErrorFeedback | null = null;
     try {
       await projectService.reorderProjects(reordered.map((project) => project.id));
     } catch (err) {
-      failureMessage = handleApiError(err).message || 'Failed to save project order';
+      failure = apiErrorFeedback(err, 'Failed to save project order');
     } finally {
       isReorderingRef.current = false;
       setIsReordering(false);
       await fetchProjectsRef.current(false);
     }
-    if (failureMessage) {
-      setAnnouncement('Project order could not be saved. The latest project list was reloaded.');
-      setError(failureMessage);
+    if (failure) {
+      setAnnouncement(t('Project order could not be saved. The latest project list was reloaded.'));
+      setError(failure);
     }
   };
 
@@ -257,10 +270,10 @@ export const DashboardPage = () => {
     if (!project.latest_share_link_id) return;
     try {
       await copyText(`${window.location.origin}${sharePath(project.latest_share_link_id)}`);
-      setAnnouncement(`Latest share link for ${project.name} copied.`);
+      setAnnouncement(t('Latest share link for {name} copied.', { name: project.name }));
     } catch (err) {
       setAnnouncement('');
-      setError(handleApiError(err).message || 'Failed to copy project share link');
+      setError(apiErrorFeedback(err, 'Failed to copy project share link'));
     }
   };
 
@@ -275,21 +288,18 @@ export const DashboardPage = () => {
       const link = await shareLinkService.createProjectShareLink(project.id, {
         expires_at: null,
       });
-      let copyFailure = '';
+      let copyError: ApiError | undefined;
       try {
         await copyText(`${window.location.origin}${sharePath(link.id)}`);
-        setAnnouncement(`Share link for ${project.name} created and copied.`);
+        setAnnouncement(t('Share link for {name} created and copied.', { name: project.name }));
       } catch (err) {
-        const detail = handleApiError(err).message;
-        copyFailure = detail
-          ? `Share link created, but copy failed: ${detail}`
-          : 'Share link created, but failed to copy it';
-        setAnnouncement(`Share link for ${project.name} was created, but could not be copied.`);
+        copyError = handleApiError(err);
+        setAnnouncement(t('Share link for {name} was created, but could not be copied.', { name: project.name }));
       }
       await fetchProjects(false);
-      if (copyFailure) setError(copyFailure);
+      if (copyError) setError({ copyError });
     } catch (err) {
-      setError(handleApiError(err).message || 'Failed to create project share link');
+      setError(apiErrorFeedback(err, 'Failed to create project share link'));
     } finally {
       setIsCreatingShareLink(false);
     }
@@ -300,7 +310,7 @@ export const DashboardPage = () => {
       className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3"
       role="status"
       aria-live="polite"
-      aria-label="Loading projects"
+      aria-label={t('Loading projects')}
     >
       {Array.from({ length: 6 }).map((_, index) => (
         <div
@@ -329,7 +339,7 @@ export const DashboardPage = () => {
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
       <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <h1 data-title-font="oswald" className="text-4xl font-bold uppercase leading-tight text-text sm:text-5xl">
-          Projects
+          {t('Projects')}
         </h1>
         <button
           type="button"
@@ -337,7 +347,7 @@ export const DashboardPage = () => {
           className="col-start-2 row-start-1 inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-bold text-accent-foreground transition-colors hover:bg-accent/90 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:px-5 dark:focus-visible:ring-offset-surface-dark"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          New project
+          {t('New project')}
         </button>
       </header>
 
@@ -350,20 +360,18 @@ export const DashboardPage = () => {
         onClearSearch={clearSearch}
         sort={activeSortValue}
         onSortChange={(value) => updateSort(parseProjectSortValue(value))}
-        options={PROJECT_SORT_OPTIONS}
+        options={getProjectSortOptions()}
         isUpdating={isLoading && hasLoaded}
-        resultLabel={
-          hasLoaded
-            ? `${total} ${total === 1 ? 'project' : 'projects'}${loadedView?.search ? ` matching “${loadedView.search}”` : ''}`
-            : ''
-        }
+        resultLabel={hasLoaded ? projectResultLabel(total, loadedView?.search ?? '') : ''}
       />
 
       {error ? (
         <ErrorDisplay
-          error={error}
+          error={typeof error !== 'string' && 'copyError' in error
+            ? t('Share link created, but copy failed: {detail}', { detail: localizeApiError(error.copyError, 'An unexpected error occurred.') })
+            : localizeError(error)}
           onRetry={() => void fetchProjects()}
-          onDismiss={() => setError('')}
+          onDismiss={() => setError(null)}
           variant="banner"
         />
       ) : null}
@@ -373,7 +381,7 @@ export const DashboardPage = () => {
           {canReorder ? (
             <p className="inline-flex items-center gap-2">
               <GripVertical className="h-4 w-4" aria-hidden="true" />
-              Drag the handle or use Space and arrow keys to reorder.
+              {t('Drag the handle or use Space and arrow keys to reorder.')}
             </p>
           ) : (
             <button
@@ -383,13 +391,13 @@ export const DashboardPage = () => {
               }
               className="font-semibold text-accent hover:underline focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent"
             >
-              Switch to manual order to drag projects
+              {t('Switch to manual order to drag projects')}
             </button>
           )}
         </div>
       ) : null}
 
-      <section aria-label="Projects grid" aria-busy={isLoading || isReordering}>
+      <section aria-label={t('Projects grid')} aria-busy={isLoading || isReordering}>
         {!hasLoaded && isLoading ? (
           view === 'list' ? (
             <ProjectListSkeleton />
@@ -435,7 +443,7 @@ export const DashboardPage = () => {
       <CreateProjectModal
         isOpen={createProjectModal.isOpen}
         isCreating={createProjectModal.isCreating}
-        error={createProjectModal.error}
+        error={localizeError(createProjectModal.error)}
         name={createProjectModal.name}
         shootingDate={createProjectModal.shootingDate}
         inputRef={createProjectModal.inputRef}

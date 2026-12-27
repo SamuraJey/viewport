@@ -4,6 +4,8 @@ import { Link } from 'react-router';
 import { ReadabilitySettingsButton } from './ReadabilitySettingsButton';
 import { ThemeSwitch } from './ThemeSwitch';
 import { SkipToContentLink } from './a11y/SkipToContentLink';
+import { LanguageSelect } from './LanguageSelect';
+import { t } from '../i18n';
 
 interface AuthLayoutProps {
   children: ReactNode;
@@ -13,17 +15,18 @@ export const AuthLayout = ({ children }: AuthLayoutProps) => {
   return (
     <div className="auth-layout relative flex min-h-dvh flex-col bg-surface-1 text-text dark:bg-surface-dark-1">
       <SkipToContentLink />
-      <header className="flex items-center justify-between gap-3 border-b border-border/50 px-4 pb-3 pt-[max(.75rem,env(safe-area-inset-top))] sm:px-8">
+      <header className="flex items-center justify-between gap-2 border-b border-border/50 px-3 pb-3 pt-[max(.75rem,env(safe-area-inset-top))] sm:gap-3 sm:px-8">
         <Link
           to="/"
-          className="inline-flex min-h-11 items-center gap-2 rounded-lg font-oswald text-lg font-bold uppercase tracking-wider text-text focus-visible:ring-[3px] focus-visible:ring-accent"
-          aria-label="Viewport home"
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg font-oswald text-lg font-bold uppercase tracking-wider text-text focus-visible:ring-[3px] focus-visible:ring-accent"
+          aria-label={t('Viewport home')}
         >
-          <Camera className="h-5 w-5" />
-          Viewport
+          <Camera className="h-5 w-5" aria-hidden />
+          <span className="hidden min-[360px]:inline">Viewport</span>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <LanguageSelect />
           <ReadabilitySettingsButton />
           <ThemeSwitch variant="inline" />
         </div>

@@ -8,13 +8,11 @@ import { ProfilePasswordSection } from './profile/ProfilePasswordSection';
 import { ProfileDangerZoneSection } from './profile/ProfileDangerZoneSection';
 import { AppDrawer } from './ui/AppDrawer';
 import { AppTabs } from './ui/AppTabs';
+import { LanguageSelect } from './LanguageSelect';
+import { t, useLocale } from '../i18n';
+import { localizeError } from '../lib/errorHandling';
 
 type TabId = 'profile' | 'security' | 'account';
-const TABS: { id: TabId; label: string; Icon: React.ElementType }[] = [
-  { id: 'profile', label: 'Profile', Icon: User },
-  { id: 'security', label: 'Security', Icon: Lock },
-  { id: 'account', label: 'Account', Icon: ShieldAlert },
-];
 
 export interface ProfileModalProps {
   isOpen: boolean;
@@ -22,6 +20,12 @@ export interface ProfileModalProps {
 }
 
 export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, onClose }) => {
+  useLocale();
+  const TABS: { id: TabId; label: string; Icon: React.ElementType }[] = [
+    { id: 'profile', label: t('Profile'), Icon: User },
+    { id: 'security', label: t('Security'), Icon: Lock },
+    { id: 'account', label: t('Account'), Icon: ShieldAlert },
+  ];
   const {
     email,
     displayName,
@@ -49,6 +53,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const firstFieldRef = useRef<HTMLInputElement>(null);
   const confirmPassRef = useRef<HTMLInputElement>(null);
+  const languageButtonRef = useRef<HTMLButtonElement>(null);
 
   const [showStorageTooltip, setShowStorageTooltip] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
@@ -64,14 +69,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
     }
   }
 
+  const errorMessage = localizeError(error);
+
   const profilePanel = (
     <>
       {error && (
         <div className="mb-5 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger/10 p-4">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
           <div className="flex-1">
-            <p className="font-semibold text-danger">Error</p>
-            <p className="mt-0.5 text-sm font-medium text-danger/80">{error}</p>
+            <p className="font-semibold text-danger">{t('Error')}</p>
+            <p role="alert" className="mt-0.5 text-sm font-medium text-danger/80">{errorMessage}</p>
           </div>
         </div>
       )}
@@ -89,6 +96,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
         setShowStorageTooltip={setShowStorageTooltip}
         onProfileSave={handleProfileSave}
       />
+      <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
+        <span className="text-sm font-medium text-text">{t('Language')}</span>
+        <LanguageSelect
+          placement="drawer"
+          buttonRef={languageButtonRef}
+          disabled={savingProfile || changingPassword}
+        />
+      </div>
     </>
   );
 
@@ -98,8 +113,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
         <div className="mb-5 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger/10 p-4">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
           <div className="flex-1">
-            <p className="font-semibold text-danger">Error</p>
-            <p className="mt-0.5 text-sm font-medium text-danger/80">{error}</p>
+            <p className="font-semibold text-danger">{t('Error')}</p>
+            <p role="alert" className="mt-0.5 text-sm font-medium text-danger/80">{errorMessage}</p>
           </div>
         </div>
       )}
@@ -130,8 +145,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
         <div className="mb-5 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger/10 p-4">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
           <div className="flex-1">
-            <p className="font-semibold text-danger">Error</p>
-            <p className="mt-0.5 text-sm font-medium text-danger/80">{error}</p>
+            <p className="font-semibold text-danger">{t('Error')}</p>
+            <p role="alert" className="mt-0.5 text-sm font-medium text-danger/80">{errorMessage}</p>
           </div>
         </div>
       )}
@@ -165,10 +180,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
+      onEscapeKeyDown={(event) => {
+        // The drawer handles Escape on document capture, before the nested popover.
+        const trigger = languageButtonRef.current;
+        if (trigger?.getAttribute('aria-expanded') === 'true') {
+          event.preventDefault();
+          trigger.click();
+        }
+      }}
       canClose={!savingProfile && !changingPassword}
       width="md"
-      title={displayName || email || 'Account settings'}
-      description={email || 'Manage your profile, security, and account.'}
+      title={displayName || email || t('Account settings')}
+      description={email || t('Manage your profile, security, and account.')}
       eyebrow="Account center"
       icon={
         <div
@@ -181,7 +204,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
       }
       initialFocusRef={firstFieldRef}
       bodyClassName="p-0 md:px-0 md:py-0"
-      closeLabel="Close account settings"
+      closeLabel={t('Close account settings')}
     >
       <AppTabs
         items={tabItems}

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 export const MAIN_CONTENT_ID = 'main-content';
 
 const firstNonEmpty = (values: Array<string | null | undefined>): string | null => {
@@ -26,5 +27,5 @@ export const getAccessiblePhotoName = (input: AccessiblePhotoNameInput): string 
     return primary;
   }
 
-  return 'Gallery photo';
+  return t('Gallery photo');
 };

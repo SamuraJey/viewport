@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 
 import type { Project } from '../../types';
 import { CollectionCardCover, CollectionShareBadge } from '../../shared/CollectionCard';
+import { t } from '../../i18n';
 
 interface ProjectCardHeaderProps {
   dragHandle?: ReactNode;
@@ -41,7 +42,7 @@ export const ProjectCardHeader = ({
           <div className="flex flex-col items-center gap-3 text-muted">
             <ImageIcon className="h-9 w-9" aria-hidden="true" />
             <span className="text-sm font-semibold">
-              {coverUrl ? 'Project preview unavailable' : 'Add a project cover'}
+              {coverUrl ? t('Project preview unavailable') : t('Add a project cover')}
             </span>
           </div>
         </div>
@@ -78,11 +79,11 @@ export const ProjectCardHeader = ({
     project.active_viewers_count > 0 ? (
       <span className="inline-flex items-center gap-2 rounded-full bg-black/75 px-2.5 py-1 text-xs font-bold text-white shadow-sm">
         <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
-        {project.active_viewers_count} watching
+        {t('{count} watching', { count: project.active_viewers_count })}
       </span>
     ) : project.has_active_share_links ? (
       <CollectionShareBadge
-        label="Delivery live"
+        label={t('Delivery live')}
         icon={<Eye className="h-3.5 w-3.5" aria-hidden="true" />}
       />
     ) : null;
@@ -97,7 +98,7 @@ export const ProjectCardHeader = ({
         <Link
           to={linkTo}
           className="absolute inset-0 block focus:outline-none"
-          aria-label={`Open ${project.name}`}
+          aria-label={t('Open {name}', { name: project.name })}
         >
           {media}
         </Link>

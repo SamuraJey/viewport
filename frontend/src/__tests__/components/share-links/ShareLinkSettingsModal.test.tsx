@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ShareLinkSettingsModal } from '../../../components/share-links/ShareLinkSettingsModal';
+import { changeLocale } from '../../../i18n';
 import type { ShareLink } from '../../../types';
 
 const fillInput = (input: HTMLElement, value: string) => {
@@ -279,7 +280,7 @@ describe('ShareLinkSettingsModal', () => {
     });
   });
 
-  it('saves configured selection settings after creating the link', async () => {
+  it.each([undefined, 'Выбранные фото'])('saves selection after a language switch with title %s', async (title) => {
     const user = userEvent.setup();
     const onCreate = vi.fn().mockResolvedValue(createdLink);
     const onSaveSelectionConfig = vi.fn().mockResolvedValue(undefined);
@@ -298,21 +299,55 @@ describe('ShareLinkSettingsModal', () => {
 
     await user.click(screen.getByRole('tab', { name: /selection/i }));
     await user.click(screen.getByRole('switch', { name: /enable client photo selection/i }));
-    await user.click(screen.getByRole('button', { name: /create link/i }));
+    try {
+      const input = screen.getByLabelText('List title');
+      expect(input).toHaveValue('');
+      expect(input).toHaveAttribute('placeholder', 'Selected photos');
+      if (title) fillInput(input, title);
 
-    await waitFor(() => {
-      expect(onSaveSelectionConfig).toHaveBeenCalledWith('created-link', {
-        is_enabled: true,
-        list_title: 'Selected photos',
-        limit_enabled: false,
-        limit_value: null,
-        allow_photo_comments: false,
-        require_email: false,
-        require_phone: false,
-        require_client_note: false,
+      await act(() => changeLocale('ru-RU'));
+      expect(screen.getByLabelText('Название списка')).toHaveValue(title ?? '');
+      expect(input).toHaveAttribute('placeholder', 'Выбранные фото');
+      await user.click(screen.getByRole('button', { name: 'Создать ссылку' }));
+
+      await waitFor(() => {
+        expect(onSaveSelectionConfig).toHaveBeenCalledWith('created-link', {
+          is_enabled: true,
+          ...(title === undefined ? {} : { list_title: title }),
+          limit_enabled: false,
+          limit_value: null,
+          allow_photo_comments: false,
+          require_email: false,
+          require_phone: false,
+          require_client_note: false,
+        });
+        expect(onClose).toHaveBeenCalledTimes(1);
       });
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
+    } finally {
+      await act(() => changeLocale('en-US'));
+    }
+  });
+
+  it('does not write selection settings for an otherwise untouched draft after switching language', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onSaveSelectionConfig = vi.fn();
+    render(<ShareLinkSettingsModal
+      isOpen
+      mode="create"
+      onClose={onClose}
+      onCreate={vi.fn().mockResolvedValue(createdLink)}
+      onSaveSelectionConfig={onSaveSelectionConfig}
+    />);
+
+    try {
+      await act(() => changeLocale('ru-RU'));
+      await user.click(screen.getByRole('button', { name: 'Создать ссылку' }));
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(onSaveSelectionConfig).not.toHaveBeenCalled();
+    } finally {
+      await act(() => changeLocale('en-US'));
+    }
   });
 
   it('keeps the created-link recovery state open when selection settings fail to save', async () => {

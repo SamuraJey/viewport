@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Skeleton } from '../ui/Skeleton';
+import { locale, t } from '../../i18n';
 
 export const DEVICES = {
   Desktop: { width: 1440, height: 900 },
@@ -45,6 +46,7 @@ export function AppearancePreviewFrame({
   children,
 }: FrameProps) {
   const canvas = useRef<HTMLDivElement>(null);
+  const iframe = useRef<HTMLIFrameElement>(null);
   const releaseFrame = useRef<(() => void) | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [doc, setDoc] = useState<Document | null>(null);
@@ -52,6 +54,7 @@ export function AppearancePreviewFrame({
   const [attempt, setAttempt] = useState(0);
   const { width, height } = DEVICES[device];
   const scale = fit ? Math.min(1, size.width / width, size.height / height) : 1;
+  const title = t('Gallery preview');
 
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => setSize(entry.contentRect));
@@ -61,6 +64,11 @@ export function AppearancePreviewFrame({
 
   useLayoutEffect(() => () => releaseFrame.current?.(), []);
 
+  useLayoutEffect(() => {
+    const target = iframe.current?.contentDocument;
+    if (target) target.title = title;
+  }, [title]);
+
   function initializeFrame(frame: HTMLIFrameElement) {
     releaseFrame.current?.();
     const target = frame.contentDocument;
@@ -69,6 +77,8 @@ export function AppearancePreviewFrame({
       return;
     }
     const source = frame.ownerDocument;
+    target.documentElement.lang = locale;
+    target.title = title;
     const stopSync = syncRoot(source.documentElement, target.documentElement);
     const listeners = new AbortController();
     let pending = 0;
@@ -124,9 +134,10 @@ export function AppearancePreviewFrame({
         >
           <iframe
             key={attempt}
+            ref={iframe}
             srcDoc="<!doctype html><html><head></head><body></body></html>"
             onLoad={(event) => initializeFrame(event.currentTarget)}
-            title="Gallery preview"
+            title={title}
             width={width}
             height={height}
             className="absolute left-0 top-0 origin-top-left border-0"
@@ -139,7 +150,7 @@ export function AppearancePreviewFrame({
           {doc && createPortal(children, doc.body)}
           {failed ? (
             <div role="alert" className="grid h-full place-content-center text-center">
-              Preview styles could not load.
+              {t('Preview styles could not load.')}
               <button
                 type="button"
                 className="min-h-11 text-accent"
@@ -149,12 +160,12 @@ export function AppearancePreviewFrame({
                   setAttempt((n) => n + 1);
                 }}
               >
-                Retry
+                {t('Retry')}
               </button>
             </div>
           ) : (
             !doc && (
-              <div role="status" aria-label="Loading preview" className="h-full">
+              <div role="status" aria-label={t('Loading preview')} className="h-full">
                 <Skeleton className="h-full" />
               </div>
             )

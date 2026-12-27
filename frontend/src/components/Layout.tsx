@@ -14,7 +14,9 @@ import { SkipToContentLink } from './a11y/SkipToContentLink';
 import { WorkspaceSidebar } from './WorkspaceSidebar';
 import { ProfileModal } from './ProfileModal';
 import { ThemeSwitch } from './ThemeSwitch';
+import { LanguageSelect } from './LanguageSelect';
 import { useAuthStore } from '../stores/authStore';
+import { t, useLocale } from '../i18n';
 
 interface LayoutProps {
   children: ReactNode;
@@ -22,6 +24,7 @@ interface LayoutProps {
 }
 
 export const Layout = ({ children, onOpenCommandPalette }: LayoutProps) => {
+  useLocale();
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
   const location = useLocation();
@@ -50,30 +53,30 @@ export const Layout = ({ children, onOpenCommandPalette }: LayoutProps) => {
   const isShareLinksActive =
     location.pathname === '/share-links' || location.pathname.startsWith('/share-links/');
   const navItems = [
-    { to: '/dashboard', label: 'Projects', icon: Home, active: isDashboardActive },
-    { to: '/share-links', label: 'Share Links', icon: Share2, active: isShareLinksActive },
+    { to: '/dashboard', label: t('Projects'), icon: Home, active: isDashboardActive },
+    { to: '/share-links', label: t('Share Links'), icon: Share2, active: isShareLinksActive },
   ];
 
   return (
     <div className="owner-workspace min-h-screen bg-surface text-text dark:bg-surface-dark dark:text-accent-foreground">
       <SkipToContentLink />
       <header className="sticky top-0 z-40 border-b border-border/60 bg-surface/95 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 backdrop-blur-xl dark:bg-surface-dark/95 sm:pt-[max(0.625rem,env(safe-area-inset-top))] sm:pb-2.5 lg:h-16">
-        <div className="mx-auto flex w-full items-center justify-between gap-3 px-3 sm:px-6">
+        <div className="mx-auto flex w-full items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
           <Link
             to="/dashboard"
-            className="flex min-w-0 items-center gap-2 font-oswald text-lg font-bold uppercase tracking-wide text-text transition-opacity hover:opacity-80 sm:gap-2.5 sm:text-xl sm:tracking-wider dark:text-accent-foreground"
-            aria-label="Go to home"
+            className="flex shrink-0 items-center gap-2 rounded-xl font-oswald text-lg font-bold uppercase tracking-wide text-text transition-opacity hover:opacity-80 sm:gap-2.5 sm:text-xl sm:tracking-wider dark:text-accent-foreground"
+            aria-label={t('Go to home')}
           >
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-accent/10 text-accent sm:h-9 sm:w-9 sm:rounded-2xl">
               <Camera className="h-4 w-4 sm:h-5 sm:w-5" />
             </span>
-            <span className="truncate">Viewport</span>
+            <span className="hidden min-[360px]:inline">Viewport</span>
           </Link>
 
-          <nav className="flex items-center gap-1.5 sm:gap-2" aria-label="Top navigation">
+          <nav className="flex shrink-0 items-center gap-1.5 sm:gap-2" aria-label={t('Top navigation')}>
             {demoModeEnabled ? (
-              <span className="hidden md:inline-flex items-center rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-accent">
-                Demo
+              <span className="hidden items-center rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-accent lg:inline-flex">
+                {t('Demo')}
               </span>
             ) : null}
             <div className="hidden md:flex lg:hidden items-center gap-1.5">
@@ -84,7 +87,7 @@ export const Layout = ({ children, onOpenCommandPalette }: LayoutProps) => {
                   aria-current={active ? 'page' : undefined}
                   className={`${navButtonBase} ${active ? navButtonActive : navButtonInactive}`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon aria-hidden className="h-3.5 w-3.5" />
                   {label}
                 </Link>
               ))}
@@ -100,12 +103,12 @@ export const Layout = ({ children, onOpenCommandPalette }: LayoutProps) => {
               <button
                 type="button"
                 onClick={onOpenCommandPalette}
-                className="hidden md:inline-flex items-center gap-2 rounded-xl border border-border/40 bg-surface-1 px-3 py-1.5 text-xs text-muted transition-colors hover:border-accent/40 hover:text-text focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent/70 focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface dark:border-border/60 dark:bg-surface-dark-1 dark:hover:bg-surface-dark-2 dark:focus-visible:ring-offset-surface-dark"
-                aria-label="Open command palette"
+                className="hidden min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-border/40 bg-surface-1 px-2 text-xs text-muted transition-colors hover:border-accent/40 hover:text-text focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent/70 focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface md:inline-flex lg:px-3 dark:border-border/60 dark:bg-surface-dark-1 dark:hover:bg-surface-dark-2 dark:focus-visible:ring-offset-surface-dark"
+                aria-label={t('Open command palette')}
               >
                 <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                Quick search
-                <span className="ml-1 flex items-center gap-0.5">
+                <span className="hidden lg:inline">{t('Quick search')}</span>
+                <span className="ml-1 hidden items-center gap-0.5 lg:flex">
                   <kbd className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-mono dark:bg-surface-dark-2">
                     {isMacPlatform ? '⌘' : 'Ctrl'}
                   </kbd>
@@ -119,14 +122,15 @@ export const Layout = ({ children, onOpenCommandPalette }: LayoutProps) => {
             <div className="flex items-center gap-1.5">
               <ReadabilitySettingsButton />
               <ThemeSwitch variant="inline" />
+              <LanguageSelect />
             </div>
 
             {user ? (
               <AppPopover
                 className="relative"
                 buttonRef={userMenuButtonRef}
-                buttonAriaLabel="User menu"
-                buttonClassName="flex items-center gap-2 rounded-xl border border-border/40 bg-surface-1 px-2.5 py-1.5 text-text shadow-sm transition-all duration-200 hover:border-accent/40 hover:bg-surface-2 hover:-translate-y-0.5 hover:shadow-md dark:border-border/60 dark:bg-surface-dark-1 dark:hover:bg-surface-dark-2"
+                buttonAriaLabel={t('User menu')}
+                buttonClassName="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-border/40 bg-surface-1 px-1.5 text-text shadow-sm transition-all duration-200 hover:border-accent/40 hover:bg-surface-2 hover:-translate-y-0.5 hover:shadow-md dark:border-border/60 dark:bg-surface-dark-1 dark:hover:bg-surface-dark-2 lg:px-2.5"
                 buttonContent={(open) => (
                   <>
                     <span
@@ -136,7 +140,8 @@ export const Layout = ({ children, onOpenCommandPalette }: LayoutProps) => {
                       {initials}
                     </span>
                     <ChevronDown
-                      className={`h-3.5 w-3.5 text-muted transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+                      aria-hidden
+                      className={`hidden h-3.5 w-3.5 text-muted lg:block ${open ? 'rotate-180' : ''}`}
                     />
                   </>
                 )}
@@ -159,7 +164,7 @@ export const Layout = ({ children, onOpenCommandPalette }: LayoutProps) => {
                         className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-text transition-colors hover:bg-surface-1 hover:text-accent dark:text-accent-foreground dark:hover:bg-surface-dark-1"
                       >
                         <Settings className="h-4 w-4 text-muted" />
-                        Account settings
+                        {t('Account settings')}
                       </button>
                       <button
                         type="button"
@@ -171,7 +176,7 @@ export const Layout = ({ children, onOpenCommandPalette }: LayoutProps) => {
                         className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-text transition-colors hover:bg-danger/8 hover:text-danger dark:text-accent-foreground dark:hover:text-danger"
                       >
                         <LogOut className="h-4 w-4 text-muted" />
-                        Sign out
+                        {t('Sign out')}
                       </button>
                     </div>
                   </>
@@ -196,7 +201,7 @@ export const Layout = ({ children, onOpenCommandPalette }: LayoutProps) => {
           {children}
         </main>
         <nav
-          aria-label="Primary mobile navigation"
+          aria-label={t('Primary mobile navigation')}
           className="fixed inset-x-3 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-40 rounded-2xl border border-border/60 bg-surface/95 p-1 shadow-lg backdrop-blur-xl dark:border-border/40 dark:bg-surface-dark/95 md:hidden"
         >
           <div className="grid grid-cols-2 gap-1">
@@ -223,7 +228,7 @@ export const Layout = ({ children, onOpenCommandPalette }: LayoutProps) => {
               to="/accessibility"
               className="font-semibold text-accent hover:underline focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface dark:focus-visible:ring-offset-surface-dark"
             >
-              Accessibility
+              {t('Accessibility')}
             </Link>
           </div>
         </footer>

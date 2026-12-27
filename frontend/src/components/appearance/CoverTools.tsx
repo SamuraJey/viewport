@@ -4,6 +4,7 @@ import type { AppearanceDraft, MediaCover } from '../../types/appearance';
 import { CoverPicker } from './CoverPicker';
 import { DISPLAY_OPTION_CONFIG, type AppearanceEditorProps } from './constants';
 import { clampFocal } from './utils';
+import { t } from '../../i18n';
 
 interface CoverToolsProps extends Pick<AppearanceEditorProps, 'onLoadCoverPhotos'> {
   draft: AppearanceDraft;
@@ -40,7 +41,7 @@ export function CoverTools({
   return (
     <div className="space-y-6">
       <section className="space-y-2">
-        <h3 className="font-bold">Cover media</h3>
+        <h3 className="font-bold">{t('Cover media')}</h3>
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -48,7 +49,7 @@ export function CoverTools({
             aria-haspopup="dialog"
             onClick={() => picker.open()}
           >
-            Choose cover
+            {t('Choose cover')}
           </button>
           <button
             type="button"
@@ -58,7 +59,7 @@ export function CoverTools({
               if (draft.cover_photo_id !== null) onSelect(null);
             }}
           >
-            Automatic cover
+            {t('Automatic cover')}
           </button>
         </div>
         {cover ? (
@@ -66,7 +67,7 @@ export function CoverTools({
             {cover.filename}
           </p>
         ) : (
-          <p className="text-sm text-muted">Choose a cover to adjust its focus.</p>
+          <p className="text-sm text-muted">{t('Choose a cover to adjust its focus.')}</p>
         )}
         {picker.isOpen && (
           <CoverPicker
@@ -84,22 +85,22 @@ export function CoverTools({
       {cover && (
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-bold">Focal point</h3>
+            <h3 className="font-bold">{t('Focal point')}</h3>
             <button
               type="button"
               className={option}
               onClick={() => onChange({ cover_focal_x: 50, cover_focal_y: 50 })}
             >
-              Center
+              {t('Center')}
             </button>
           </div>
           <p className="text-sm text-muted">
-            Drag the marker to keep your subject in view as the screen changes.
+            {t('Drag the marker to keep your subject in view as the screen changes.')}
           </p>
           <div className="relative mx-auto w-full" key={cover.photo_id}>
             <img
               src={cover.media_type === 'video' ? cover.thumbnail_url : cover.full_url}
-              alt="Click or drag to set the focal point"
+              alt={t('Click or drag to set the focal point')}
               draggable={false}
               className="block h-auto w-full cursor-crosshair touch-none select-none rounded-lg"
               onLoad={({ currentTarget: image }) => {
@@ -121,31 +122,34 @@ export function CoverTools({
               style={{ left: `${draft.cover_focal_x}%`, top: `${draft.cover_focal_y}%` }}
             />
           </div>
-          {axes.map(([key, label]) => (
-            <label key={key} className="block text-sm">
-              <span className="flex justify-between gap-2">
-                {label}
-                <span aria-hidden="true" className="tabular-nums text-muted">
-                  {draft[key]}%
+          {axes.map(([key, message]) => {
+            const label = t(message);
+            return (
+              <label key={key} className="block text-sm">
+                <span className="flex justify-between gap-2">
+                  {label}
+                  <span aria-hidden="true" className="tabular-nums text-muted">
+                    {draft[key]}%
+                  </span>
                 </span>
-              </span>
-              <input
-                type="range"
-                aria-label={label}
-                min={0}
-                max={100}
-                step={0.1}
-                value={draft[key]}
-                className="block h-11 w-full cursor-pointer accent-accent focus-visible:ring-2 focus-visible:ring-accent"
-                onChange={(event) => onChange({ [key]: event.currentTarget.valueAsNumber })}
-              />
-            </label>
-          ))}
+                <input
+                  type="range"
+                  aria-label={label}
+                  min={0}
+                  max={100}
+                  step={0.1}
+                  value={draft[key]}
+                  className="block h-11 w-full cursor-pointer accent-accent focus-visible:ring-2 focus-visible:ring-accent"
+                  onChange={(event) => onChange({ [key]: event.currentTarget.valueAsNumber })}
+                />
+              </label>
+            );
+          })}
         </section>
       )}
 
       <fieldset>
-        <legend className="mb-2 font-bold">Composition</legend>
+        <legend className="mb-2 font-bold">{t('Composition')}</legend>
         <div className="grid grid-cols-3 gap-2">
           {DISPLAY_OPTION_CONFIG.map(({ value, label, renderMock }) => (
             <button

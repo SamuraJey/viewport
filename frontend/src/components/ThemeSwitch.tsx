@@ -2,6 +2,7 @@ import { useTheme } from '../hooks/useTheme';
 import { Sun, Moon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AppSwitch } from './ui/AppSwitch';
+import { t } from '../i18n';
 
 type ThemeSwitchVariant = 'floating' | 'inline';
 
@@ -48,7 +49,7 @@ export const ThemeSwitch = ({ className = '', variant = 'floating' }: ThemeSwitc
       disabled={isAnimating}
       className={`${baseClasses} ${variantClasses} ${className}`}
       showThumb={false}
-      aria-label="Dark mode"
+      aria-label={t('Dark mode')}
     >
       <div className={`${isAnimating ? 'animate-spin-once' : ''}`}>
         {theme === 'dark' ? (

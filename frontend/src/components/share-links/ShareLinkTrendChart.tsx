@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { getLocale, t, useLocale } from '../../i18n';
 import type { ShareLinkDailyPoint } from '../../types';
 
 interface ShareLinkTrendChartProps {
@@ -14,7 +16,6 @@ const PADDING_BOTTOM = 42;
 const DRAWABLE_WIDTH = CHART_WIDTH - PADDING_LEFT - PADDING_RIGHT;
 const DRAWABLE_HEIGHT = CHART_HEIGHT - PADDING_TOP - PADDING_BOTTOM;
 
-const numberFormatter = new Intl.NumberFormat();
 
 const parseIsoDayAsLocalDate = (isoDay: string): Date => {
   const [year, month, day] = isoDay.split('-').map((part) => Number.parseInt(part, 10));
@@ -52,16 +53,18 @@ const pickXAxisLabelIndexes = (pointCount: number): number[] => {
 };
 
 const formatDayShort = (isoDay: string) =>
-  parseIsoDayAsLocalDate(isoDay).toLocaleDateString(undefined, {
+  parseIsoDayAsLocalDate(isoDay).toLocaleDateString(getLocale(), {
     month: 'short',
     day: 'numeric',
   });
 
 export const ShareLinkTrendChart = ({ points }: ShareLinkTrendChartProps) => {
+  const locale = useLocale();
+  const numberFormatter = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   if (points.length === 0) {
     return (
       <div className="rounded-2xl border border-border/50 bg-surface-1 p-6 text-sm text-muted dark:bg-surface-dark-1">
-        No analytics points yet.
+        {t('No analytics points yet.')}
       </div>
     );
   }
@@ -75,23 +78,23 @@ export const ShareLinkTrendChart = ({ points }: ShareLinkTrendChartProps) => {
   const xLabelIndexes = pickXAxisLabelIndexes(points.length);
 
   const latestPoint = points[points.length - 1];
-  const latestLabel = parseIsoDayAsLocalDate(latestPoint.day).toLocaleDateString();
+  const latestLabel = parseIsoDayAsLocalDate(latestPoint.day).toLocaleDateString(locale);
 
   return (
     <div className="rounded-2xl border border-border/50 bg-surface-1 p-5 dark:bg-surface-dark-1">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-text">Visits by day</h3>
-          <p className="text-xs text-muted">Latest point: {latestLabel}</p>
+          <h3 className="text-lg font-semibold text-text">{t('Visits by day')}</h3>
+          <p className="text-xs text-muted">{t('Latest point:')} {latestLabel}</p>
         </div>
         <div className="flex items-center gap-4 text-xs font-semibold">
           <span className="inline-flex items-center gap-2 text-accent">
             <span className="h-2.5 w-2.5 rounded-full bg-accent" />
-            Total views
+            {t('Total views')}
           </span>
           <span className="inline-flex items-center gap-2 text-success">
             <span className="h-2.5 w-2.5 rounded-full bg-success" />
-            Unique views
+            {t('Unique views')}
           </span>
         </div>
       </div>
@@ -101,7 +104,7 @@ export const ShareLinkTrendChart = ({ points }: ShareLinkTrendChartProps) => {
           width="100%"
           viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
           role="img"
-          aria-label="Share link visits chart"
+          aria-label={t('Share link visits chart')}
           className="min-w-140"
         >
           {[0, 0.25, 0.5, 0.75, 1].map((tick) => {
@@ -169,7 +172,13 @@ export const ShareLinkTrendChart = ({ points }: ShareLinkTrendChartProps) => {
             const uniqueY =
               PADDING_TOP + DRAWABLE_HEIGHT - (point.views_unique / maxValue) * DRAWABLE_HEIGHT;
 
-            const tooltipText = `${parseIsoDayAsLocalDate(point.day).toLocaleDateString()}\nTotal: ${numberFormatter.format(point.views_total)}\nUnique: ${numberFormatter.format(point.views_unique)}\nZIP: ${numberFormatter.format(point.zip_downloads)}\nSingle: ${numberFormatter.format(point.single_downloads)}`;
+            const tooltipText = [
+              parseIsoDayAsLocalDate(point.day).toLocaleDateString(locale),
+              t('Total: {count}', { count: point.views_total }),
+              t('Unique: {count}', { count: point.views_unique }),
+              t('ZIP: {count}', { count: point.zip_downloads }),
+              t('Single: {count}', { count: point.single_downloads }),
+            ].join('\n');
 
             return (
               <g key={point.day}>
@@ -204,7 +213,7 @@ export const ShareLinkTrendChart = ({ points }: ShareLinkTrendChartProps) => {
           })}
 
           <text x={PADDING_LEFT - 42} y={PADDING_TOP + 4} className="fill-muted text-[11px]">
-            Views
+            {t('Views')}
           </text>
           <text
             x={(PADDING_LEFT + CHART_WIDTH - PADDING_RIGHT) / 2}
@@ -212,7 +221,7 @@ export const ShareLinkTrendChart = ({ points }: ShareLinkTrendChartProps) => {
             textAnchor="middle"
             className="fill-muted text-[11px]"
           >
-            Date
+            {t('Date')}
           </text>
         </svg>
       </div>

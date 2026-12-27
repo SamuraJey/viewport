@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 
-import { handleApiError } from '../lib/errorHandling';
+import { apiErrorFeedback, type ErrorFeedback } from '../lib/errorHandling';
 import { projectService } from '../services/projectService';
 import type { Project } from '../types';
 
@@ -13,13 +13,13 @@ export const useCreateProjectModal = ({ onCreated }: UseCreateProjectModalOption
   const [name, setName] = useState('');
   const [shootingDate, setShootingDate] = useState('');
   const [isCreating, setIsCreating] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorFeedback | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const open = () => {
     setName('');
     setShootingDate(new Date().toISOString().slice(0, 10));
-    setError('');
+    setError(null);
     setIsOpen(true);
   };
 
@@ -28,7 +28,7 @@ export const useCreateProjectModal = ({ onCreated }: UseCreateProjectModalOption
   const save = async () => {
     if (!name.trim()) return;
     setIsCreating(true);
-    setError('');
+    setError(null);
     try {
       const project = await projectService.createProject({
         name: name.trim(),
@@ -37,7 +37,7 @@ export const useCreateProjectModal = ({ onCreated }: UseCreateProjectModalOption
       setIsOpen(false);
       onCreated(project);
     } catch (err) {
-      setError(handleApiError(err).message || 'Failed to create project');
+      setError(apiErrorFeedback(err, 'Failed to create project'));
     } finally {
       setIsCreating(false);
     }
@@ -54,18 +54,18 @@ export const useCreateProjectModal = ({ onCreated }: UseCreateProjectModalOption
     save,
     setName: (value: string) => {
       setName(value);
-      setError('');
+      setError(null);
     },
     setShootingDate: (value: string) => {
       setShootingDate(value);
-      setError('');
+      setError(null);
     },
     shootingDate,
   };
 };
 
 interface UseRenameProjectModalOptions {
-  onError: (message: string) => void;
+  onError: (feedback: ErrorFeedback) => void;
   onSaved: () => Promise<void>;
 }
 
@@ -91,7 +91,7 @@ export const useRenameProjectModal = ({ onError, onSaved }: UseRenameProjectModa
       setProject(null);
       await onSaved();
     } catch (err) {
-      onError(handleApiError(err).message || 'Failed to rename project');
+      onError(apiErrorFeedback(err, 'Failed to rename project'));
     } finally {
       setIsSaving(false);
     }

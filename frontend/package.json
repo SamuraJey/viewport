@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "check:imports": "node --test scripts/import-graph.test.mjs && node scripts/check-imports.mjs",
+    "check:localization": "node --test scripts/localization/*.test.mjs",
+    "check:imports": "node --test scripts/imports/graph.test.mjs && node scripts/imports/check.mjs",
     "lint": "oxlint src",
     "lint:fix": "oxlint src --fix",
     "lint:css": "stylelint \"src/**/*.css\"",
@@ -17,7 +18,7 @@
     "test:ui": "vitest --ui",
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "qa": "npm run check:imports && npm run lint && npm run lint:css && npm run test:run && npm run build"
+    "qa": "npm run check:imports && npm run check:localization && npm run lint && npm run lint:css && npm run test:run && npm run build"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

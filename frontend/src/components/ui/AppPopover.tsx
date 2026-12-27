@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useIsPresent } from 'framer-motion';
 import { cn } from '../../lib/utils';
 
 type PopoverAnchor = ComponentProps<typeof PopoverPanel>['anchor'];
@@ -60,6 +60,8 @@ const AnimatedPopoverPanel = ({
   'anchor' | 'panelFocus' | 'panelClassName' | 'panel' | 'topLayerAnchor'
 >) => {
   const [entered, setEntered] = useState(false);
+  const present = useIsPresent();
+  if (!present && entered) setEntered(false);
 
   const showPanel = useCallback(
     (node: HTMLDivElement | null) => {
@@ -71,6 +73,8 @@ const AnimatedPopoverPanel = ({
   return (
     <PopoverPanel
       static
+      inert={!present}
+      aria-hidden={!present || undefined}
       as={motion.div}
       ref={showPanel}
       popover={
@@ -85,7 +89,7 @@ const AnimatedPopoverPanel = ({
       // Anchored panels mount in a portal before their coordinates are resolved.
       // Wait for the enter animation before focusing an action so the browser
       // cannot scroll to the portal's initial origin.
-      focus={panelFocus && entered}
+      focus={panelFocus && present && entered}
       className={cn(
         'z-50 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain origin-top-right [--anchor-padding:12px]',
         panelClassName,
@@ -95,7 +99,7 @@ const AnimatedPopoverPanel = ({
       animate="open"
       exit="closed"
       onAnimationComplete={(definition) => {
-        if (definition === 'open') setEntered(true);
+        if (present && definition === 'open') setEntered(true);
       }}
     >
       {({ close }) => <>{typeof panel === 'function' ? panel(close) : panel}</>}

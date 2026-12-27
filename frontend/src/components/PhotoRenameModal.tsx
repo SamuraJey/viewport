@@ -4,6 +4,7 @@ import { sanitizeFilenameStem, isValidFilenameStem } from '../lib/filenameUtils'
 import { toast } from 'sonner';
 import { AppDrawer } from './ui/AppDrawer';
 import { AppDrawerSection } from './ui/AppDrawerSection';
+import { t, translateKnownMessage, useLocale } from '../i18n';
 
 export interface PhotoRenameModalProps {
   isOpen: boolean;
@@ -14,6 +15,7 @@ export interface PhotoRenameModalProps {
 
 export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
   ({ isOpen, onClose, currentFilename, onRename }) => {
+    useLocale();
     const [nameWithoutExtension, setNameWithoutExtension] = useState('');
     const [extension, setExtension] = useState('');
     const [isRenaming, setIsRenaming] = useState(false);
@@ -53,7 +55,7 @@ export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
 
     const handleRename = useCallback(async () => {
       if (!isValidFilenameStem(nameWithoutExtension)) {
-        setError('Filename must contain valid characters, not just dots');
+        setError(t('Filename must contain valid characters, not just dots'));
         return;
       }
 
@@ -70,12 +72,12 @@ export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
       try {
         await onRename(newFilename);
         onClose();
-        toast.success('Photo renamed', { description: `Renamed to ${newFilename}` });
+        toast.success(t('Photo renamed'), { description: t('Renamed to {newFilename}', { newFilename }) });
       } catch (err: unknown) {
         const message =
           (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
           (err instanceof Error ? err.message : 'Failed to rename photo. Please try again.');
-        toast.error(message);
+        toast.error(translateKnownMessage(message, 'Failed to rename photo. Please try again.'));
       } finally {
         setIsRenaming(false);
       }
@@ -100,12 +102,12 @@ export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
         }}
         canClose={!isRenaming}
         width="sm"
-        title="Rename photo"
-        description="Update the filename stem while keeping the original extension."
+        title={t('Rename photo')}
+        description={t('Update the filename stem while keeping the original extension.')}
         eyebrow="Photo metadata"
         icon={<FileText className="h-5 w-5" />}
         initialFocusRef={inputRef}
-        closeLabel="Close rename photo drawer"
+        closeLabel={t('Close rename photo drawer')}
         footer={
           <div className="flex items-center justify-end gap-3">
             <button
@@ -114,7 +116,7 @@ export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
               disabled={isRenaming}
               className="rounded-xl border border-border bg-surface px-5 py-2.5 font-medium text-text transition-all duration-200 hover:bg-surface-2 disabled:opacity-50 dark:border-border/40 dark:hover:bg-surface-dark-2"
             >
-              Cancel
+              {t('Cancel')}
             </button>
             <button
               type="submit"
@@ -125,12 +127,12 @@ export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
               {isRenaming ? (
                 <>
                   <LoaderCircle className="h-4 w-4 animate-spin" />
-                  Renaming...
+                  {t('Renaming...')}
                 </>
               ) : (
                 <>
                   <Check className="h-4 w-4" />
-                  Rename
+                  {t('Rename')}
                 </>
               )}
             </button>
@@ -150,17 +152,17 @@ export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
             type="submit"
             className="sr-only"
             tabIndex={-1}
-            aria-label="Submit rename photo form"
+            aria-label={t('Submit rename photo form')}
           />
           <AppDrawerSection
-            title="Filename"
-            description="Keep the file recognizable for clients and exports."
+            title={t('Filename')}
+            description={t('Keep the file recognizable for clients and exports.')}
             className="bg-linear-to-br from-accent/8 via-surface-1 to-surface"
           >
             <div className="space-y-4">
               <div>
                 <label htmlFor="filename" className="sr-only">
-                  Filename
+                  {t('Filename')}
                 </label>
                 <div className="flex items-center gap-2 rounded-2xl border border-border/45 bg-surface-1 px-3 py-2 transition-all duration-200 focus-within:border-accent dark:border-border/30 dark:bg-surface-dark-1">
                   <input
@@ -171,7 +173,7 @@ export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
                     onChange={(e) => setNameWithoutExtension(e.target.value)}
                     disabled={isRenaming}
                     className="h-9 min-w-0 flex-1 bg-transparent text-sm font-semibold text-text placeholder:text-muted focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                    placeholder="Enter new filename"
+                    placeholder={t('Enter new filename')}
                   />
                   {extension && (
                     <span className="rounded-xl bg-surface px-3 py-2 text-sm font-bold text-muted dark:bg-surface-dark-2">
@@ -180,7 +182,7 @@ export const PhotoRenameModal: React.FC<PhotoRenameModalProps> = React.memo(
                   )}
                 </div>
                 <p className="mt-2 text-xs leading-5 text-muted">
-                  Invalid filesystem characters are sanitized before saving.
+                  {t('Invalid filesystem characters are sanitized before saving.')}
                 </p>
               </div>
 

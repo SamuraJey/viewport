@@ -3,6 +3,7 @@ import { LoaderCircle } from 'lucide-react';
 
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog';
 import { GALLERY_NAME_MAX_LENGTH } from '../../constants/gallery';
+import { t } from '../../i18n';
 
 interface RenameProjectModalProps {
   open: boolean;
@@ -52,16 +53,18 @@ export const RenameProjectModal = ({
       >
         <div className="px-4 pb-4 pt-5 sm:px-6 sm:pt-6">
           <AppDialogTitle className="text-xl font-bold tracking-[-0.02em] text-text">
-            Rename project
+            {t('Rename project')}
           </AppDialogTitle>
           <AppDialogDescription className="mobile-dialog-detail mt-2 text-sm leading-6 text-muted">
-            Update how “{projectName}” appears in your workspace and client deliveries.
+            {t('Update how “{projectName}” appears in your workspace and client deliveries.', {
+              projectName,
+            })}
           </AppDialogDescription>
           <label
             className="mt-4 block text-sm font-semibold text-text sm:mt-5"
             htmlFor="rename-project"
           >
-            Project name
+            {t('Project name')}
           </label>
           <input
             ref={inputRef}
@@ -79,7 +82,7 @@ export const RenameProjectModal = ({
             disabled={isSaving}
             className="h-10 rounded-xl px-4 text-sm font-semibold text-text transition-colors hover:bg-surface-2 disabled:opacity-50 dark:hover:bg-surface-dark-2"
           >
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             type="submit"
@@ -87,7 +90,7 @@ export const RenameProjectModal = ({
             className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-bold text-accent-foreground transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSaving ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-            Save name
+            {t('Save name')}
           </button>
         </div>
       </form>

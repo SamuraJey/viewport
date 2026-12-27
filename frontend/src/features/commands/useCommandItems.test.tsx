@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import type { ProjectListResponse, ShareLinksDashboardResponse } from '../../types';
+import { changeLocale } from '../../i18n';
 import { useCommandItems } from './useCommandItems';
 
 vi.mock('../../services/projectService', () => ({
@@ -24,6 +25,8 @@ describe('useCommandItems', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+
+  afterEach(() => act(() => changeLocale('en-US')));
 
   it('returns empty state when disabled', () => {
     const { result } = renderHook(() => useCommandItems({ enabled: false }), { wrapper });
@@ -55,8 +58,9 @@ describe('useCommandItems', () => {
           project_name: 'Porto Wedding',
           scope_type: 'project',
         },
+        { id: 's2', scope_type: 'project' },
       ],
-      total: 1,
+      total: 2,
       page: 1,
       size: 5,
     } as ShareLinksDashboardResponse);
@@ -78,9 +82,17 @@ describe('useCommandItems', () => {
     expect(result.current.projects[1].id).toBe('project:p2');
     expect(result.current.projects[1].label).toBe('Porto Wedding');
 
-    expect(result.current.shareLinks).toHaveLength(1);
+    expect(result.current.shareLinks).toHaveLength(2);
     expect(result.current.shareLinks[0].id).toBe('sharelink:s1');
     expect(result.current.shareLinks[0].label).toBe('Client preview');
+    expect(result.current.shareLinks[1].label).toBe('Share link');
+
+    await act(() => changeLocale('ru-RU'));
+
+    expect(result.current.shareLinks[0].label).toBe('Client preview');
+    expect(result.current.shareLinks[1].label).toBe('Ссылка для доступа');
+    expect(getProjects).toHaveBeenCalledOnce();
+    expect(getOwnerShareLinks).toHaveBeenCalledOnce();
 
     expect(getProjects).toHaveBeenCalledWith(1, 5, {
       sort_by: 'created_at',

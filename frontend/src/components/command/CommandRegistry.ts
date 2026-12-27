@@ -10,6 +10,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { requestCreateProject } from '../../features/commands/commandActions';
+import { t } from '../../i18n';
 
 export interface CommandPerformers {
   navigate: (path: string) => void;
@@ -23,7 +24,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
   return [
     {
       id: 'go-dashboard',
-      label: 'Go to dashboard',
+      get label() { return t('Go to dashboard'); },
       group: 'navigation',
       icon: Home,
       shortcut: ['g', 'd'],
@@ -32,7 +33,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'go-share-links',
-      label: 'Go to share links',
+      get label() { return t('Go to share links'); },
       group: 'navigation',
       icon: Share2,
       shortcut: ['g', 's'],
@@ -41,7 +42,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'new-project',
-      label: 'Create new project',
+      get label() { return t('Create new project'); },
       group: 'actions',
       icon: FolderPlus,
       shortcut: ['n'],
@@ -50,7 +51,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'focus-search',
-      label: 'Focus search',
+      get label() { return t('Focus search'); },
       group: 'actions',
       icon: Search,
       shortcut: ['/'],
@@ -59,7 +60,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'toggle-theme',
-      label: 'Toggle theme',
+      get label() { return t('Toggle theme'); },
       group: 'theme',
       icon: Moon,
       shortcut: ['shift', 't'],
@@ -68,7 +69,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'open-shortcuts',
-      label: 'Keyboard shortcuts',
+      get label() { return t('Keyboard shortcuts'); },
       group: 'settings',
       icon: Keyboard,
       shortcut: ['?'],
@@ -77,7 +78,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'go-accessibility',
-      label: 'Accessibility settings',
+      get label() { return t('Accessibility settings'); },
       group: 'settings',
       icon: Accessibility,
       keywords: ['accessibility', 'a11y', 'settings'],
@@ -85,7 +86,7 @@ export function createStaticCommands(perf: CommandPerformers): Command[] {
     },
     {
       id: 'sign-out',
-      label: 'Sign out',
+      get label() { return t('Sign out'); },
       group: 'settings',
       icon: LogOut,
       keywords: ['sign out', 'logout', 'exit'],

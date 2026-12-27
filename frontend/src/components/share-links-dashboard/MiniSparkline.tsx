@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useId } from 'react';
 
 export const MiniSparkline = ({ values }: { values: number[] }) => {
@@ -27,7 +28,7 @@ export const MiniSparkline = ({ values }: { values: number[] }) => {
       viewBox={`0 0 ${width} ${height}`}
       className="h-8 w-28 text-accent"
       role="img"
-      aria-label="Views trend sparkline"
+      aria-label={t('Views trend sparkline')}
       preserveAspectRatio="none"
     >
       <defs>

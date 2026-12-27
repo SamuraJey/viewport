@@ -7,6 +7,7 @@ import { ProjectCardActions } from './ProjectCardActions';
 import { ProjectCardContextMenu } from './ProjectCardContextMenu';
 import { ProjectCardHeader } from './ProjectCardHeader';
 import { ProjectCardMetrics } from './ProjectCardMetrics';
+import { t, useLocale } from '../../i18n';
 
 interface ProjectCardProps {
   project: Project;
@@ -21,11 +22,9 @@ interface ProjectCardProps {
   onDelete: (project: Project) => void;
 }
 
-const relativeTimeFormatter = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-
-const formatRelativeActivity = (value: string): string => {
+const formatRelativeActivity = (value: string, locale: string): string => {
   const timestamp = Date.parse(value);
-  if (Number.isNaN(timestamp)) return 'recently';
+  if (Number.isNaN(timestamp)) return t('recently');
   const deltaSeconds = Math.round((timestamp - Date.now()) / 1000);
   const ranges: Array<[Intl.RelativeTimeFormatUnit, number]> = [
     ['year', 31_536_000],
@@ -37,10 +36,13 @@ const formatRelativeActivity = (value: string): string => {
   ];
   for (const [unit, seconds] of ranges) {
     if (Math.abs(deltaSeconds) >= seconds) {
-      return relativeTimeFormatter.format(Math.round(deltaSeconds / seconds), unit);
+      return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(
+        Math.round(deltaSeconds / seconds),
+        unit,
+      );
     }
   }
-  return 'just now';
+  return t('just now');
 };
 
 export const ProjectCard = ({
@@ -55,16 +57,25 @@ export const ProjectCard = ({
   onSettings,
   onDelete,
 }: ProjectCardProps) => {
+  const locale = useLocale();
   const projectPath = `/projects/${project.id}`;
   const activityLabel = useMemo(
-    () => formatRelativeActivity(project.last_activity_at),
-    [project.last_activity_at],
+    () => formatRelativeActivity(project.last_activity_at, locale),
+    [project.last_activity_at, locale],
   );
-  const articleLabel = `${project.name}. ${project.gallery_count} ${
-    project.gallery_count === 1 ? 'gallery' : 'galleries'
-  }, ${project.total_photo_count} photos, ${project.active_share_link_count} active share ${
-    project.active_share_link_count === 1 ? 'link' : 'links'
-  }. Last activity ${activityLabel}.`;
+
+  const galleries = project.gallery_count === 1
+    ? t('{count} gallery', { count: project.gallery_count })
+    : t('{count} galleries', { count: project.gallery_count });
+  const articleLabel = t('{name}. {galleries}, {photos}, {links}. Last activity {activity}.', {
+    name: project.name,
+    galleries,
+    photos: t('{count} photos', { count: project.total_photo_count }),
+    links: project.active_share_link_count === 1
+      ? t('{count} active share link', { count: project.active_share_link_count })
+      : t('{count} active share links', { count: project.active_share_link_count }),
+    activity: activityLabel,
+  });
 
   return (
     <CollectionCard
@@ -80,9 +91,9 @@ export const ProjectCard = ({
                 {project.name}
               </CollectionCardTitle>
               <p className="mt-1.5 text-sm text-muted">
-                {project.gallery_count} {project.gallery_count === 1 ? 'gallery' : 'galleries'}
+                {galleries}
                 <span aria-hidden="true"> · </span>
-                Last activity {activityLabel}
+                {t('Last activity {activity}', { activity: activityLabel })}
               </p>
             </Link>
           </div>

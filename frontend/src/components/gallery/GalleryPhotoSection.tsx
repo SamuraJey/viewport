@@ -9,6 +9,7 @@ import type { PhotoUploaderHandle } from '../PhotoUploader';
 import { formatFileSize } from '../../lib/utils';
 import type { GalleryPhoto } from '../../types';
 import { Skeleton } from '../ui/Skeleton';
+import { t, useLocale } from '../../i18n';
 
 interface GalleryPagination {
   page: number;
@@ -78,12 +79,12 @@ const GalleryPhotoGridSkeleton = ({ page }: { page: number }) => (
     data-testid="private-gallery-skeleton-grid"
     role="status"
     aria-live="polite"
-    aria-label={`Loading photos page ${page}`}
+    aria-label={t('Loading photos page {page}', { page })}
   >
     <div className="mb-4 flex items-center gap-3 text-muted">
       <LoaderCircle className="h-5 w-5 animate-spin text-accent motion-reduce:animate-none" />
-      <span className="text-sm font-bold uppercase tracking-wide">Loading photos</span>
-      <span className="text-xs font-semibold text-muted/70">Page {page}</span>
+      <span className="text-sm font-bold uppercase tracking-wide">{t('Loading photos')}</span>
+      <span className="text-xs font-semibold text-muted/70">{t('Page')} {page}</span>
     </div>
     <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3 sm:gap-4">
       {Array.from({ length: PHOTO_GRID_SKELETON_CARDS }).map((_, index) => (
@@ -112,6 +113,7 @@ const GalleryPhotoSectionComponent = ({
   actions,
   rotation,
 }: GalleryPhotoSectionProps) => {
+  const locale = useLocale();
   // Keep existing content available during refresh/upload/rotation revalidation.
   const shouldShowGridSkeleton = state.isLoadingPhotos && state.photoUrls.length === 0;
   const latestActions = React.useRef(actions);
@@ -137,7 +139,7 @@ const GalleryPhotoSectionComponent = ({
   );
 
   return (
-    <section className="px-0 py-0" data-photos-section aria-label="Gallery photos">
+    <section className="px-0 py-0" data-photos-section aria-label={t('Gallery photos')}>
       <div className="mb-4">
         {state.uploadError && (
           <div className="mt-3 text-danger bg-danger/10 dark:bg-danger/20 px-4 py-3 rounded-xl text-sm flex items-center gap-3 shadow-xs">
@@ -147,7 +149,7 @@ const GalleryPhotoSectionComponent = ({
               onClick={actions.onDismissUploadError}
               className="ml-auto text-xs font-bold text-accent-foreground bg-danger/80 hover:bg-danger px-3 py-1.5 rounded-lg shadow-sm hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-danger focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface"
             >
-              Dismiss
+              {t('Dismiss')}
             </button>
           </div>
         )}
@@ -159,7 +161,7 @@ const GalleryPhotoSectionComponent = ({
               onClick={actions.onDismissActionInfo}
               className="ml-auto text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-200/80 dark:bg-amber-800/70 hover:bg-amber-300 dark:hover:bg-amber-700 px-3 py-1.5 rounded-lg shadow-sm hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-amber-500 focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface"
             >
-              Dismiss
+              {t('Dismiss')}
             </button>
           </div>
         )}
@@ -171,7 +173,7 @@ const GalleryPhotoSectionComponent = ({
               onClick={actions.onDismissError}
               className="ml-auto text-xs font-bold text-accent-foreground bg-danger/80 hover:bg-danger px-3 py-1.5 rounded-lg shadow-sm hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-danger focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface"
             >
-              Dismiss
+              {t('Dismiss')}
             </button>
           </div>
         )}
@@ -195,7 +197,7 @@ const GalleryPhotoSectionComponent = ({
 
       {pagination.totalPages > 1 && (
         <nav
-          aria-label="Photo pagination above grid"
+          aria-label={t('Photo pagination above grid')}
           className="border-b border-border/35 dark:border-border/25"
         >
           <PaginationControls pagination={pagination} isLoading={state.isLoadingPhotos} />
@@ -217,6 +219,7 @@ const GalleryPhotoSectionComponent = ({
               // while replacing all photo props; image state is URL-scoped.
               key={`photo-slot-${index}`}
               photo={photo}
+              locale={locale}
               index={index}
               isSelectionMode={state.isSelectionMode}
               isSelected={selection.isPhotoSelected(photo.id)}
@@ -236,16 +239,16 @@ const GalleryPhotoSectionComponent = ({
           <div className="flex h-16 w-16 items-center justify-center rounded-full border border-border/40 bg-surface text-muted dark:border-border/30 dark:bg-surface-dark-2">
             <SearchX className="h-8 w-8" />
           </div>
-          <h3 className="mt-5 text-xl font-bold text-text">No results found</h3>
+          <h3 className="mt-5 text-xl font-bold text-text">{t('No results found')}</h3>
           <p className="mt-2 max-w-md text-sm font-medium text-muted">
-            No photos found for &quot;{state.activeSearchTerm}&quot;.
+            {t('No photos found for "{search}".', { search: state.activeSearchTerm })}
           </p>
           <button
             type="button"
             onClick={actions.onClearSearch}
             className="mt-6 inline-flex h-11 items-center rounded-xl border border-border/50 bg-surface px-5 text-sm font-bold text-text transition-all duration-200 hover:border-accent/40 hover:text-accent hover:-translate-y-0.5 hover:shadow-sm focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-accent focus-visible:ring-offset-[3px] focus-visible:ring-offset-surface dark:border-border/40 dark:bg-surface-dark-1"
           >
-            Clear search
+            {t('Clear search')}
           </button>
         </div>
       ) : (
@@ -256,7 +259,7 @@ const GalleryPhotoSectionComponent = ({
 
       {pagination.totalPages > 1 && (
         <nav
-          aria-label="Photo pagination below grid"
+          aria-label={t('Photo pagination below grid')}
           className="mt-6 border-t border-border/35 pt-4 dark:border-border/25"
         >
           <PaginationControls pagination={pagination} isLoading={state.isLoadingPhotos} />

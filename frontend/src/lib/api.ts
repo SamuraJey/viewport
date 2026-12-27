@@ -93,6 +93,10 @@ api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const originalRequest = error.config;
+    // Credential failures are not expired session failures. Leave the current session untouched.
+    if (error.response?.status === 401 && originalRequest?.url === '/auth/login') {
+      return Promise.reject(error);
+    }
 
     // Handle 401 errors with token refresh
     if (

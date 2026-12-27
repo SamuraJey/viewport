@@ -1,6 +1,7 @@
 import { ArrowUpDown, LayoutGrid, List, LoaderCircle, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AppListbox } from '../ui/AppListbox';
+import { t } from '../../i18n';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -56,12 +57,12 @@ export const DashboardProjectToolbar = ({
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 sm:flex sm:items-center">
         <div
           role="search"
-          aria-label="Project search"
+          aria-label={t('Project search')}
           className="col-span-2 flex h-11 min-h-11 min-w-0 shrink-0 items-center sm:flex-1 rounded-xl border border-border/50 bg-surface pl-3 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/25 dark:bg-surface-dark"
         >
           <Search className="mr-2.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
           <label htmlFor="dashboard-project-search" className="sr-only">
-            Search projects
+            {t('Search projects')}
           </label>
           <input
             ref={inputRef}
@@ -75,14 +76,14 @@ export const DashboardProjectToolbar = ({
                 clearSearch();
               }
             }}
-            placeholder="Search projects"
+            placeholder={t('Search projects')}
             className="dashboard-project-search-input h-full min-w-0 w-full border-0 bg-transparent p-0 text-base text-text outline-none placeholder:text-muted focus:ring-0 sm:text-sm [&::-webkit-search-cancel-button]:appearance-none"
           />
           {searchInput ? (
             <button
               type="button"
               onClick={clearSearch}
-              aria-label="Clear project search"
+              aria-label={t('Clear project search')}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:bg-accent/10 hover:text-text focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent"
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -96,19 +97,19 @@ export const DashboardProjectToolbar = ({
           onChange={onSortChange}
           options={options}
           className="min-w-0 sm:w-56 sm:shrink-0"
-          aria-label="Sort projects"
+          aria-label={t('Sort projects')}
           startContent={<ArrowUpDown className="h-4 w-4 text-muted" aria-hidden="true" />}
           buttonClassName="h-11 border border-border/50 bg-surface px-3 text-sm font-semibold text-text transition-colors hover:border-accent/50 dark:bg-surface-dark"
         />
         <div
           role="group"
-          aria-label="Project view"
+          aria-label={t('Project view')}
           className="flex shrink-0 gap-1 self-auto rounded-xl border border-border/50 bg-surface p-1 sm:self-auto dark:bg-surface-dark"
         >
           {(
             [
-              { key: 'grid', label: 'Grid view', icon: LayoutGrid },
-              { key: 'list', label: 'List view', icon: List },
+              { key: 'grid', label: t('Grid view'), icon: LayoutGrid },
+              { key: 'list', label: t('List view'), icon: List },
             ] as const
           ).map(({ key, label, icon: Icon }) => (
             <button
@@ -134,7 +135,7 @@ export const DashboardProjectToolbar = ({
         {isUpdating ? (
           <LoaderCircle className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
         ) : null}
-        <span className="wrap-anywhere">{isUpdating ? 'Updating projects…' : resultLabel}</span>
+        <span className="wrap-anywhere">{isUpdating ? t('Updating projects…') : resultLabel}</span>
       </p>
     </div>
   );

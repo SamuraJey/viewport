@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { FolderOpen, Share2 } from 'lucide-react';
 import type { Command } from './command';
 import { projectService } from '../../services/projectService';
 import { shareLinkService } from '../../services/shareLinkService';
+import { useTranslation } from '../../i18n';
+import type { ShareLinkDashboardItem } from '../../types';
 
 export interface UseCommandItemsResult {
   projects: Command[];
@@ -14,11 +16,12 @@ export interface UseCommandItemsResult {
 
 export function useCommandItems(options: { enabled: boolean }): UseCommandItemsResult {
   const { enabled } = options;
+  const t = useTranslation();
   const navigate = useNavigate();
   const [projects, setProjects] = useState<Command[]>([]);
-  const [shareLinks, setShareLinks] = useState<Command[]>([]);
+  const [links, setLinks] = useState<ShareLinkDashboardItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [lastEnabled, setLastEnabled] = useState(enabled);
 
   // Drop cached commands as soon as the palette becomes disabled.
@@ -26,9 +29,9 @@ export function useCommandItems(options: { enabled: boolean }): UseCommandItemsR
     setLastEnabled(enabled);
     if (!enabled) {
       setProjects([]);
-      setShareLinks([]);
+      setLinks([]);
       setIsLoading(false);
-      setError(null);
+      setFailed(false);
     }
   }
 
@@ -41,7 +44,7 @@ export function useCommandItems(options: { enabled: boolean }): UseCommandItemsR
 
     const fetchCommands = async () => {
       setIsLoading(true);
-      setError(null);
+      setFailed(false);
 
       try {
         const [projectsSettled, shareLinksSettled] = await Promise.allSettled([
@@ -69,28 +72,17 @@ export function useCommandItems(options: { enabled: boolean }): UseCommandItemsR
         }
 
         if (shareLinksSettled.status === 'fulfilled') {
-          setShareLinks(
-            shareLinksSettled.value.share_links.map((link) => ({
-              id: 'sharelink:' + link.id,
-              label: link.label || link.project_name || link.gallery_name || 'Share link',
-              group: 'navigation',
-              icon: Share2,
-              keywords: [link.label, link.project_name, link.gallery_name].filter(
-                (v): v is string => Boolean(v),
-              ),
-              perform: () => navigate('/share-links/' + link.id),
-            })),
-          );
+          setLinks(shareLinksSettled.value.share_links);
         } else {
           failed = true;
         }
 
         if (failed) {
-          setError('Failed to load commands');
+          setFailed(true);
         }
       } catch {
         if (!cancelled) {
-          setError('Failed to load commands');
+          setFailed(true);
         }
       } finally {
         if (!cancelled) {
@@ -106,5 +98,17 @@ export function useCommandItems(options: { enabled: boolean }): UseCommandItemsR
     };
   }, [enabled, navigate]);
 
-  return { projects, shareLinks, isLoading, error };
+  const unnamedShareLink = t('Share link');
+  const shareLinks = useMemo<Command[]>(() => links.map((link) => ({
+    id: 'sharelink:' + link.id,
+    label: link.label || link.project_name || link.gallery_name || unnamedShareLink,
+    group: 'navigation',
+    icon: Share2,
+    keywords: [link.label, link.project_name, link.gallery_name].filter(
+      (value): value is string => Boolean(value),
+    ),
+    perform: () => navigate('/share-links/' + link.id),
+  })), [links, navigate, unnamedShareLink]);
+
+  return { projects, shareLinks, isLoading, error: failed ? t('Failed to load commands') : null };
 }

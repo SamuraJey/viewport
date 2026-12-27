@@ -1,5 +1,6 @@
 import { TriangleAlert, CircleCheck } from 'lucide-react';
 import type { PhotoUploadResponse } from '../../types';
+import { t } from '../../i18n';
 
 interface UploadResultContentProps {
   result: PhotoUploadResponse;
@@ -18,11 +19,11 @@ export const UploadResultContent = ({ result }: UploadResultContentProps) => {
         </div>
         <div>
           <p className="text-base font-bold text-text sm:text-lg">
-            {result.failed_uploads === 0 ? 'All Files Uploaded!' : 'Upload Complete'}
+            {result.failed_uploads === 0 ? t('All Files Uploaded!') : t('Upload Complete')}
           </p>
           <p className="text-sm text-muted mt-0.5">
-            {result.successful_uploads} successful
-            {result.failed_uploads > 0 && ` • ${result.failed_uploads} failed`}
+            {t('{count} successful', { count: result.successful_uploads })}
+            {result.failed_uploads > 0 && <> • {t('{count} failed', { count: result.failed_uploads })}</>}
           </p>
         </div>
       </div>
@@ -32,7 +33,7 @@ export const UploadResultContent = ({ result }: UploadResultContentProps) => {
           <p className="text-3xl font-bold text-green-600 dark:text-green-400">
             {result.successful_uploads}
           </p>
-          <p className="text-sm font-medium text-green-700 dark:text-green-300 mt-1">Successful</p>
+          <p className="text-sm font-medium text-green-700 dark:text-green-300 mt-1">{t('Successful')}</p>
         </div>
         <div
           className={`p-4 rounded-xl text-center border shadow-xs ${
@@ -53,7 +54,7 @@ export const UploadResultContent = ({ result }: UploadResultContentProps) => {
               result.failed_uploads > 0 ? 'text-red-700 dark:text-red-300' : 'text-muted'
             }`}
           >
-            Failed
+            {t('Failed')}
           </p>
         </div>
       </div>

@@ -124,6 +124,13 @@ const fillInput = (input: HTMLElement, value: string) => {
   fireEvent.change(input, { target: { value } });
 };
 
+const openProjectActions = (projectName: string) => {
+  const trigger = screen.getByRole('button', { name: `Project actions for ${projectName}` });
+  // The real popover closes when its trigger disappears. jsdom has no layout.
+  vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 16, 36, 36));
+  fireEvent.click(trigger);
+};
+
 const DashboardPageWrapper = ({ initialPath = '/dashboard' }: { initialPath?: string }) => (
   <MemoryRouter initialEntries={[initialPath]}>
     <DashboardPage />
@@ -176,6 +183,8 @@ describe('DashboardPage', () => {
       screen.getByRole('article', { name: /A Very Long Editorial.*2 active share links/i }),
     ).toBeInTheDocument();
     expect(screen.getByText('3 watching')).toBeInTheDocument();
+    expect(screen.getByText('2 projects')).toBeInTheDocument();
+
     expect(screen.getAllByText('Photos')).toHaveLength(2);
     expect(screen.getAllByText('Storage')).toHaveLength(2);
     expect(screen.getAllByText('Links')).toHaveLength(2);
@@ -195,6 +204,19 @@ describe('DashboardPage', () => {
     expect(screen.queryByText('No share link')).not.toBeInTheDocument();
     expect(screen.queryByText('Single-gallery project')).not.toBeInTheDocument();
     expect(screen.queryByText('Multi-gallery project')).not.toBeInTheDocument();
+  });
+  it('localizes singular project counts with active search text', async () => {
+    const { projectService } = await import('../../services/projectService');
+    vi.mocked(projectService.getProjects).mockResolvedValue({
+      projects: [makeProject({ name: 'Porto wedding' })],
+      total: 1,
+      page: 1,
+      size: 18,
+    });
+
+    render(<DashboardPageWrapper initialPath="/dashboard?search=Porto" />);
+
+    expect(await screen.findByText('1 project matching “Porto”')).toBeInTheDocument();
   });
 
   it('fetches projects using the project-only pagination defaults', async () => {
@@ -633,7 +655,7 @@ describe('DashboardPage', () => {
     render(<DashboardPageWrapper />);
 
     await screen.findByText('Wedding Weekend');
-    fireEvent.click(screen.getByLabelText('Project actions for Wedding Weekend'));
+    openProjectActions('Wedding Weekend');
     fireEvent.click(await screen.findByRole('button', { name: 'Rename project' }));
 
     const renameInput = await screen.findByLabelText('Project name');
@@ -665,11 +687,7 @@ describe('DashboardPage', () => {
       render(<DashboardPageWrapper />);
 
       await screen.findByText('Wedding Weekend');
-      fireEvent.click(
-        screen.getByLabelText(
-          'Project actions for A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card',
-        ),
-      );
+      openProjectActions('A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card');
       fireEvent.click(await screen.findByRole('button', { name: 'Copy latest share link' }));
 
       const successAnnouncement =
@@ -678,11 +696,7 @@ describe('DashboardPage', () => {
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/share-2`);
 
       writeText.mockRejectedValueOnce(new Error('Clipboard access denied'));
-      fireEvent.click(
-        screen.getByLabelText(
-          'Project actions for A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card',
-        ),
-      );
+      openProjectActions('A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card');
       fireEvent.click(await screen.findByRole('button', { name: 'Copy latest share link' }));
 
       expect(await screen.findByText('Clipboard access denied')).toBeInTheDocument();
@@ -711,11 +725,7 @@ describe('DashboardPage', () => {
       render(<DashboardPageWrapper />);
 
       await screen.findByText('Wedding Weekend');
-      fireEvent.click(
-        screen.getByLabelText(
-          'Project actions for A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card',
-        ),
-      );
+      openProjectActions('A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card');
       fireEvent.click(await screen.findByRole('button', { name: 'Copy latest share link' }));
 
       expect(await screen.findByText('Failed to copy text to clipboard')).toBeInTheDocument();
@@ -752,7 +762,7 @@ describe('DashboardPage', () => {
       render(<DashboardPageWrapper />);
 
       await screen.findByText('Wedding Weekend');
-      fireEvent.click(screen.getByLabelText('Project actions for Wedding Weekend'));
+      openProjectActions('Wedding Weekend');
       fireEvent.click(await screen.findByRole('button', { name: 'Create share link' }));
 
       expect(
@@ -853,7 +863,7 @@ describe('DashboardPage', () => {
     render(<DashboardPageWrapper />);
 
     await screen.findByText('Wedding Weekend');
-    fireEvent.click(screen.getByLabelText('Project actions for Wedding Weekend'));
+    openProjectActions('Wedding Weekend');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete project' }));
 
     const deleteDialog = await screen.findByRole('dialog', { name: /delete project/i });
@@ -898,7 +908,7 @@ describe('DashboardPage', () => {
     render(<DashboardPageWrapper initialPath="/dashboard?page=3" />);
 
     await screen.findByText('Last Project');
-    fireEvent.click(screen.getByLabelText('Project actions for Last Project'));
+    openProjectActions('Last Project');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete project' }));
     await user.click(
       within(await screen.findByRole('dialog', { name: /delete project/i })).getByRole('button', {

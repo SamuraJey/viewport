@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 export type NextOwnerActionType =
   | 'edit-expiration'
   | 'edit-link'
@@ -20,37 +21,13 @@ export interface NextOwnerActionInput {
 }
 
 const ACTIONS = {
-  editExpiration: {
-    hint: 'Extend the expiration date before sending this link again.',
-    label: 'Edit expiration',
-    action: 'edit-expiration',
-  },
-  editLink: {
-    hint: 'Review the link settings before sharing it with clients.',
-    label: 'Edit link',
-    action: 'edit-link',
-  },
-  reviewSelections: {
-    hint: 'Review live selection sessions and close them when the client confirms.',
-    label: 'Review selections',
-    action: 'review-selections',
-  },
-  reviewExports: {
-    hint: 'Export submitted favorites for delivery or Lightroom.',
-    label: 'Review exports',
-    action: 'review-exports',
-  },
-  openAnalytics: {
-    hint: 'Review recent client activity and download engagement.',
-    label: 'Open analytics',
-    action: 'open-analytics',
-  },
-  copyClientLink: {
-    hint: 'Copy the public URL and send it to your client.',
-    label: 'Copy client link',
-    action: 'copy-client-link',
-  },
-} as const satisfies Record<string, NextOwnerAction>;
+  'edit-expiration': ['Edit expiration', 'Extend the expiration date before sending this link again.'],
+  'edit-link': ['Edit link', 'Review the link settings before sharing it with clients.'],
+  'review-selections': ['Review selections', 'Review live selection sessions and close them when the client confirms.'],
+  'review-exports': ['Review exports', 'Export submitted favorites for delivery or Lightroom.'],
+  'open-analytics': ['Open analytics', 'Review recent client activity and download engagement.'],
+  'copy-client-link': ['Copy client link', 'Copy the public URL and send it to your client.'],
+} as const satisfies Record<NextOwnerActionType, readonly [string, string]>;
 
 export const getNextOwnerAction = ({
   status,
@@ -58,25 +35,14 @@ export const getNextOwnerAction = ({
   submittedSessions,
   totalViews,
 }: NextOwnerActionInput): NextOwnerAction => {
-  if (status === 'expired') {
-    return ACTIONS.editExpiration;
-  }
+  let action: NextOwnerActionType;
+  if (status === 'expired') action = 'edit-expiration';
+  else if (status === 'inactive') action = 'edit-link';
+  else if (inProgressSessions > 0) action = 'review-selections';
+  else if (submittedSessions > 0) action = 'review-exports';
+  else if (totalViews > 0) action = 'open-analytics';
+  else action = 'copy-client-link';
 
-  if (status === 'inactive') {
-    return ACTIONS.editLink;
-  }
-
-  if (inProgressSessions > 0) {
-    return ACTIONS.reviewSelections;
-  }
-
-  if (submittedSessions > 0) {
-    return ACTIONS.reviewExports;
-  }
-
-  if (totalViews > 0) {
-    return ACTIONS.openAnalytics;
-  }
-
-  return ACTIONS.copyClientLink;
+  const [label, hint] = ACTIONS[action];
+  return { action, label: t(label), hint: t(hint) };
 };

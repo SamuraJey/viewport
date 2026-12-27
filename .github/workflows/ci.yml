@@ -164,6 +164,9 @@ jobs:
       - name: Check frontend dependency boundaries
         working-directory: frontend
         run: npm run check:imports
+      - name: Check frontend localization
+        working-directory: frontend
+        run: npm run check:localization
       - name: Lint
         working-directory: frontend
         run: npm run lint

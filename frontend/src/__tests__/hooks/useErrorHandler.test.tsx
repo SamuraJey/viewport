@@ -46,11 +46,9 @@ describe('useErrorHandler', () => {
   });
 
   it('shows inline message for non-critical errors and clears on loading', () => {
-    mockHandleApiError.mockReturnValue({ statusCode: 400, message: 'bad' });
+    mockHandleApiError.mockReturnValue({ statusCode: 400, message: 'bad request detail' });
     mockShouldShowErrorPage.mockReturnValue(false);
-    mockFormatErrorMessage.mockImplementation((err) =>
-      err instanceof Error ? `friendly: ${err.message}` : 'friendly',
-    );
+    mockFormatErrorMessage.mockReturnValue('Invalid request');
 
     const { result } = renderHook(() => useErrorHandler());
 
@@ -58,7 +56,7 @@ describe('useErrorHandler', () => {
       result.current.handleError(new Error('fail'));
     });
 
-    expect(result.current.error).toBe('friendly: fail');
+    expect(result.current.error).toBe('Invalid request');
 
     act(() => {
       result.current.setLoading(true);

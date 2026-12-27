@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { CoverDisplayOption } from '../../types/gallery';
 import type { GalleryPhoto } from '../../types/photo';
 import type { AppearanceDraft, AppearanceScope } from '../../types/appearance';
+import { t } from '../../i18n';
 
 export const COVER_PICKER_PAGE_SIZE = 100;
 
@@ -26,7 +27,7 @@ export const DISPLAY_OPTION_CONFIG: {
 }[] = [
   {
     value: 'centered_title',
-    label: 'Centered title',
+    get label() { return t('Centered title'); },
     renderMock: () => (
       <div className="flex h-full w-full flex-col items-center justify-center gap-1">
         <div className="h-1 w-3/5 rounded-full bg-white/80" />
@@ -37,7 +38,7 @@ export const DISPLAY_OPTION_CONFIG: {
   },
   {
     value: 'text_block',
-    label: 'Cover with text block',
+    get label() { return t('Cover with text block'); },
     renderMock: () => (
       <div className="flex h-full w-full flex-col justify-end p-1.5">
         <div className="rounded-md bg-white/60 p-1 backdrop-blur-sm">
@@ -49,7 +50,7 @@ export const DISPLAY_OPTION_CONFIG: {
   },
   {
     value: 'minimalist',
-    label: 'Minimalist cover',
+    get label() { return t('Minimalist cover'); },
     renderMock: () => (
       <div className="flex h-full w-full flex-col justify-end p-1.5">
         <div className="h-1 w-2/3 rounded-full bg-white/90" />

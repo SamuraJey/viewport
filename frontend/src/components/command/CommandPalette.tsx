@@ -10,6 +10,7 @@ import { useCommandItems } from '../../features/commands/useCommandItems';
 import { AppDialog, AppDialogTitle } from '../ui/AppDialog';
 import { useThemeStore } from '../../stores/themeStore';
 import { useAuthStore } from '../../stores/authStore';
+import { useTranslation } from '../../i18n';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -22,6 +23,7 @@ export function CommandPalette({
   onOpenChange,
   onOpenShortcuts,
 }: CommandPaletteProps): ReactElement | null {
+  const t = useTranslation();
   const navigate = useNavigate();
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
   const logout = useAuthStore((s) => s.logout);
@@ -107,24 +109,24 @@ export function CommandPalette({
       initialFocusRef={inputRef as RefObject<HTMLElement | null>}
       panelClassName="overflow-hidden rounded-3xl border border-border/50 bg-surface shadow-2xl dark:border-border/30 dark:bg-surface-dark"
     >
-      <AppDialogTitle className="sr-only">Command palette</AppDialogTitle>
+      <AppDialogTitle className="sr-only">{t('Command palette')}</AppDialogTitle>
 
-      <Command label="Global command palette" shouldFilter loop className="flex flex-col">
+      <Command label={t('Global command palette')} shouldFilter loop className="flex flex-col">
         <Command.Input
           ref={inputRef}
           value={search}
           onValueChange={setSearch}
-          placeholder="Type a command or search…"
+          placeholder={t('Type a command or search…')}
           className="w-full border-b border-border/40 bg-transparent px-4 py-3 text-sm text-text outline-none placeholder:text-muted dark:border-border/30"
         />
 
-        <Command.List label="Search results" className="max-h-[60vh] overflow-y-auto p-2">
+        <Command.List label={t('Search results')} className="max-h-[60vh] overflow-y-auto p-2">
           <Command.Empty className="px-3 py-6 text-center text-sm text-muted">
-            No results found.
+            {t('No results found.')}
           </Command.Empty>
 
           {recentCommands.length > 0 && (
-            <Command.Group heading="Recent" className={groupHeadingClass}>
+            <Command.Group heading={t('Recent')} className={groupHeadingClass}>
               {recentCommands.map((cmd) => (
                 <CommandItem
                   key={`recent-${cmd.id}`}
@@ -136,20 +138,20 @@ export function CommandPalette({
             </Command.Group>
           )}
 
-          <Command.Group heading="Navigation" className={groupHeadingClass}>
+          <Command.Group heading={t('Navigation')} className={groupHeadingClass}>
             {navCommands.map((cmd) => (
               <CommandItem key={cmd.id} command={cmd} onSelect={() => handleSelect(cmd)} />
             ))}
           </Command.Group>
 
-          <Command.Group heading="Actions" className={groupHeadingClass}>
+          <Command.Group heading={t('Actions')} className={groupHeadingClass}>
             {actionCommands.map((cmd) => (
               <CommandItem key={cmd.id} command={cmd} onSelect={() => handleSelect(cmd)} />
             ))}
           </Command.Group>
 
           {projects.length > 0 && (
-            <Command.Group heading="Recent projects" className={groupHeadingClass}>
+            <Command.Group heading={t('Recent projects')} className={groupHeadingClass}>
               {projects.map((cmd) => (
                 <CommandItem key={cmd.id} command={cmd} onSelect={() => handleSelect(cmd)} />
               ))}
@@ -157,26 +159,26 @@ export function CommandPalette({
           )}
 
           {shareLinks.length > 0 && (
-            <Command.Group heading="Active share links" className={groupHeadingClass}>
+            <Command.Group heading={t('Active share links')} className={groupHeadingClass}>
               {shareLinks.map((cmd) => (
                 <CommandItem key={cmd.id} command={cmd} onSelect={() => handleSelect(cmd)} />
               ))}
             </Command.Group>
           )}
 
-          <Command.Group heading="Theme" className={groupHeadingClass}>
+          <Command.Group heading={t('Theme')} className={groupHeadingClass}>
             {themeCommands.map((cmd) => (
               <CommandItem key={cmd.id} command={cmd} onSelect={() => handleSelect(cmd)} />
             ))}
           </Command.Group>
 
-          <Command.Group heading="Settings" className={groupHeadingClass}>
+          <Command.Group heading={t('Settings')} className={groupHeadingClass}>
             {settingsCommands.map((cmd) => (
               <CommandItem key={cmd.id} command={cmd} onSelect={() => handleSelect(cmd)} />
             ))}
           </Command.Group>
 
-          {isLoading && <Command.Loading label="Loading command results">Loading…</Command.Loading>}
+          {isLoading && <Command.Loading label={t('Loading command results')}>{t('Loading…')}</Command.Loading>}
 
           {error && !isLoading && (
             <div role="alert" className="px-3 py-2 text-xs text-danger">

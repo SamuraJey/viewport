@@ -14,6 +14,7 @@ import { Drawer } from 'vaul';
 
 import { cn } from '../../lib/utils';
 import { useOverlayViewport } from '../../hooks/useOverlayViewport';
+import { t } from '../../i18n';
 
 export type AppDrawerSide = 'right' | 'bottom' | 'left';
 export type AppDrawerWidth = 'sm' | 'md' | 'lg';
@@ -39,6 +40,7 @@ interface AppDrawerProps {
   bodyClassName?: string;
   footerClassName?: string;
   closeLabel?: string;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
 }
 
 const DESKTOP_MEDIA_QUERY = '(min-width: 768px)';
@@ -99,7 +101,8 @@ export const AppDrawer = ({
   headerClassName,
   bodyClassName,
   footerClassName,
-  closeLabel = 'Close drawer',
+  closeLabel = t('Close drawer'),
+  onEscapeKeyDown,
 }: AppDrawerProps) => {
   const viewport = useOverlayViewport(open && !snapPoints);
   const direction = useResolvedDirection(side);
@@ -193,6 +196,7 @@ export const AppDrawer = ({
                   ? { height: '96dvh' }
                   : undefined
             }
+            onEscapeKeyDown={onEscapeKeyDown}
             onOpenAutoFocus={(event) => {
               if (isBottom && getIsCompactLayout()) {
                 event.preventDefault();

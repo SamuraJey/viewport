@@ -10,6 +10,7 @@ import type {
   MediaCover,
 } from '../../types/appearance';
 import { TemplateDialog } from './TemplateDialog';
+import { t } from '../../i18n';
 
 interface DesignLibraryProps {
   title: string;
@@ -75,16 +76,14 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
     if (deleting) requestAnimationFrame(() => saveButton.current?.focus());
   }
 
-  function card(item: Pick<AppearanceTemplate, 'name' | 'style'> | AppearanceTemplate) {
-    const { name, style } = item;
-    const template = 'id' in item ? item : null;
+  function card(id: string, name: string, style: AppearanceTemplate['style'], template?: AppearanceTemplate) {
     const block = style.cover_display_option === 'text_block';
     const active = sameStyle(draft, style);
-    const isDefault = !template && name === 'Default';
+    const isDefault = !template && id === 'default';
     const Scheme = style.public_color_scheme === 'dark' ? Moon : Sun;
     return (
       <li
-        key={template?.id ?? name}
+        key={id}
         className={`relative min-w-0 ${isDefault ? 'col-span-2' : ''}`}
       >
         <button
@@ -136,7 +135,7 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
         {template && (
           <button
             type="button"
-            aria-label={`Delete template ${name}`}
+            aria-label={t('Delete template {name}', { name })}
             onClick={() => dialog.open(template)}
             className="absolute right-px bottom-px grid size-11 place-items-center rounded-xl text-muted hover:bg-danger/10 hover:text-danger"
           >
@@ -151,13 +150,13 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
     <div className="space-y-6">
       <section>
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 className="font-bold">Presets</h3>
+          <h3 className="font-bold">{t('Presets')}</h3>
           <span className="text-sm text-muted">{getStyleName(draft)}</span>
         </div>
-        <ul className="grid grid-cols-2 gap-3">{APPEARANCE_PRESETS.map(card)}</ul>
+        <ul className="grid grid-cols-2 gap-3">{APPEARANCE_PRESETS.map(({ id, name, style }) => card(id, name, style))}</ul>
       </section>
       <section className="space-y-3">
-        <h3 className="font-bold">My templates</h3>
+        <h3 className="font-bold">{t('My templates')}</h3>
         <button
           type="button"
           ref={saveButton}
@@ -165,16 +164,16 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
           className="min-h-11 w-full rounded-xl border border-border px-3 text-sm font-semibold hover:bg-surface-1"
         >
           <Plus className="mr-2 inline" size={16} aria-hidden="true" />
-          Save as template
+          {t('Save as template')}
         </button>
         {status === 'loading' && (
           <p role="status" className="text-sm text-muted">
-            Loading templates…
+            {t('Loading templates…')}
           </p>
         )}
         {status === 'failed' && (
           <div role="alert" className="flex items-center justify-between gap-2 text-sm">
-            <span className="text-danger">Could not load templates.</span>
+            <span className="text-danger">{t('Could not load templates.')}</span>
             <button
               type="button"
               className="min-h-11 px-2 font-semibold text-accent"
@@ -183,11 +182,13 @@ export function DesignLibrary({ title, draft, cover, onChange }: DesignLibraryPr
                 void load();
               }}
             >
-              Retry
+              {t('Retry')}
             </button>
           </div>
         )}
-        {templates.length > 0 && <ul className="grid grid-cols-2 gap-2">{templates.map(card)}</ul>}
+        {templates.length > 0 && (
+          <ul className="grid grid-cols-2 gap-2">{templates.map(template => card(template.id, template.name, template.style, template))}</ul>
+        )}
       </section>
       {dialog.isOpen && (
         <TemplateDialog

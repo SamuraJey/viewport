@@ -1,7 +1,18 @@
+import { t } from '../i18n';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { handleApiError } from '../lib/errorHandling';
+import { apiErrorFeedback, handleApiError, localizeError, type ErrorFeedback } from '../lib/errorHandling';
 import { shareLinkService } from '../services/shareLinkService';
 import type { SelectionConfig, SelectionSession, SelectionSessionStartRequest } from '../types';
+
+const formatSelectionError = (feedback: ErrorFeedback | null) => {
+  if (feedback && typeof feedback !== 'string') {
+    const reached = /^Selection limit reached \((\d+)\)$/.exec(feedback.error.message);
+    if (reached) return t('Selection limit reached ({count})', { count: Number(reached[1]) });
+    const exceeded = /^Selected photos exceed the limit \((\d+)\)$/.exec(feedback.error.message);
+    if (exceeded) return t('Selected photos exceed the limit ({count})', { count: Number(exceeded[1]) });
+  }
+  return localizeError(feedback);
+};
 
 const getResumeStorageKey = (shareId: string) => `viewport-selection-resume-${shareId}`;
 
@@ -49,7 +60,7 @@ export const usePublicSelection = ({
   const [isLoadingConfig, setIsLoadingConfig] = useState(false);
   const [isLoadingSession, setIsLoadingSession] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorFeedback | null>(null);
   const [showStartModal, setShowStartModal] = useState(false);
   const [pendingPhotoToToggle, setPendingPhotoToToggle] = useState<string | null>(null);
   const [selectedOnly, setSelectedOnly] = useState(false);
@@ -98,7 +109,7 @@ export const usePublicSelection = ({
           setSession(null);
           return null;
         }
-        throw err;
+        throw apiError;
       } finally {
         setIsLoadingSession(false);
       }
@@ -116,7 +127,7 @@ export const usePublicSelection = ({
         return;
       }
 
-      setError('');
+      setError(null);
       setIsLoadingConfig(true);
       try {
         const loadedConfig = await shareLinkService.getPublicSelectionConfig(shareId);
@@ -137,7 +148,7 @@ export const usePublicSelection = ({
           setSession(null);
           return;
         }
-        setError(apiError.message || 'Failed to load selection settings');
+        setError({ error: apiError, fallback: 'Failed to load selection settings' });
       } finally {
         if (!cancelled) {
           setIsLoadingConfig(false);
@@ -162,8 +173,7 @@ export const usePublicSelection = ({
     try {
       await loadSession(token);
     } catch (err) {
-      const apiError = handleApiError(err);
-      setError(apiError.message || 'Failed to refresh selection');
+      setError(apiErrorFeedback(err, 'Failed to refresh selection'));
     }
   }, [loadSession, resolveResumeToken, shareId]);
 
@@ -172,7 +182,7 @@ export const usePublicSelection = ({
     setStoredResumeToken(shareId, null);
     setSession(null);
     setPendingPhotoToToggle(null);
-    setError('');
+    setError(null);
     setShowStartModal(false);
   }, [shareId]);
 
@@ -185,28 +195,29 @@ export const usePublicSelection = ({
     async (payload: SelectionSessionStartRequest) => {
       if (!shareId) return;
       setIsMutating(true);
-      setError('');
+      setError(null);
+      let created: SelectionSession | undefined;
 
       try {
-        const created = await shareLinkService.startPublicSelectionSession(shareId, payload);
+        created = await shareLinkService.startPublicSelectionSession(shareId, payload);
         setSession(created);
         persistResumeToken(created);
         setShowStartModal(false);
 
         if (pendingPhotoToToggle) {
+          setPendingPhotoToToggle(null);
           await shareLinkService.togglePublicSelectionItem(
             shareId,
             pendingPhotoToToggle,
             created.resume_token ?? undefined,
           );
           await refreshSession();
-          setPendingPhotoToToggle(null);
         }
         return created;
       } catch (err) {
-        const apiError = handleApiError(err);
-        setError(apiError.message || 'Failed to start selection session');
-        throw err;
+        if (!created) throw handleApiError(err);
+        setError(apiErrorFeedback(err, 'Failed to update selected photos'));
+        return created;
       } finally {
         setIsMutating(false);
       }
@@ -234,7 +245,7 @@ export const usePublicSelection = ({
       }
 
       setIsMutating(true);
-      setError('');
+      setError(null);
       try {
         await shareLinkService.togglePublicSelectionItem(
           shareId,
@@ -243,8 +254,7 @@ export const usePublicSelection = ({
         );
         await refreshSession();
       } catch (err) {
-        const apiError = handleApiError(err);
-        setError(apiError.message || 'Failed to update selected photos');
+        setError(apiErrorFeedback(err, 'Failed to update selected photos'));
       } finally {
         setIsMutating(false);
       }
@@ -256,7 +266,7 @@ export const usePublicSelection = ({
     async (photoId: string, comment: string) => {
       if (!shareId || !session) return;
       setIsMutating(true);
-      setError('');
+      setError(null);
       try {
         const updated = await shareLinkService.updatePublicSelectionItemComment(
           shareId,
@@ -277,7 +287,7 @@ export const usePublicSelection = ({
         });
       } catch (err) {
         const apiError = handleApiError(err);
-        setError(apiError.message || 'Failed to update photo comment');
+        setError({ error: apiError, fallback: 'Failed to update photo comment' });
         throw apiError;
       } finally {
         setIsMutating(false);
@@ -290,7 +300,7 @@ export const usePublicSelection = ({
     async (note: string) => {
       if (!shareId || !session) return;
       setIsMutating(true);
-      setError('');
+      setError(null);
       try {
         const updated = await shareLinkService.updatePublicSelectionSession(
           shareId,
@@ -300,8 +310,7 @@ export const usePublicSelection = ({
         setSession(updated);
         persistResumeToken(updated);
       } catch (err) {
-        const apiError = handleApiError(err);
-        setError(apiError.message || 'Failed to update note');
+        setError(apiErrorFeedback(err, 'Failed to update note'));
       } finally {
         setIsMutating(false);
       }
@@ -312,7 +321,7 @@ export const usePublicSelection = ({
   const submitSelection = useCallback(async () => {
     if (!shareId || !session) return;
     setIsMutating(true);
-    setError('');
+    setError(null);
     try {
       await shareLinkService.submitPublicSelectionSession(
         shareId,
@@ -320,8 +329,7 @@ export const usePublicSelection = ({
       );
       await refreshSession();
     } catch (err) {
-      const apiError = handleApiError(err);
-      setError(apiError.message || 'Failed to submit selection');
+      setError(apiErrorFeedback(err, 'Failed to submit selection'));
     } finally {
       setIsMutating(false);
     }
@@ -345,8 +353,8 @@ export const usePublicSelection = ({
     isLoadingConfig,
     isLoadingSession,
     isMutating,
-    error,
-    clearError: () => setError(''),
+    error: formatSelectionError(error),
+    clearError: () => setError(null),
     showStartModal,
     openStartModal: () => setShowStartModal(true),
     closeStartModal: () => {
