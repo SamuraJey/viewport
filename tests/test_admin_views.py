@@ -19,6 +19,7 @@ from viewport.api.auth import hash_password
 from viewport.models import AdminEvent, Gallery, Photo, Project, RefreshTokenSession, ShareLink, User
 from viewport.models.gallery import PhotoUploadStatus as Status
 from viewport.services.auth_rate_limiter import AuthRateLimiter
+from viewport.services.redis_service import RedisService
 from viewport.task_utils import BatchTaskResult
 
 
@@ -29,7 +30,8 @@ def admin_hash():
 
 @pytest.fixture
 def console(async_engine, sync_engine, admin_hash, monkeypatch):
-    limiter = AuthRateLimiter()
+    # The session-scoped app client's Redis pool belongs to a different event loop.
+    limiter = AuthRateLimiter(redis_service=RedisService(None, None, available=False))
     monkeypatch.setattr("viewport.admin.auth.get_auth_rate_limiter", lambda: limiter)
     app = FastAPI()
     auth = AdminAuth(secret_key="admin-only-integration-session-key")
