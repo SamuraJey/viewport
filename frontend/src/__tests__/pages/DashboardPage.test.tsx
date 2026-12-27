@@ -124,6 +124,13 @@ const fillInput = (input: HTMLElement, value: string) => {
   fireEvent.change(input, { target: { value } });
 };
 
+const openProjectActions = (projectName: string) => {
+  const trigger = screen.getByRole('button', { name: `Project actions for ${projectName}` });
+  // The real popover closes when its trigger disappears. jsdom has no layout.
+  vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 16, 36, 36));
+  fireEvent.click(trigger);
+};
+
 const DashboardPageWrapper = ({ initialPath = '/dashboard' }: { initialPath?: string }) => (
   <MemoryRouter initialEntries={[initialPath]}>
     <DashboardPage />
@@ -648,7 +655,7 @@ describe('DashboardPage', () => {
     render(<DashboardPageWrapper />);
 
     await screen.findByText('Wedding Weekend');
-    fireEvent.click(screen.getByLabelText('Project actions for Wedding Weekend'));
+    openProjectActions('Wedding Weekend');
     fireEvent.click(await screen.findByRole('button', { name: 'Rename project' }));
 
     const renameInput = await screen.findByLabelText('Project name');
@@ -680,11 +687,7 @@ describe('DashboardPage', () => {
       render(<DashboardPageWrapper />);
 
       await screen.findByText('Wedding Weekend');
-      fireEvent.click(
-        screen.getByLabelText(
-          'Project actions for A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card',
-        ),
-      );
+      openProjectActions('A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card');
       fireEvent.click(await screen.findByRole('button', { name: 'Copy latest share link' }));
 
       const successAnnouncement =
@@ -693,11 +696,7 @@ describe('DashboardPage', () => {
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/share-2`);
 
       writeText.mockRejectedValueOnce(new Error('Clipboard access denied'));
-      fireEvent.click(
-        screen.getByLabelText(
-          'Project actions for A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card',
-        ),
-      );
+      openProjectActions('A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card');
       fireEvent.click(await screen.findByRole('button', { name: 'Copy latest share link' }));
 
       expect(await screen.findByText('Clipboard access denied')).toBeInTheDocument();
@@ -726,11 +725,7 @@ describe('DashboardPage', () => {
       render(<DashboardPageWrapper />);
 
       await screen.findByText('Wedding Weekend');
-      fireEvent.click(
-        screen.getByLabelText(
-          'Project actions for A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card',
-        ),
-      );
+      openProjectActions('A Very Long Editorial Project Title That Still Needs To Fit Cleanly On The Card');
       fireEvent.click(await screen.findByRole('button', { name: 'Copy latest share link' }));
 
       expect(await screen.findByText('Failed to copy text to clipboard')).toBeInTheDocument();
@@ -767,7 +762,7 @@ describe('DashboardPage', () => {
       render(<DashboardPageWrapper />);
 
       await screen.findByText('Wedding Weekend');
-      fireEvent.click(screen.getByLabelText('Project actions for Wedding Weekend'));
+      openProjectActions('Wedding Weekend');
       fireEvent.click(await screen.findByRole('button', { name: 'Create share link' }));
 
       expect(
@@ -868,7 +863,7 @@ describe('DashboardPage', () => {
     render(<DashboardPageWrapper />);
 
     await screen.findByText('Wedding Weekend');
-    fireEvent.click(screen.getByLabelText('Project actions for Wedding Weekend'));
+    openProjectActions('Wedding Weekend');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete project' }));
 
     const deleteDialog = await screen.findByRole('dialog', { name: /delete project/i });
@@ -913,7 +908,7 @@ describe('DashboardPage', () => {
     render(<DashboardPageWrapper initialPath="/dashboard?page=3" />);
 
     await screen.findByText('Last Project');
-    fireEvent.click(screen.getByLabelText('Project actions for Last Project'));
+    openProjectActions('Last Project');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete project' }));
     await user.click(
       within(await screen.findByRole('dialog', { name: /delete project/i })).getByRole('button', {

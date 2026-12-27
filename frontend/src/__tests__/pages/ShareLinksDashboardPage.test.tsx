@@ -187,8 +187,11 @@ describe('ShareLinksDashboardPage', () => {
       status: 404, data: { detail: 'Share link not found' }, headers: {},
     } as ConstructorParameters<typeof AxiosError>[4]));
     renderPage();
-    await user.click(await screen.findByRole('button', { name: 'More actions for Preview for Ivan' }));
-    await user.click(screen.getByRole('button', { name: 'Edit label' }));
+    const trigger = await screen.findByRole('button', { name: 'More actions for Preview for Ivan' });
+    // The real popover closes when its trigger disappears. jsdom has no layout.
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 16, 44, 44));
+    await user.click(trigger);
+    await user.click(await screen.findByRole('button', { name: 'Edit label' }));
     const form = within(await screen.findByRole('dialog', { name: 'Edit share link' }));
     const label = form.getByRole('textbox', { name: 'Share link internal label' });
     await user.clear(label);
