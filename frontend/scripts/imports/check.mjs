@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { normalizePath, resolveConfig } from 'vite';
-import { analyze, isSource } from './import-graph.mjs';
+import { analyze, isSource } from './graph.mjs';
 import { owner, publicLeaves } from './ownership.mjs';
 
 const config = await resolveConfig({}, 'serve');

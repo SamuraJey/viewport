@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "check:localization": "node --test scripts/localization-check.test.mjs && node scripts/localization-check.mjs",
-    "check:imports": "node --test scripts/import-graph.test.mjs && node scripts/check-imports.mjs",
+    "check:localization": "node --test scripts/localization/*.test.mjs",
+    "check:imports": "node --test scripts/imports/graph.test.mjs && node scripts/imports/check.mjs",
     "lint": "oxlint src",
     "lint:fix": "oxlint src --fix",
     "lint:css": "stylelint \"src/**/*.css\"",

@@ -1,22 +1,20 @@
 import { useSyncExternalStore } from 'react';
-import type russianCatalog from './ru';
+import type { Catalog, CatalogModule } from './catalog.ts';
+import type russianCatalog from './ru/index.ts';
 
 const preferenceKey = 'viewport-language';
-
-type Plural = { other: string } & Partial<Record<Intl.LDMLPluralRule, string>>;
-type Catalog = Record<string, string | Plural>;
 
 export type LocaleDefinition = {
   tag: string;
   label: string;
-  load?: () => Promise<{ default: Catalog }>;
+  load?: () => Promise<CatalogModule>;
 };
 
+// English needs no catalog; keep it first and load translated chunks only when selected.
 export const languages = [
   { tag: 'en-US', label: 'English' },
-  // English needs no catalog; load the selected translation chunk only.
-  { tag: 'ru-RU', label: 'Русский', load: () => import('./ru') },
-] as const satisfies readonly LocaleDefinition[];
+  { tag: 'ru-RU', label: 'Русский', load: () => import('./ru/index.ts') },
+] as const satisfies readonly [Omit<LocaleDefinition, 'load'>, ...Required<LocaleDefinition>[]];
 
 export type Locale = (typeof languages)[number]['tag'];
 export type MessageKey = keyof typeof russianCatalog & string;

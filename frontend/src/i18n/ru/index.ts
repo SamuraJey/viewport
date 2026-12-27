@@ -1,14 +1,14 @@
-import appearance from './appearance';
-import commands from './commands';
-import common from './common';
-import details from './details';
-import errors from './errors';
-import entry from './entry';
-import settings from './settings';
-import sharing from './sharing';
-import studio from './studio';
-import upload from './upload';
+import { mergeDomains } from '../catalog.ts';
+import appearance from './appearance.ts';
+import commands from './commands.ts';
+import common from './common.ts';
+import details from './details.ts';
+import errors from './errors.ts';
+import entry from './entry.ts';
+import settings from './settings.ts';
+import sharing from './sharing.ts';
+import studio from './studio.ts';
+import upload from './upload.ts';
 
-export default {
-  ...appearance, ...commands, ...common, ...details, ...errors, ...entry, ...settings, ...sharing, ...studio, ...upload,
-};
+export const domains = { appearance, commands, common, details, errors, entry, settings, sharing, studio, upload };
+export default mergeDomains(domains);
