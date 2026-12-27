@@ -1,18 +1,18 @@
 {% extends 'base.html' %}
-{% from 'macros.html' import ref, command, link_state %}
+{% from 'macros.html' import ref, command, link_state with context %}
 {% block content %}
 <h1>{{ title }}</h1>
 <div class="links">{{ ref('user',row.owner_id,row.email) }}{{ ref('project' if link.project_id else 'gallery',link.project_id or link.gallery_id,row.title) }}</div>
-<dl><dt>Тип</dt><dd>{{ 'Проект' if link.project_id else 'Галерея' }}</dd>
-<dt>Состояние</dt><dd>{{ link_state(row, now) }}</dd><dt>Пароль</dt><dd>{{ 'Установлен' if row.protected else 'Нет' }}</dd>
-<dt>Действует до</dt><dd>{{ link.expires_at|stamp if link.expires_at else 'Без срока' }}</dd>
-<dt>Просмотры</dt><dd>{{ link.views }}</dd><dt>Скачивания</dt><dd>{{ link.single_downloads }} отдельных · {{ link.zip_downloads }} ZIP</dd>
+<dl><dt>{{ t('Тип') }}</dt><dd>{{ t('Проект') if link.project_id else t('Галерея') }}</dd>
+<dt>{{ t('Состояние') }}</dt><dd>{{ link_state(row, now) }}</dd><dt>{{ t('Пароль') }}</dt><dd>{{ t('Установлен') if row.protected else t('Нет') }}</dd>
+<dt>{{ t('Действует до') }}</dt><dd>{{ link.expires_at|stamp if link.expires_at else t('Без срока') }}</dd>
+<dt>{{ t('Просмотры') }}</dt><dd>{{ link.views }}</dd><dt>{{ t('Скачивания') }}</dt><dd>{{ link.single_downloads }} {{ t('отдельных') }} · {{ link.zip_downloads }} ZIP</dd>
 <dt>ID</dt><dd><code>{{ link.id }}</code></dd></dl>
 {% if not row.deleted and link.is_active %}
-{% if link.expires_at %}<section><h2>Продлить доступ</h2>
-{% call command('extend',link.id,link.updated_at.isoformat(),'Продлить','Подтверждаю продление доступа к материалам.',csrf) %}
-<label>Срок от {{ 'текущего момента' if link.expires_at <= now else 'даты окончания' }} <select name="days"><option value="7">7 дней</option><option value="30">30 дней</option><option value="90">90 дней</option></select></label>
+{% if link.expires_at %}<section><h2>{{ t('Продлить доступ') }}</h2>
+{% call command('extend',link.id,link.updated_at.isoformat(),t('Продлить'),t('Подтверждаю продление доступа к материалам.'),csrf) %}
+<label>{{ t('Срок от') }} {{ t('текущего момента') if link.expires_at <= now else t('даты окончания') }} <select name="days"><option value="7">{{ t('7 дней') }}</option><option value="30">{{ t('30 дней') }}</option><option value="90">{{ t('90 дней') }}</option></select></label>
 {% endcall %}</section>{% endif %}
-<details><summary>Отключить ссылку</summary>{{ command('disable',link.id,link.updated_at.isoformat(),'Отключить ссылку','Клиенты больше не смогут открыть материалы по этой ссылке.',csrf) }}</details>
+<details><summary>{{ t('Отключить ссылку') }}</summary>{{ command('disable',link.id,link.updated_at.isoformat(),t('Отключить ссылку'),t('Клиенты больше не смогут открыть материалы по этой ссылке.'),csrf) }}</details>
 {% endif %}
 {% endblock %}

@@ -1,3 +1,12 @@
+const language = document.querySelector('#language');
+language?.addEventListener('change', () => {
+  const secure = location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `viewport-admin-language=${language.value}; Path=${language.dataset.path}; Max-Age=31536000; SameSite=Lax${secure}`;
+  // Never replay a submitted admin command or login form.
+  if (language.dataset.method === 'GET') location.reload();
+  else location.assign(language.dataset.return);
+});
+
 const theme = document.querySelector('#theme');
 const applyTheme = value => {
   document.documentElement.style.colorScheme = value === 'system' ? 'light dark' : value;
@@ -24,21 +33,24 @@ if (limits) {
   const current = BigInt(limits.dataset.current);
   const taken = BigInt(limits.dataset.taken);
   const gib = 1024n ** 3n;
-  const format = bytes => `${(Number(bytes) / Number(gib)).toLocaleString('ru', {maximumFractionDigits: 6})} GiB`;
+  const format = bytes => `${(Number(bytes) / Number(gib)).toLocaleString(document.documentElement.lang, {maximumFractionDigits: 6})} GiB`;
   const preview = () => {
     confirmation.checked = false;
     const value = amount.value.trim().replace(',', '.');
     let error = '';
     if (!/^\d{1,10}(\.\d{1,6})?$/.test(value)) {
-      error = 'Введите число, до шести знаков после запятой.';
+      error = limits.dataset.invalid;
     } else {
       const [whole, fraction = ''] = value.split('.');
       const bytes = BigInt(whole + fraction.padEnd(6, '0')) * (unit.value === 'TiB' ? 1024n * gib : gib) / 1000000n;
       const next = mode.value === 'add' ? current + bytes : bytes;
-      if (!bytes || next >= 2n ** 63n) error = 'Проверьте размер лимита.';
-      else if (next === current) error = 'Укажите новый лимит.';
-      else if (next < taken) error = `Занято с резервом ${format(taken)}. Укажите не меньше этого объёма.`;
-      else output.textContent = `Лимит: ${format(current)} → ${format(next)}. Останется ${format(next - taken)}.`;
+      if (!bytes || next >= 2n ** 63n) error = limits.dataset.range;
+      else if (next === current) error = limits.dataset.unchanged;
+      else if (next < taken) error = limits.dataset.minimum.replace('{used}', format(taken));
+      else output.textContent = limits.dataset.preview
+        .replace('{current}', format(current))
+        .replace('{next}', format(next))
+        .replace('{free}', format(next - taken));
     }
     amount.setCustomValidity(error);
     output.classList.toggle('bad', Boolean(error));

@@ -1,12 +1,14 @@
 import os
 import secrets
 from collections.abc import Awaitable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from jinja2 import pass_context
+from jinja2.runtime import Context
 from sqladmin import Admin
 from sqladmin.authentication import login_required
 from starlette.exceptions import HTTPException
@@ -15,13 +17,15 @@ from starlette.responses import RedirectResponse, Response
 from starlette.staticfiles import StaticFiles
 
 from viewport.admin import queries, views
+from viewport.admin.i18n import language_code, t
 from viewport.admin.operations import ACTIONS, GIB, change_link, change_user
 from viewport.admin.recovery import recover
 
 ROOT = Path(__file__).resolve().parent
 
 
-def size(value: int | None) -> str:
+@pass_context
+def size(context: Context, value: int | None) -> str:
     amount = float(value or 0)
     units = ("Б", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB")
     index = 0
@@ -30,36 +34,56 @@ def size(value: int | None) -> str:
             break
         amount /= 1024
         index += 1
-    unit = units[index]
-    return f"{amount:.2f}".rstrip("0").rstrip(".").replace(".", ",") + " " + unit
+    unit = t(context, units[index])
+    separator = "," if language_code(context["request"]) == "ru" else "."
+    return f"{amount:.2f}".rstrip("0").rstrip(".").replace(".", separator) + " " + unit
 
 
-def event_value(value: str, action: str) -> str:
+@pass_context
+def event_value(context: Context, value: str, action: str) -> str:
     if action == "quota":
-        return size(int(value))
+        return size(context, int(value))
     if action == "reconcile":
         used, held = value.split(":")
-        return f"{size(int(used))}, резерв {size(int(held))}"
-    return value
+        return f"{size(context, int(used))}, {t(context, 'резерв')} {size(context, int(held))}"
+    if action == "extend":
+        return stamp(context, datetime.fromisoformat(value))
+    if action == "enqueue_error" and value in ACTIONS:
+        return t(context, ACTIONS[value])
+    if action in {"revoke", "rotate", "rotation_error"}:
+        prefix, _, number = value.rpartition(" ")
+        if number.isdecimal():
+            return f"{t(context, prefix)} {number}"
+    if action == "retry" and value in {"FAILED", "PROCESSING", "PENDING", "SUCCESSFUL"}:
+        return t(context, views.STATUS[views.Status[value]])
+    return t(context, context["reasons"].get(value, value))
 
 
-def stamp(value: datetime | None) -> str:
+@pass_context
+def date_only(context: Context, value: date) -> str:
+    return value.strftime("%d.%m.%Y" if language_code(context["request"]) == "ru" else "%Y-%m-%d")
+
+
+@pass_context
+def stamp(context: Context, value: datetime | None) -> str:
     if not value:
         return "—"
-    return (value.astimezone(UTC) if value.tzinfo else value).strftime("%d.%m.%Y %H:%M")
+    utc = value.astimezone(UTC) if value.tzinfo else value
+    return f"{date_only(context, utc)} {utc:%H:%M}"
 
 
-def elapsed(start: datetime, now: datetime) -> str:
+@pass_context
+def elapsed(context: Context, start: datetime, now: datetime) -> str:
     seconds = int((now - start).total_seconds())
     if seconds < 0:
-        return "Проверьте время загрузки"
+        return t(context, "Проверьте время загрузки")
     if seconds < 60:
-        return "только что"
+        return t(context, "только что")
     if seconds < 3600:
-        return f"{seconds // 60} мин назад"
+        return t(context, "{minutes} мин назад").format(minutes=seconds // 60)
     if seconds < 86400:
-        return f"{seconds // 3600} ч {seconds % 3600 // 60} мин назад"
-    return f"{seconds // 86400} дн. назад"
+        return t(context, "{hours} ч {minutes} мин назад").format(hours=seconds // 3600, minutes=seconds % 3600 // 60)
+    return t(context, "{days} дн. назад").format(days=seconds // 86400)
 
 
 class ViewportAdmin(Admin):
@@ -69,9 +93,11 @@ class ViewportAdmin(Admin):
         kwargs["templates_dir"] = str(ROOT / "templates")
         super().__init__(*args, **kwargs)
         grafana = os.environ.get("ADMIN_GRAFANA_URL", "")
-        self.templates.env.filters.update(size=size, event_value=event_value, stamp=stamp, elapsed=elapsed)
+        self.templates.env.filters.update(size=size, event_value=event_value, stamp=stamp, date_only=date_only, elapsed=elapsed)
         self.templates.env.globals.update(
             root=self.base_url,
+            language_code=language_code,
+            t=t,
             rotations={"ready": "готово", "pending": "в очереди", "processing": "обработка", "failed": "ошибка"},
             reasons={
                 "Invalid image file": "Файл изображения повреждён или не поддерживается",
@@ -106,7 +132,7 @@ class ViewportAdmin(Admin):
     async def _render(self, request: Request, template: str, section: str, now: datetime, data: dict[str, Any]) -> Response:
         if "csrf" not in request.session:
             request.session["csrf"] = secrets.token_urlsafe(32)
-        data.update(section=section, now=now, csrf=request.session["csrf"], notice=request.session.pop("notice", None))
+        data.update(section=section, now=now, csrf=request.session["csrf"], notice=request.session.pop("notice_action", None))
         response = await self.templates.TemplateResponse(request, template + ".html", data)
         response.headers.update({"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"})
         return response
@@ -163,5 +189,5 @@ class ViewportAdmin(Admin):
             else:
                 raise HTTPException(404)
             await db.commit()
-        request.session["notice"] = f"{ACTIONS[action]}: {'задача отправлена' if kind == 'photo' else 'готово'}."
+        request.session["notice_action"] = action
         return RedirectResponse(f"{self.base_url}/{kind}/details/{target}", status_code=303)

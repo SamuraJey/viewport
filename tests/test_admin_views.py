@@ -69,6 +69,21 @@ def console(async_engine, sync_engine, admin_hash, monkeypatch):
         yield SimpleNamespace(client=client, owner=owner, admin=admin, project=project, gallery=gallery, photo=photo, link=link, url=url, form={"csrf": token, "confirm": "yes"})
 
 
+def test_admin_language_is_per_browser(console):
+    client = console.client
+    url = console.url + "?quota=1"
+    assert 'lang="en"' in client.get("/admin/login").text
+    assert "Save limit" in client.get(url).text
+    client.cookies.set("viewport-admin-language", "ru", path="/admin")
+    assert "Вход в панель управления" in client.get("/admin/login").text
+    page = client.get(url).text
+    assert '<html lang="ru">' in page and "Сохранить лимит" in page and "Пользователи" in page
+    assert "Форма устарела" in client.post(f"/admin/actions/quota/{console.owner.id}").text
+    client.cookies.set("viewport-admin-language", "unknown", path="/admin")
+    assert "Save limit" in client.get(url).text
+    assert "Form expired" in client.post(f"/admin/actions/quota/{console.owner.id}").text
+
+
 def test_admin_scope_search_and_no_raw_crud(console):
     c = console.client
     for path, term in [
@@ -82,9 +97,9 @@ def test_admin_scope_search_and_no_raw_crud(console):
         (f"project/details/{console.project.id}", console.gallery.name),
         (f"gallery/details/{console.gallery.id}", console.photo.display_name),
         (f"photo/details/{console.photo.id}", "publication.jpg"),
-        (f"share-link/details/{console.link.id}", "Установлен"),
-        ("issues/list", "Последние ошибки"),
-        ("history/list", "Журнал"),
+        (f"share-link/details/{console.link.id}", "Set"),
+        ("issues/list", "Recent errors"),
+        ("history/list", "Activity log"),
     ]:
         response = c.get("/admin/" + path)
         assert response.status_code == 200 and term in response.text, path
@@ -111,7 +126,7 @@ def test_quota_reservation_csrf_stale_and_audit(console, sync_engine):
         assert (user.storage_quota, user.storage_used, user.storage_reserved, user.is_admin) == (15 * GIB, 8 * GIB, GIB, False)
         event = db.scalars(select(AdminEvent)).one()
         assert (event.actor_id, event.owner_id, event.before, event.after) == (console.admin.id, user.id, str(10 * GIB), str(15 * GIB))
-    assert "Изменение лимита" in c.get(console.url + "?tab=history").text
+    assert "Quota change" in c.get(console.url + "?tab=history").text
 
 
 def test_reconciliation_counts_only_billable_sources_and_rechecks_snapshot(console, sync_engine):
@@ -126,7 +141,7 @@ def test_reconciliation_counts_only_billable_sources_and_rechecks_snapshot(conso
     url = f"/admin/actions/reconcile/{console.owner.id}"
     assert c.post(url, data={**console.form, "version": "0:0:900:100"}).status_code == 409
     assert c.post(url, data={**console.form, "version": version}).status_code == 303
-    assert "Счётчики совпадают" in c.get(console.url + "?check=1").text
+    assert "Usage counters match" in c.get(console.url + "?check=1").text
     with Session(sync_engine) as db:
         db.get(Gallery, console.gallery.id).is_deleted = True
         db.get(User, console.owner.id).storage_used = 2000
@@ -137,14 +152,14 @@ def test_reconciliation_counts_only_billable_sources_and_rechecks_snapshot(conso
 def test_admin_and_session_guards(console, sync_engine):
     c = console.client
     response = c.post(f"/admin/actions/role/{console.admin.id}", data={**console.form, "version": "1"})
-    assert response.status_code == 409 and "последнего" in response.text
+    assert response.status_code == 409 and "last administrator" in response.text
     with Session(sync_engine) as db:
         db.add(RefreshTokenSession(jti_hash="x" * 64, user_id=console.owner.id, family_id=uuid4(), issued_at=datetime.now(UTC), expires_at=datetime.now(UTC) + timedelta(days=1)))
         db.commit()
     page = c.get(console.url + "?tab=sessions").text
-    assert "Отозвать сессии" in page and "x" * 64 not in page
+    assert "Revoke sessions" in page and "x" * 64 not in page
     assert c.post(f"/admin/actions/revoke/{console.owner.id}", data=console.form).status_code == 303
-    assert "Отозвать сессии" not in c.get(console.url + "?tab=sessions").text
+    assert "Revoke sessions" not in c.get(console.url + "?tab=sessions").text
     assert c.post(f"/admin/actions/role/{console.owner.id}", data={**console.form, "version": "0"}).status_code == 303
     with Session(sync_engine) as db:
         assert db.get(User, console.owner.id).is_admin
@@ -194,7 +209,7 @@ def test_storage_diagnostics_and_decimal_quota(console):
     c = console.client
     page = c.get("/admin/issues/list?check=storage").text
     assert console.owner.email in page and console.admin.email not in page
-    assert "Проверить расчёт" in page
+    assert "Check usage" in page
     form = {**console.form, "amount": "0,125", "unit": "TiB", "version": str(10 * GIB)}
     assert c.post(f"/admin/actions/quota/{console.owner.id}", data=form).status_code == 303
     assert "128 GiB" in c.get(console.url).text

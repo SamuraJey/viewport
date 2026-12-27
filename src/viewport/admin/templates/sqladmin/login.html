@@ -1,13 +1,13 @@
 {% extends 'base.html' %}
 {% block body %}
 <main class="entry">
-  {{ brand() }}
-  <h1>Вход в панель управления</h1>
-  {% if error %}<p role="alert">Проверьте почту, пароль и права администратора.</p>{% endif %}
+  <header>{{ brand() }}{{ language() }}</header>
+  <h1>{{ t('Вход в панель управления') }}</h1>
+  {% if error %}<p role="alert">{{ t('Проверьте почту, пароль и права администратора.') }}</p>{% endif %}
   <form action="{{ root }}/login" method="post" class="stack">
-    <label>Электронная почта<input type="email" name="username" autocomplete="username" spellcheck="false" required></label>
-    <label>Пароль<input type="password" name="password" autocomplete="current-password" required></label>
-    <button class="primary">Войти</button>
+    <label>{{ t('Электронная почта') }}<input type="email" name="username" autocomplete="username" spellcheck="false" required></label>
+    <label>{{ t('Пароль') }}<input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="primary">{{ t('Войти') }}</button>
   </form>
 </main>
 {% endblock %}

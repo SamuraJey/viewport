@@ -1,35 +1,35 @@
-{% macro ref(kind, id, text) -%}<a href="{{ root }}/{{ kind }}/details/{{ id }}">{{ text or 'Без названия' }}</a>{%- endmacro %}
+{% macro ref(kind, id, text) -%}<a href="{{ root }}/{{ kind }}/details/{{ id }}">{{ text or t('Без названия') }}</a>{%- endmacro %}
 
 {% macro meter(u) %}
   {% set occupied = u.storage_used + u.storage_reserved %}
   {% set ratio = 100 * occupied / u.storage_quota if u.storage_quota else 100 %}
   <div class="ratio {{ 'bad' if ratio >= 95 else 'warn' if ratio >= 80 }}">
     <div class="track" aria-hidden="true"><i style="width:{{ min(100, 100 * u.storage_used / u.storage_quota) if u.storage_quota else 100 }}%"></i><i style="width:{{ min(100, 100 * u.storage_reserved / u.storage_quota) if u.storage_quota else 0 }}%"></i></div>
-    <b>{{ ratio|round(1)|string|replace('.0','')|replace('.', ',') }}%</b>
+    <b>{{ ratio|round(1)|string|replace('.0','')|replace('.', ',' if language_code(request) == 'ru' else '.') }}%</b>
   </div>
 {% endmacro %}
 
 {% macro users(rows, compact=false) %}
-<table><thead><tr><th>Пользователь</th>{% if not compact %}<th>Проекты / галереи / файлы</th>{% endif %}<th>Занято / лимит</th><th>С резервом</th><th>Свободно</th><th><span class="sr">Действие</span></th></tr></thead>
+<table><thead><tr><th>{{ t('Пользователь') }}</th>{% if not compact %}<th>{{ t('Проекты / галереи / файлы') }}</th>{% endif %}<th>{{ t('Занято / лимит') }}</th><th>{{ t('С резервом') }}</th><th>{{ t('Свободно') }}</th><th><span class="sr">{{ t('Действие') }}</span></th></tr></thead>
 <tbody>{% for u,projects,galleries,files in rows %}
 <tr>
-  <td>{{ ref('user',u.id,u.email) }}{% if u.display_name %}<small>{{ u.display_name }}</small>{% endif %}{% if not compact %}<small>{{ 'Администратор' if u.is_admin else 'Фотограф' }} · {{ u.created_at.strftime('%d.%m.%Y') }}</small>{% endif %}</td>
-  {% if not compact %}<td data-label="Проекты / галереи / файлы">{{ projects }} / {{ galleries }} / {{ files }}</td>{% endif %}
-  <td data-label="Занято / лимит"><span>{{ u.storage_used|size }} / {{ u.storage_quota|size }}{% if u.storage_reserved %}<small>Резерв: {{ u.storage_reserved|size }}</small>{% endif %}</span></td>
-  <td data-label="С резервом">{{ meter(u) }}</td>
-  <td data-label="Свободно">{{ (u.storage_quota - u.storage_used - u.storage_reserved)|size }}</td>
-  <td><a class="button" href="{{ root }}/user/details/{{ u.id }}?quota=1#quota" aria-label="Изменить квоту {{ u.email }}">Квота</a></td>
+  <td>{{ ref('user',u.id,u.email) }}{% if u.display_name %}<small>{{ u.display_name }}</small>{% endif %}{% if not compact %}<small>{{ t('Администратор') if u.is_admin else t('Фотограф') }} · {{ u.created_at|date_only }}</small>{% endif %}</td>
+  {% if not compact %}<td data-label="{{ t('Проекты / галереи / файлы') }}">{{ projects }} / {{ galleries }} / {{ files }}</td>{% endif %}
+  <td data-label="{{ t('Занято / лимит') }}"><span>{{ u.storage_used|size }} / {{ u.storage_quota|size }}{% if u.storage_reserved %}<small>{{ t('Резерв:') }} {{ u.storage_reserved|size }}</small>{% endif %}</span></td>
+  <td data-label="{{ t('С резервом') }}">{{ meter(u) }}</td>
+  <td data-label="{{ t('Свободно') }}">{{ (u.storage_quota - u.storage_used - u.storage_reserved)|size }}</td>
+  <td><a class="button" href="{{ root }}/user/details/{{ u.id }}?quota=1#quota" aria-label="{{ t('Изменить квоту') }} {{ u.email }}">{{ t('Квота') }}</a></td>
 </tr>{% endfor %}</tbody></table>
 {% endmacro %}
 
 {% macro events(rows) %}
-{% if rows %}<table><thead><tr><th>Когда / кто</th><th>Пользователь</th><th>Операция</th><th>Результат</th></tr></thead><tbody>
+{% if rows %}<table><thead><tr><th>{{ t('Когда / кто') }}</th><th>{{ t('Пользователь') }}</th><th>{{ t('Операция') }}</th><th>{{ t('Результат') }}</th></tr></thead><tbody>
 {% for event, actor, email in rows %}
-<tr><td>{{ event.created_at|stamp }}<small>{{ actor or ('Воркер' if not event.actor_id else event.actor_id) }}</small></td>
-<td data-label="Пользователь">{% if email %}{{ ref('user', event.owner_id, email) }}{% else %}{{ event.owner_id }}{% endif %}</td>
-<td data-label="Операция"><span>{{ actions[event.action] }}{% if event.target_id != event.owner_id %}<small>{{ event.target_id }}</small>{% endif %}</span></td>
-<td data-label="Результат"><span>{% if event.before %}<small>{{ 'Было: ' if event.actor_id }}{{ event.before|event_value(event.action) }}</small>{% endif %}{{ event.after|event_value(event.action) }}</span></td></tr>
-{% endfor %}</tbody></table>{% else %}<p class="empty">Записей нет.</p>{% endif %}
+<tr><td>{{ event.created_at|stamp }}<small>{{ actor or (t('Воркер') if not event.actor_id else event.actor_id) }}</small></td>
+<td data-label="{{ t('Пользователь') }}">{% if email %}{{ ref('user', event.owner_id, email) }}{% else %}{{ event.owner_id }}{% endif %}</td>
+<td data-label="{{ t('Операция') }}"><span>{{ t(actions[event.action]) }}{% if event.target_id != event.owner_id %}<small>{{ event.target_id }}</small>{% endif %}</span></td>
+<td data-label="{{ t('Результат') }}"><span>{% if event.before %}<small>{{ t('Было: ') if event.actor_id }}{{ event.before|event_value(event.action) if event.actor_id else event.before }}</small>{% endif %}{{ event.after|event_value(event.action) }}</span></td></tr>
+{% endfor %}</tbody></table>{% else %}<p class="empty">{{ t('Записей нет.') }}</p>{% endif %}
 {% endmacro %}
 
 {% macro command(action, target, version, label, warning, csrf) %}
@@ -42,5 +42,5 @@
 {% endmacro %}
 
 {% macro link_state(row, now) %}
-{% if row.deleted %}Объект удалён{% elif not row[0].is_active %}Отключена{% elif row[0].expires_at and row[0].expires_at <= now %}<span class="warn">Истекла</span>{% else %}Активна{% endif %}
+{% if row.deleted %}{{ t('Объект удалён') }}{% elif not row[0].is_active %}{{ t('Отключена') }}{% elif row[0].expires_at and row[0].expires_at <= now %}<span class="warn">{{ t('Истекла') }}</span>{% else %}{{ t('Активна') }}{% endif %}
 {% endmacro %}

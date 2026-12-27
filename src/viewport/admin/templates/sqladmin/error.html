@@ -1,9 +1,9 @@
 {% extends 'base.html' %}
 {% block body %}
 <main class="entry">
-  {{ brand() }}
-  <h1>Ошибка {{ status_code }}</h1>
-  <p role="alert">{{ message }}</p>
-  <a href="{{ root }}/">Вернуться к обзору</a>
+  <header>{{ brand() }}{{ language() }}</header>
+  <h1>{{ t('Ошибка') }} {{ status_code }}</h1>
+  <p role="alert">{{ t(message) }}</p>
+  <a href="{{ root }}/">{{ t('Вернуться к обзору') }}</a>
 </main>
 {% endblock %}

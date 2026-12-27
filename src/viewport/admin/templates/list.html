@@ -1,19 +1,19 @@
 {% extends 'base.html' %}
-{% from 'macros.html' import events %}
+{% from 'macros.html' import events with context %}
 {% block content %}
-<h1>{{ sections[section] }}</h1>
+<h1>{{ t(sections[section]) }}</h1>
 {% if section == 'issues' %}
-<nav class="tabs" aria-label="Диагностика">
-  <a href="?filter=" {% if kind != 'storage' %}aria-current="page"{% endif %}>Обработка файлов</a>
-  <a href="?check=storage" {% if kind == 'storage' %}aria-current="page"{% endif %}>Расхождения квот</a>
-  <a href="{{ root }}/share-link/list?filter=expired">Истёкшие ссылки</a>
-  <a href="{{ root }}/share-link/list?filter=disabled">Отключённые ссылки</a>
+<nav class="tabs" aria-label="{{ t('Диагностика') }}">
+  <a href="?filter=" {% if kind != 'storage' %}aria-current="page"{% endif %}>{{ t('Обработка файлов') }}</a>
+  <a href="?check=storage" {% if kind == 'storage' %}aria-current="page"{% endif %}>{{ t('Расхождения квот') }}</a>
+  <a href="{{ root }}/share-link/list?filter=expired">{{ t('Истёкшие ссылки') }}</a>
+  <a href="{{ root }}/share-link/list?filter=disabled">{{ t('Отключённые ссылки') }}</a>
 </nav>
 {% if kind == 'storage' %}
-<p class="muted">Сравнение с оригиналами. Владельцы галерей в процессе удаления не показаны.</p>
-{% else %}<p class="muted">Время отсчитывается от начала загрузки. Долгая обработка видео не всегда означает сбой.</p>{% endif %}
+<p class="muted">{{ t('Сравнение с оригиналами. Владельцы галерей в процессе удаления не показаны.') }}</p>
+{% else %}<p class="muted">{{ t('Время отсчитывается от начала загрузки. Долгая обработка видео не всегда означает сбой.') }}</p>{% endif %}
 {% endif %}
-{% if section == 'share-link' and (request.query_params.get('gallery') or request.query_params.get('project')) %}<p>Показаны ссылки выбранного объекта. <a href="{{ root }}/share-link/list">Сбросить</a></p>{% endif %}
+{% if section == 'share-link' and (request.query_params.get('gallery') or request.query_params.get('project')) %}<p>{{ t('Показаны ссылки выбранного объекта.') }} <a href="{{ root }}/share-link/list">{{ t('Сбросить') }}</a></p>{% endif %}
 {% include 'listing.html' %}
-{% if kind == 'issues' %}<section><header><h2>Последние ошибки</h2><a href="{{ root }}/history/list?filter=errors">История за 30 дней</a></header>{{ events(recent) }}</section>{% endif %}
+{% if kind == 'issues' %}<section><header><h2>{{ t('Последние ошибки') }}</h2><a href="{{ root }}/history/list?filter=errors">{{ t('История за 30 дней') }}</a></header>{{ events(recent) }}</section>{% endif %}
 {% endblock %}

@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 
 from viewport.admin import queries as q
+from viewport.admin.i18n import translate
 from viewport.admin.operations import quota_version
 from viewport.admin.recovery import media_version, object_state, retry_action
 from viewport.dependencies import get_s3_client_instance
@@ -85,11 +86,11 @@ async def detail(db: AsyncSession, request: Request, kind: str, pk: UUID, now: d
             child = "gallery" if kind == "project" else "photo"
             data = await listing(db, request, child, now, parent=pk)
             summary = (await q.sizes(db, kind, [pk])).get(pk)
-            return dict(data, row=row, item=row[0], title=row[0].name or "Без названия", summary=summary)
+            return dict(data, row=row, item=row[0], title=row[0].name or translate(request, "Без названия"), summary=summary)
     if kind == "share-link":
         row = (await db.execute(q.links(None, None, None, "", "", now).where(ShareLink.id == pk))).one_or_none()
         if row:
-            return {"row": row, "link": row[0], "title": row[0].label or row.title or "Ссылка"}
+            return {"row": row, "link": row[0], "title": row[0].label or row.title or translate(request, "Ссылка")}
     if kind == "photo":
         row = (await db.execute(q.media(None, None, "", "", now).where(Photo.id == pk))).one_or_none()
         if row:

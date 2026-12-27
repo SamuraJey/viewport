@@ -1,54 +1,58 @@
 {% extends 'base.html' %}
-{% from 'macros.html' import meter, command %}
+{% from 'macros.html' import meter, command with context %}
 {% block content %}
 <header><div><h1>{{ user.email }}</h1>
-  <p class="muted">{% if user.display_name %}{{ user.display_name }} · {% endif %}{{ 'Администратор' if user.is_admin else 'Фотограф' }} · с {{ user.created_at.strftime('%d.%m.%Y') }}</p></div>
-  <a href="?quota=1#quota" class="button primary">Изменить квоту</a>
+  <p class="muted">{% if user.display_name %}{{ user.display_name }} · {% endif %}{{ t('Администратор') if user.is_admin else t('Фотограф') }} · {{ t('с') }} {{ user.created_at|date_only }}</p></div>
+  <a href="?quota=1#quota" class="button primary">{{ t('Изменить квоту') }}</a>
 </header>
 <section class="usage">
-  <header><h2>Хранилище</h2><b>Лимит: {{ user.storage_quota|size }}</b></header>
+  <header><h2>{{ t('Хранилище') }}</h2><b>{{ t('Лимит:') }} {{ user.storage_quota|size }}</b></header>
   {{ meter(user) }}
-  <div class="legend"><span>Занято: <b>{{ user.storage_used|size }}</b></span><span>Резерв: <b>{{ user.storage_reserved|size }}</b></span><span>Свободно: <b>{{ (user.storage_quota-user.storage_used-user.storage_reserved)|size }}</b></span></div>
-  <div class="links"><a href="?check=1#check">Проверить расчёт квоты</a><a href="?tab=gallery#records">Что занимает место</a><a href="?tab=photo&filter=pending#records">Загрузки в резерве</a></div>
+  <div class="legend"><span>{{ t('Занято:') }} <b>{{ user.storage_used|size }}</b></span><span>{{ t('Резерв:') }} <b>{{ user.storage_reserved|size }}</b></span><span>{{ t('Свободно:') }} <b>{{ (user.storage_quota-user.storage_used-user.storage_reserved)|size }}</b></span></div>
+  <div class="links"><a href="?check=1#check">{{ t('Проверить расчёт квоты') }}</a><a href="?tab=gallery#records">{{ t('Что занимает место') }}</a><a href="?tab=photo&filter=pending#records">{{ t('Загрузки в резерве') }}</a></div>
 </section>
 {% if request.query_params.get('quota') %}
 <section id="quota">
-  <header><h2>Изменение лимита</h2><a href="?tab={{ kind }}">Отмена</a></header>
-  {% call command('quota', user.id, user.storage_quota, 'Сохранить лимит', 'Подтверждаю новый лимит для ' + user.email, csrf) %}
-    <div id="limits" data-current="{{ user.storage_quota }}" data-taken="{{ user.storage_used + user.storage_reserved }}">
+  <header><h2>{{ t('Изменение лимита') }}</h2><a href="?tab={{ kind }}">{{ t('Отмена') }}</a></header>
+  {% call command('quota', user.id, user.storage_quota, t('Сохранить лимит'), t('Подтверждаю новый лимит для ') + user.email, csrf) %}
+    <div id="limits" data-current="{{ user.storage_quota }}" data-taken="{{ user.storage_used + user.storage_reserved }}"
+      data-invalid="{{ t('Введите число, до шести знаков после запятой.') }}"
+      data-range="{{ t('Проверьте размер лимита.') }}" data-unchanged="{{ t('Укажите новый лимит.') }}"
+      data-minimum="{{ t('Занято с резервом {used}. Укажите не меньше этого объёма.') }}"
+      data-preview="{{ t('Лимит: {current} → {next}. Останется {free}.') }}">
       <div class="fields">
-        <label>Действие<select name="mode"><option value="set">Установить</option><option value="add">Прибавить</option></select></label>
-        <label>Объём<input name="amount" inputmode="decimal" placeholder="Например, 25" maxlength="17" required></label>
-        <label>Единица<select name="unit"><option>GiB</option><option>TiB</option></select></label>
+        <label>{{ t('Действие') }}<select name="mode"><option value="set">{{ t('Установить') }}</option><option value="add">{{ t('Прибавить') }}</option></select></label>
+        <label>{{ t('Объём') }}<input name="amount" inputmode="decimal" placeholder="{{ t('Например, 25') }}" maxlength="17" required></label>
+        <label>{{ t('Единица') }}<select name="unit"><option>GiB</option><option>TiB</option></select></label>
       </div>
-      <div class="presets" aria-label="Быстрый выбор">
+      <div class="presets" aria-label="{{ t('Быстрый выбор') }}">
         {% for amount in [10,25,50,100,250,500,1024] %}<button type="button" data-limit="{{ amount }}">{{ amount ~ ' GiB' if amount != 1024 else '1 TiB' }}</button>{% endfor %}
         {% for delta in [5,10,50] %}<button type="button" data-limit="{{ delta }}" data-add>+{{ delta }} GiB</button>{% endfor %}
       </div>
-      <output aria-live="polite">Введите новый лимит или выберите значение.</output>
+      <output aria-live="polite">{{ t('Введите новый лимит или выберите значение.') }}</output>
     </div>
   {% endcall %}
 </section>
 {% endif %}
 {% if checked %}
-<section id="check"><h2>Сверка с оригиналами</h2>
-  <p>{{ user.email }} · миниатюры и производные не учитываются.</p>
+<section id="check"><h2>{{ t('Сверка с оригиналами') }}</h2>
+  <p>{{ user.email }} · {{ t('миниатюры и производные не учитываются.') }}</p>
   <dl>
-    <dt>Занято</dt><dd>{{ user.storage_used|size }} → <b>{{ checked[0]|size }}</b></dd>
-    <dt>Резерв</dt><dd>{{ user.storage_reserved|size }} → <b>{{ checked[1]|size }}</b></dd>
+    <dt>{{ t('Занято') }}</dt><dd>{{ user.storage_used|size }} → <b>{{ checked[0]|size }}</b></dd>
+    <dt>{{ t('Резерв') }}</dt><dd>{{ user.storage_reserved|size }} → <b>{{ checked[1]|size }}</b></dd>
   </dl>
-  {% if deleting %}<p class="warn">Идёт удаление галерей. Повторите сверку после очистки.</p>
-  {% elif checked == (user.storage_used,user.storage_reserved) %}<p>Счётчики совпадают.</p>
-  {% else %}<p class="warn">Разница: занято {{ (checked[0]-user.storage_used)|size }}, резерв {{ (checked[1]-user.storage_reserved)|size }}.</p>
-  {{ command('reconcile', user.id, version, 'Исправить счётчики', 'Заменить показания расчётом по файлам. Сам лимит не изменится.', csrf) }}{% endif %}
+  {% if deleting %}<p class="warn">{{ t('Идёт удаление галерей. Повторите сверку после очистки.') }}</p>
+  {% elif checked == (user.storage_used,user.storage_reserved) %}<p>{{ t('Счётчики совпадают.') }}</p>
+  {% else %}<p class="warn">{{ t('Разница: занято') }} {{ (checked[0]-user.storage_used)|size }}{{ t(', резерв') }} {{ (checked[1]-user.storage_reserved)|size }}.</p>
+  {{ command('reconcile', user.id, version, t('Исправить счётчики'), t('Заменить показания расчётом по файлам. Сам лимит не изменится.'), csrf) }}{% endif %}
 </section>
 {% endif %}
 <section id="records">
-<nav class="tabs" aria-label="Данные пользователя">{% for key,label in tabs.items() %}<a href="?tab={{ key }}#records" {% if kind == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<nav class="tabs" aria-label="{{ t('Данные пользователя') }}">{% for key,label in tabs.items() %}<a href="?tab={{ key }}#records" {% if kind == key %}aria-current="page"{% endif %}>{{ t(label) }}</a>{% endfor %}</nav>
 {% include 'listing.html' %}
-{% if kind == 'sessions' and rows %}{{ command('revoke',user.id,'','Отозвать сессии','Запретить продление всех сессий. Выданные токены доступа действуют до истечения срока.',csrf) }}{% endif %}
+{% if kind == 'sessions' and rows %}{{ command('revoke',user.id,'',t('Отозвать сессии'),t('Запретить продление всех сессий. Выданные токены доступа действуют до истечения срока.'),csrf) }}{% endif %}
 </section>
-<details><summary>Учётная запись и права</summary><p>ID: <code>{{ user.id }}</code></p>
-{% if request.session.user_id != user.id|string %}{{ command('role',user.id,user.is_admin|int,'Снять права' if user.is_admin else 'Назначить администратором','Подтверждаю изменение доступа к панели для ' + user.email,csrf) }}{% else %}<p>Собственные права изменить нельзя.</p>{% endif %}
+<details><summary>{{ t('Учётная запись и права') }}</summary><p>ID: <code>{{ user.id }}</code></p>
+{% if request.session.user_id != user.id|string %}{{ command('role',user.id,user.is_admin|int,t('Снять права') if user.is_admin else t('Назначить администратором'),t('Подтверждаю изменение доступа к панели для ') + user.email,csrf) }}{% else %}<p>{{ t('Собственные права изменить нельзя.') }}</p>{% endif %}
 </details>
 {% endblock %}
