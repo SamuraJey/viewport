@@ -40,6 +40,7 @@ import type { DownloadOptions } from '../types/download';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { usePublicGallery } from '../hooks/usePublicGallery';
 import { usePublicGalleryGrid } from '../features/public-gallery/usePublicGalleryGrid';
+import { usePublicFavoritePhotos } from '../features/public-gallery/usePublicFavoritePhotos';
 import { usePublicGalleryShare } from '../hooks/usePublicGalleryShare';
 import { usePublicSelection } from '../hooks/usePublicSelection';
 import { isDemoModeEnabled } from '../lib/demoMode';
@@ -79,9 +80,6 @@ export const PublicGalleryPage = () => {
   const [sessionNoteDraft, setSessionNoteDraft] = useState('');
   const [openFavoritesAfterStart, setOpenFavoritesAfterStart] = useState(false);
   const { copied: entryLinkCopied, copy: copyEntryLink } = useCopyToClipboard();
-  const [selectedPhotos, setSelectedPhotos] = useState<PublicPhoto[]>([]);
-  const [selectedPhotosError, setSelectedPhotosError] = useState<ErrorFeedback | null>(null);
-  const [isLoadingSelectedPhotos, setIsLoadingSelectedPhotos] = useState(false);
   const [sharePasswordDraft, setSharePasswordDraft] = useState('');
   const [isPasswordEmpty, setIsPasswordEmpty] = useState(false);
   const [downloadError, setDownloadError] = useState<ApiError | null>(null);
@@ -173,82 +171,22 @@ export const PublicGalleryPage = () => {
     shareId,
   ]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadSelectedPhotos = async () => {
-      if (!shareId || !selection.session) {
-        setSelectedPhotos([]);
-        setSelectedPhotosError(null);
-        return;
-      }
-
-      const orderedPhotoIds = selection.session.items.map((item) => item.photo_id);
-      if (orderedPhotoIds.length === 0) {
-        setSelectedPhotos([]);
-        setSelectedPhotosError(null);
-        return;
-      }
-
-      const loadedPhotoMap = new Map(photos.map((photo) => [photo.photo_id, photo]));
-      const missingPhotoIds = orderedPhotoIds.filter((photoId) => !loadedPhotoMap.has(photoId));
-
-      if (missingPhotoIds.length === 0) {
-        setSelectedPhotos(
-          orderedPhotoIds
-            .map((photoId) => loadedPhotoMap.get(photoId))
-            .filter((photo): photo is PublicPhoto => Boolean(photo)),
-        );
-        setSelectedPhotosError(null);
-        return;
-      }
-
-      setIsLoadingSelectedPhotos(true);
-      setSelectedPhotosError(null);
-      try {
-        const fetchedPhotos = await shareLinkService.getPublicPhotosByIds(shareId, missingPhotoIds);
-        if (cancelled) {
-          return;
-        }
-
-        const mergedPhotoMap = new Map(loadedPhotoMap);
-        fetchedPhotos.forEach((photo) => {
-          mergedPhotoMap.set(photo.photo_id, photo);
-        });
-
-        setSelectedPhotos(
-          orderedPhotoIds
-            .map((photoId) => mergedPhotoMap.get(photoId))
-            .filter((photo): photo is PublicPhoto => Boolean(photo)),
-        );
-      } catch (err) {
-        if (cancelled) {
-          return;
-        }
-
-        setSelectedPhotosError(apiErrorFeedback(err, 'Failed to load selected photos'));
-        setSelectedPhotos(
-          orderedPhotoIds
-            .map((photoId) => loadedPhotoMap.get(photoId))
-            .filter((photo): photo is PublicPhoto => Boolean(photo)),
-        );
-      } finally {
-        if (!cancelled) {
-          setIsLoadingSelectedPhotos(false);
-        }
-      }
-    };
-
-    void loadSelectedPhotos();
-    return () => {
-      cancelled = true;
-    };
-  }, [passwordVersion, photos, selection.session, shareId]);
-
-  const displayedPhotos = useMemo(
-    () => (isFavoritesView ? selectedPhotos : photos),
-    [isFavoritesView, photos, selectedPhotos],
+  const favoriteItems = isFavoritesView ? selection.session?.items : undefined;
+  const selectedPhotoIds = useMemo(
+    () => favoriteItems?.map((item) => item.photo_id) ?? [],
+    [favoriteItems],
   );
+  const favoritePhotos = usePublicFavoritePhotos({
+    enabled: isFavoritesView && !isLoading && !selection.isLoadingConfig
+      && Boolean(gallery && !error && !downloadAccessError && selection.session
+        && selection.session.resume_token === resumeToken?.trim()),
+    shareId,
+    sessionId: selection.session?.id,
+    selectedPhotoIds,
+    loadedPhotos: photos,
+    accessVersion: passwordVersion,
+  });
+  const displayedPhotos = isFavoritesView ? favoritePhotos.photos : photos;
 
   const projectShare = gallery?.scope_type === 'project' ? gallery : null;
   const folderShare = gallery?.scope_type === 'project' ? null : gallery;
@@ -526,7 +464,7 @@ export const PublicGalleryPage = () => {
     (projectGallery) => projectGallery.gallery_id === activeGalleryId,
   );
   const displayedPhotoTotal = isFavoritesView
-    ? (selection.session?.selected_count ?? selectedPhotos.length)
+    ? (selection.session?.selected_count ?? 0)
     : isGalleryPhotoSwitching && activeProjectGallery
       ? activeProjectGallery.photo_count
       : (folderShare?.total_photos ?? activeProjectGallery?.photo_count ?? photos.length);
@@ -666,8 +604,19 @@ export const PublicGalleryPage = () => {
     [displayedPhotos, handleDownloadSinglePhoto],
   );
 
-  const combinedSelectionError = selectedPhotosError ? localizeError(selectedPhotosError) : selection.error;
-  const accessError = error ?? downloadAccessError;
+  const favoritePhotoAccessError = favoritePhotos.error?.statusCode === 401
+    || favoritePhotos.error?.statusCode === 404
+    || favoritePhotos.error?.statusCode === 410
+    ? favoritePhotos.error
+    : null;
+  const accessError = error ?? downloadAccessError ?? favoritePhotoAccessError;
+  useEffect(() => {
+    if (!favoritePhotoAccessError) return;
+    allowLightboxRestore.current = false;
+    pendingLightboxDownload.current = null;
+    closeDownloadModal();
+    closeLightbox();
+  }, [favoritePhotoAccessError, closeDownloadModal, closeLightbox]);
   useDocumentTitle(
     isFavoritesView
       ? `${folderShare?.gallery_name || t('Favorites')} · Viewport`
@@ -1021,8 +970,23 @@ export const PublicGalleryPage = () => {
 
   const afterPhotos = (
     <>
-      {isFavoritesView && isLoadingSelectedPhotos ? (
-        <div className="mt-4 text-center text-sm text-muted">{t('Loading selected photos...')}</div>
+      {favoritePhotos.isLoading ? (
+        <div role="status" aria-live="polite" className="mt-4 text-center text-sm text-muted">
+          {t('Loading selected photos...')}
+        </div>
+      ) : null}
+
+      {favoritePhotos.error ? (
+        <div className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          <p role="alert">
+            {favoritePhotos.error.statusCode === 429
+              ? localizeApiError(favoritePhotos.error, 'Failed to load selected photos')
+              : displayedPhotos.length > 0
+                ? t('Some selected photos could not be loaded.')
+                : t('Failed to load selected photos')}
+          </p>
+          <button type="button" onClick={favoritePhotos.retry} className="mt-2 min-h-11 underline">{t('Try Again')}</button>
+        </div>
       ) : null}
 
       {downloadError ? (
@@ -1031,9 +995,9 @@ export const PublicGalleryPage = () => {
         </div>
       ) : null}
 
-      {combinedSelectionError ? (
+      {selection.error ? (
         <div role="alert" className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-          {combinedSelectionError}
+          {selection.error}
         </div>
       ) : null}
 
@@ -1065,6 +1029,7 @@ export const PublicGalleryPage = () => {
       totalPhotos={displayedPhotoTotal}
       observerTargetRef={observerTargetRef}
       isLoading={!isFavoritesView && isGalleryPhotoSwitching}
+      showEmptyState={!isFavoritesView || Boolean(selection.session && selectedPhotoIds.length === 0)}
       isLoadingMore={!isFavoritesView && isLoadingMore}
       hasMore={!isFavoritesView && !paginationError && hasMore}
       onOpenPhoto={openLightbox}

@@ -206,6 +206,7 @@ export default {
   'Failed to export links summary': 'Не удалось экспортировать сводку по ссылкам',
   'Failed to export selection summary': 'Не удалось экспортировать сводку по отборам',
   'Failed to load selected photos': 'Не удалось загрузить выбранные фото',
+  'Some selected photos could not be loaded.': 'Не удалось загрузить часть выбранных фото.',
   'Failed to load selection details': 'Не удалось загрузить данные отбора',
   'Failed to load selection session': 'Не удалось загрузить сессию отбора',
   'Failed to load selection settings': 'Не удалось загрузить настройки отбора',

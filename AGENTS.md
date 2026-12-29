@@ -189,3 +189,17 @@
 - After changes to business logic or user-facing flows, create or update the corresponding documentation in `docs/`. This includes new features, behavioral changes, removed functionality, and architectural decisions that affect how the system behaves from the user's perspective.
 - Documentations must be put in docs/ folder.
 - Keep private infrastructure addresses, account names, host paths and site-specific setup instructions out of public documentation and examples.
+
+## Agent skills
+
+### Issue tracker
+
+Track issues and specs in local Markdown under `.scratch/`. See `docs/agents/issue-tracker.md` for publishing and fetching tickets.
+
+### Triage labels
+
+Use the five default triage roles in ticket `Status:` lines. See `docs/agents/triage-labels.md` when triaging tickets.
+
+### Domain docs
+
+Viewport uses a single-context layout. See `docs/agents/domain.md` before exploring domain code.

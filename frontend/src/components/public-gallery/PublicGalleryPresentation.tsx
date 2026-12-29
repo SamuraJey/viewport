@@ -40,6 +40,7 @@ interface PublicGalleryPresentationProps extends Pick<
   | 'totalPhotos'
   | 'observerTargetRef'
   | 'isLoading'
+  | 'showEmptyState'
   | 'isLoadingMore'
   | 'hasMore'
   | 'onOpenPhoto'
@@ -73,6 +74,7 @@ export function PublicGalleryPresentation({
   totalPhotos,
   observerTargetRef,
   isLoading,
+  showEmptyState,
   isLoadingMore,
   hasMore,
   onOpenPhoto,
@@ -226,6 +228,7 @@ export function PublicGalleryPresentation({
           getItemStyle={grid.getItemStyle}
           observerTargetRef={observerTargetRef}
           isLoading={isLoading}
+          showEmptyState={showEmptyState}
           isLoadingMore={isLoadingMore}
           hasMore={hasMore}
           onLayoutChange={grid.setLayoutMode}

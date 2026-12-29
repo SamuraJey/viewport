@@ -14,6 +14,7 @@ import { MemoryRouter } from 'react-router';
 import { changeLocale } from '../../i18n';
 import { ApiError } from '../../lib/errorHandling';
 import { shareLinkService } from '../../services/shareLinkService';
+import type { PublicPhoto, SelectionConfig, SelectionSession } from '../../types';
 const { mockOpenLightbox, mockCloseLightbox, mockLightboxOptions } = vi.hoisted(() => ({
   mockOpenLightbox: vi.fn(),
   mockCloseLightbox: vi.fn(),
@@ -118,6 +119,50 @@ const mockProjectGallery = {
   parent_share_id: 'abc123',
   project_navigation: mockProjectShare,
 };
+
+const selectionTimestamp = '2025-09-21T00:00:00Z';
+const favoritesConfig: SelectionConfig = {
+  is_enabled: true,
+  list_title: 'Selected photos',
+  limit_enabled: false,
+  limit_value: null,
+  allow_photo_comments: true,
+  require_name: true,
+  require_email: false,
+  require_phone: false,
+  require_client_note: false,
+  created_at: selectionTimestamp,
+  updated_at: selectionTimestamp,
+};
+
+const makePublicPhoto = (id: string) => ({
+  photo_id: id,
+  filename: `${id}.jpg`,
+  thumbnail_url: `/thumbs/${id}.jpg`,
+  full_url: `/full/${id}.jpg`,
+});
+
+const makeFavoritesSession = (photoIds: string[], token = 'resume-token'): SelectionSession => ({
+  id: `session-${token}`,
+  sharelink_id: 'abc123',
+  status: 'in_progress',
+  client_name: 'Jane Client',
+  client_email: null,
+  client_phone: null,
+  client_note: null,
+  selected_count: photoIds.length,
+  submitted_at: null,
+  last_activity_at: selectionTimestamp,
+  created_at: selectionTimestamp,
+  updated_at: selectionTimestamp,
+  resume_token: token,
+  items: photoIds.map((photoId) => ({
+    photo_id: photoId,
+    comment: null,
+    selected_at: selectionTimestamp,
+    updated_at: selectionTimestamp,
+  })),
+});
 
 // Mock shareLinkService
 vi.mock('../../services/shareLinkService', () => ({
@@ -230,6 +275,7 @@ describe('PublicGalleryPage', () => {
     Object.defineProperty(window, 'scrollY', { value: 0, writable: true, configurable: true });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { shareLinkService } = await import('../../services/shareLinkService');
+    vi.mocked(shareLinkService.getPublicPhotosByIds).mockReset();
     vi.mocked(shareLinkService.getSharedGallery).mockResolvedValue(mockPublicGallery);
     vi.mocked(shareLinkService.downloadSharedGalleryZip).mockResolvedValue(undefined as any);
     vi.mocked(shareLinkService.downloadSharedProjectGalleryZip).mockResolvedValue(undefined as any);
@@ -1427,6 +1473,215 @@ describe('PublicGalleryPage', () => {
 
     const commentInput = await screen.findByPlaceholderText('Comment for this photo');
     expect(commentInput).toHaveFocus();
+  });
+
+  it('does not look up favorite photos while paginating the ordinary gallery', async () => {
+    const nextPagePhoto = makePublicPhoto('page-two');
+    const favorite = makePublicPhoto('beyond-visible-pages');
+    const nextPage = Promise.withResolvers<typeof mockPublicGallery>();
+    const firstPagePhotos = Array.from({ length: 100 }, (_, index) => makePublicPhoto(`page-one-${index}`));
+    vi.mocked(shareLinkService.getSharedGallery)
+      .mockResolvedValueOnce({ ...mockPublicGallery, photos: firstPagePhotos, total_photos: 102 })
+      .mockReturnValueOnce(nextPage.promise);
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockResolvedValue(favoritesConfig);
+    vi.mocked(shareLinkService.getPublicSelectionSession).mockResolvedValue(makeFavoritesSession([favorite.photo_id]));
+    const lookup = vi.mocked(shareLinkService.getPublicPhotosByIds).mockResolvedValue([favorite]);
+    window.localStorage.setItem('viewport-selection-resume-abc123', 'resume-token');
+
+    render(wrapper());
+    expect(await screen.findByRole('button', { name: 'Open favorites (1 selected)' })).toBeInTheDocument();
+    await waitFor(() => expect(shareLinkService.getSharedGallery).toHaveBeenLastCalledWith(
+      'abc123', { limit: 100, offset: 100, galleryId: undefined }, expect.any(AbortSignal),
+    ));
+
+    await act(async () => nextPage.resolve({
+      ...mockPublicGallery,
+      photos: [nextPagePhoto],
+      total_photos: 102,
+    }));
+
+    expect(screen.getByRole('img', { name: 'page-two.jpg' })).toBeInTheDocument();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('does not repeat a favorites photo lookup after saving a photo comment', async () => {
+    const favorite = makePublicPhoto('outside-first-page');
+    const session = makeFavoritesSession([favorite.photo_id]);
+    mockRouteParams = { shareId: 'abc123', resumeToken: 'resume-token' };
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockResolvedValue(favoritesConfig);
+    vi.mocked(shareLinkService.getPublicSelectionSession).mockResolvedValue(session);
+    const lookup = vi.mocked(shareLinkService.getPublicPhotosByIds).mockResolvedValue([favorite]);
+    vi.mocked(shareLinkService.updatePublicSelectionItemComment).mockResolvedValueOnce({
+      ...session.items[0], comment: 'Please retouch this photo',
+    });
+
+    render(wrapper());
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a note for outside-first-page.jpg' }));
+    const comment = await screen.findByPlaceholderText('Comment for this photo');
+    fillInput(comment, 'Please retouch this photo');
+    fireEvent.keyDown(comment, { key: 'Enter', ctrlKey: true });
+
+    expect(await screen.findByRole('button', { name: 'Edit a note for outside-first-page.jpg' })).toBeInTheDocument();
+    expect(lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears favorites loading when the new selection no longer needs a pending photo', async () => {
+    const pending = Promise.withResolvers<PublicPhoto[]>();
+    mockRouteParams = { shareId: 'abc123', resumeToken: 'resume-token' };
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockResolvedValue(favoritesConfig);
+    vi.mocked(shareLinkService.getPublicSelectionSession)
+      .mockResolvedValueOnce(makeFavoritesSession(['pending-photo']))
+      .mockResolvedValueOnce(makeFavoritesSession(['p1'], 'next-token'));
+    vi.mocked(shareLinkService.getPublicPhotosByIds).mockReturnValueOnce(pending.promise);
+
+    const { rerender } = render(wrapper());
+    expect(await screen.findByText('Loading selected photos...')).toBeInTheDocument();
+    mockRouteParams = { shareId: 'abc123', resumeToken: 'next-token' };
+    rerender(wrapper());
+
+    expect(await screen.findByRole('button', { name: 'Remove 1.jpg from favorites' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading selected photos...')).not.toBeInTheDocument();
+  });
+
+  it('does not replace the current favorites with a late lookup from the previous selection', async () => {
+    const previous = makePublicPhoto('previous-favorite');
+    const current = makePublicPhoto('current-favorite');
+    const pending = Promise.withResolvers<PublicPhoto[]>();
+    mockRouteParams = { shareId: 'abc123', resumeToken: 'resume-token' };
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockResolvedValue(favoritesConfig);
+    vi.mocked(shareLinkService.getPublicSelectionSession)
+      .mockResolvedValueOnce(makeFavoritesSession([previous.photo_id]))
+      .mockResolvedValueOnce(makeFavoritesSession([current.photo_id], 'next-token'));
+    vi.mocked(shareLinkService.getPublicPhotosByIds).mockImplementation((_shareId, ids) => (
+      ids.includes(previous.photo_id) ? pending.promise : Promise.resolve([current])
+    ));
+
+    const { rerender } = render(wrapper());
+    expect(await screen.findByText('Loading selected photos...')).toBeInTheDocument();
+    expect(shareLinkService.getPublicPhotosByIds).toHaveBeenCalledOnce();
+    mockRouteParams = { shareId: 'abc123', resumeToken: 'next-token' };
+    rerender(wrapper());
+    expect(await screen.findByRole('button', { name: 'Remove current-favorite.jpg from favorites' })).toBeInTheDocument();
+
+    await act(async () => pending.resolve([previous]));
+
+    expect(screen.getByRole('button', { name: 'Remove current-favorite.jpg from favorites' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'previous-favorite.jpg' })).not.toBeInTheDocument();
+  });
+
+  it('reuses first-page photos when opening a cold favorites link', async () => {
+    mockRouteParams = { shareId: 'abc123', resumeToken: 'resume-token' };
+    const gallery = Promise.withResolvers<typeof mockPublicGallery>();
+    vi.mocked(shareLinkService.getSharedGallery).mockReturnValueOnce(gallery.promise);
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockResolvedValue(favoritesConfig);
+    vi.mocked(shareLinkService.getPublicSelectionSession).mockResolvedValue(makeFavoritesSession(['p2', 'p1']));
+
+    await act(async () => {
+      render(wrapper());
+    });
+    expect(shareLinkService.getPublicSelectionSession).toHaveBeenCalledWith('abc123', 'resume-token');
+    expect(shareLinkService.getPublicPhotosByIds).not.toHaveBeenCalled();
+
+    await act(async () => gallery.resolve(mockPublicGallery));
+    expect(screen.getByRole('button', { name: 'Remove 2.jpg from favorites' })).toBeInTheDocument();
+    expect(shareLinkService.getPublicPhotosByIds).not.toHaveBeenCalled();
+  });
+
+  it('opens shared project favorites in selection order and finishes the same selection', async () => {
+    mockRouteParams = { shareId: 'abc123', resumeToken: 'resume-token' };
+    const first = makePublicPhoto('gallery-one-favorite');
+    const second = makePublicPhoto('gallery-two-favorite');
+    const baseSession = makeFavoritesSession([second.photo_id, first.photo_id]);
+    const session = {
+      ...baseSession,
+      items: [
+        { ...baseSession.items[0], gallery_id: 'gallery-2' },
+        { ...baseSession.items[1], gallery_id: 'gallery-1' },
+      ],
+    };
+    vi.mocked(shareLinkService.getSharedGallery).mockResolvedValue(mockProjectShare);
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockResolvedValue(favoritesConfig);
+    vi.mocked(shareLinkService.getPublicSelectionSession)
+      .mockResolvedValueOnce(session)
+      .mockResolvedValueOnce({ ...session, status: 'submitted', submitted_at: selectionTimestamp });
+    vi.mocked(shareLinkService.getPublicPhotosByIds).mockResolvedValueOnce([first, second]);
+    vi.mocked(shareLinkService.submitPublicSelectionSession).mockResolvedValueOnce({
+      status: 'submitted', selected_count: 2, submitted_at: selectionTimestamp, notification_enqueued: false,
+    });
+
+    const user = userEvent.setup();
+    render(wrapper());
+    await user.click(await screen.findByRole('button', { name: 'gallery-two-favorite.jpg' }));
+    expect(mockOpenLightbox).toHaveBeenLastCalledWith(0);
+    expect(screen.getAllByTestId('lightbox-slide').map((slide) => slide.firstChild?.textContent))
+      .toEqual([second.full_url, first.full_url]);
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Finish selection' }));
+    expect(await screen.findByText('Jane Client • Selection submitted')).toBeInTheDocument();
+    expect(shareLinkService.submitPublicSelectionSession).toHaveBeenCalledWith('abc123', 'resume-token');
+    expect(shareLinkService.getPublicPhotosByIds).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])('retries a short favorites response with a retained photo: %s', async (partial) => {
+    mockRouteParams = { shareId: 'abc123', resumeToken: 'resume-token' };
+    const first = makePublicPhoto('first-favorite');
+    const missing = makePublicPhoto('missing-favorite');
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockResolvedValue(favoritesConfig);
+    vi.mocked(shareLinkService.getPublicSelectionSession).mockResolvedValue(makeFavoritesSession(
+      partial ? [first.photo_id, missing.photo_id] : [missing.photo_id],
+    ));
+    const lookup = vi.mocked(shareLinkService.getPublicPhotosByIds)
+      .mockResolvedValueOnce(partial ? [first] : [])
+      .mockResolvedValueOnce([missing]);
+    const user = userEvent.setup();
+    render(wrapper());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(partial
+      ? 'Some selected photos could not be loaded.' : 'Failed to load selected photos');
+    expect(screen.queryByText('No photos selected yet')).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: 'first-favorite.jpg' })).toHaveLength(partial ? 1 : 0);
+
+    await user.click(screen.getByRole('button', { name: 'Try Again' }));
+    expect(await screen.findByRole('button', { name: 'missing-favorite.jpg' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: 'first-favorite.jpg' })).toHaveLength(partial ? 1 : 0);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(lookup.mock.calls[1]?.[1]).toEqual([missing.photo_id]);
+  });
+
+  it('keeps the favorites entry link when a photo lookup requires unlocking the share again', async () => {
+    mockRouteParams = { shareId: 'abc123', resumeToken: 'resume-token' };
+    const favorite = makePublicPhoto('protected-favorite');
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockResolvedValue(favoritesConfig);
+    vi.mocked(shareLinkService.getPublicSelectionSession).mockResolvedValue(makeFavoritesSession([favorite.photo_id]));
+    vi.mocked(shareLinkService.getPublicPhotosByIds)
+      .mockRejectedValueOnce(new ApiError(401, 'ShareLink password required'))
+      .mockResolvedValueOnce([favorite]);
+    vi.mocked(shareLinkService.unlockSharedGallery).mockResolvedValueOnce(undefined);
+
+    render(wrapper());
+    fillInput(await screen.findByLabelText('Share password'), 'client-pass');
+    await userEvent.click(screen.getByRole('button', { name: 'Unlock share' }));
+
+    expect(await screen.findByRole('button', { name: 'protected-favorite.jpg' })).toBeInTheDocument();
+    expect(shareLinkService.unlockSharedGallery).toHaveBeenCalledWith('abc123', 'client-pass');
+    expect(shareLinkService.getPublicSelectionSession).toHaveBeenLastCalledWith('abc123', 'resume-token');
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [404, 'ShareLink not found', 'Gallery Not Available'],
+    [410, 'ShareLink expired', 'Link Has Expired'],
+  ])('uses the share-access screen when favorites lookup returns %i', async (status, detail, heading) => {
+    mockRouteParams = { shareId: 'abc123', resumeToken: 'resume-token' };
+    vi.mocked(shareLinkService.getPublicSelectionConfig).mockResolvedValue(favoritesConfig);
+    vi.mocked(shareLinkService.getPublicSelectionSession).mockResolvedValue(makeFavoritesSession(['outside-first-page']));
+    vi.mocked(shareLinkService.getPublicPhotosByIds).mockRejectedValueOnce(new ApiError(status, detail));
+
+    render(wrapper());
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try Again' })).not.toBeInTheDocument();
   });
 
   it('renders dedicated favorites view with finish button and back navigation', async () => {

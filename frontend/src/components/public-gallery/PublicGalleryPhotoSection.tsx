@@ -42,6 +42,7 @@ interface PublicGalleryPhotoSectionProps {
   getItemStyle: (photo: PublicPhoto) => CSSProperties;
   observerTargetRef: MutableRefObject<HTMLDivElement | null>;
   isLoading?: boolean;
+  showEmptyState?: boolean;
   isLoadingMore: boolean;
   hasMore: boolean;
   onLayoutChange: (layout: PublicGridLayout) => void;
@@ -307,6 +308,7 @@ export const PublicGalleryPhotoSection = ({
   touchHandlers,
   selection,
   showGridControls = true,
+  showEmptyState = true,
 }: PublicGalleryPhotoSectionProps) => {
   const hasSelectionEnabled = selection?.enabled ?? false;
   const photoCountLabel =
@@ -509,7 +511,7 @@ export const PublicGalleryPhotoSection = ({
             </div>
           )}
         </>
-      ) : (
+      ) : showEmptyState ? (
         <div className="rounded-3xl border border-dashed border-border/50 bg-surface-1/20 py-20 text-center">
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-surface-foreground/10">
             <ImageOff className="h-8 w-8 text-muted" />
@@ -517,7 +519,7 @@ export const PublicGalleryPhotoSection = ({
           <h3 className="text-xl font-semibold text-text">{emptyTitle}</h3>
           <p className="mx-auto mt-2 max-w-sm text-muted">{emptyDescription}</p>
         </div>
-      )}
+      ) : null}
     </section>
   );
 };

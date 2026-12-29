@@ -18,9 +18,22 @@ const readBlob = (blob: Blob): Promise<string> => new Promise((resolve, reject) 
 
 const options = { quality: 'publication', includeVideos: false } as const;
 
-describe('shareLinkService demo downloads', () => {
+describe('shareLinkService demo', () => {
   beforeEach(() => { vi.clearAllMocks(); });
   afterEach(() => { vi.restoreAllMocks(); });
+
+  it('resolves demo favorites locally and honors cancellation before delivery', async () => {
+    const shareId = 'sg-demo-project-porto-photos';
+    const photoId = 'demo-project-porto-photos-photo-1';
+    const controller = new AbortController();
+
+    await expect(shareLinkService.getPublicPhotosByIds(shareId, [photoId], controller.signal))
+      .resolves.toMatchObject([{ photo_id: photoId }]);
+    const pending = shareLinkService.getPublicPhotosByIds(shareId, [photoId], controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(publicApi.get).not.toHaveBeenCalled();
+  });
 
   it('estimates video bytes at original quality and creates an honest filtered manifest', async () => {
     const [link] = await getDemoService().getShareLinks('demo-gallery-fashion');

@@ -78,3 +78,14 @@ gallery cleanup and selection changes use compatible lock ordering. Selection
 CSV exports prefix formula-like cell values with an apostrophe so spreadsheet
 apps treat them as text. A literal leading apostrophe is doubled to preserve
 the distinction.
+
+## Client favorites
+
+Open **Favorites** from a shared gallery or use the selection’s **Entry link**.
+For a project share, the list brings together favorites from all listed
+galleries. You can open the available photos in the lightbox and finish the
+selection from the same page.
+
+If some photos cannot be loaded, the available photos stay visible and your
+selection is kept. Choose **Try Again** to reload the missing photos. If the
+share requires its password again, unlock it to return to the same selection.

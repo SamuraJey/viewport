@@ -122,9 +122,27 @@ describe('shareLinkService', () => {
 
     expect(publicApi.get).toHaveBeenCalledWith(
       '/s/share123/photos/by-ids?photo_ids=p2&photo_ids=p1',
-      { headers: {} },
     );
     expect(result).toEqual([{ photo_id: 'p2' }, { photo_id: 'p1' }]);
+  });
+
+  it('passes cancellation to the public photo lookup without using the owner client', async () => {
+    const { signal } = new AbortController();
+    vi.mocked(publicApi.get).mockResolvedValue({ data: [] });
+
+    await shareLinkService.getPublicPhotosByIds('share123', ['p2'], signal);
+
+    expect(publicApi.get).toHaveBeenCalledWith('/s/share123/photos/by-ids?photo_ids=p2', { signal });
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it('does not start a public photo lookup with an already-aborted signal', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(shareLinkService.getPublicPhotosByIds('share123', ['p2'], controller.signal))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(publicApi.get).not.toHaveBeenCalled();
   });
 
   it('unlocks protected shares without writing passwords to Web Storage', async () => {
