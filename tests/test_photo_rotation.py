@@ -543,6 +543,7 @@ async def test_private_zip_uses_published_assets_and_blocks_pending(monkeypatch)
 
     from fastapi import HTTPException
 
+    from viewport import zip_stream
     from viewport.api import gallery
     from viewport.downloads import prepare_download_entries
     from viewport.schemas.download import DownloadQuality
@@ -552,8 +553,8 @@ async def test_private_zip_uses_published_assets_and_blocks_pending(monkeypatch)
     )
     s3 = MagicMock()
     s3.get_object.return_value = {"Body": io.BytesIO(b"edited image")}
-    monkeypatch.setattr(gallery, "get_sync_s3_client", lambda: s3)
-    monkeypatch.setattr(gallery, "get_s3_settings", lambda: SimpleNamespace(bucket="bucket"))
+    monkeypatch.setattr(zip_stream, "get_s3_client", lambda: s3)
+    monkeypatch.setattr(zip_stream, "get_s3_settings", lambda: SimpleNamespace(bucket="bucket"))
     entries = prepare_download_entries([photo], quality=DownloadQuality.ORIGINAL, include_videos=True, block_pending_rotations=True)
     response = gallery._build_gallery_zip_response(uuid.uuid4(), entries, "gallery.zip")
     data = b"".join([chunk async for chunk in response.body_iterator])

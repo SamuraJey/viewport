@@ -1007,7 +1007,7 @@ class TestPublicAPI:
         def _fake_get_object(*args, **kwargs):
             return {"Body": io.BytesIO(b"zip-content"), "ContentType": "image/jpeg"}
 
-        with patch("viewport.api.public.get_s3_settings") as mock_get_settings, patch("viewport.api.public.get_s3_client") as mock_get_s3:
+        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
             mock_settings = MagicMock()
             mock_settings.bucket = fake_bucket
             mock_get_settings.return_value = mock_settings
@@ -1133,31 +1133,6 @@ class TestPublicAPI:
         assert public_resp.json()["cover"]["photo_id"] == photo_id
         assert public_resp.json()["cover"]["media_type"] == "image"
 
-    def test_stream_photo_and_downloads(self, authenticated_client: TestClient, gallery_id_fixture: str):
-        # Upload photo and create sharelink
-        content = b"streamcontent"
-        _photo_id = _upload_photo(authenticated_client, gallery_id_fixture, content, "stream.jpg")
-        resp = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={"gallery_id": gallery_id_fixture, "expires_at": "2099-01-01T00:00:00Z"})
-        share_id = resp.json()["id"]
-
-        # Mock s3 client and settings for zip download
-        fake_bucket = "test-bucket"
-        fake_obj = {"Body": io.BytesIO(content), "ContentType": "image/jpeg"}
-
-        with patch("viewport.s3_utils.get_s3_client") as mock_settings_class, patch("viewport.api.public.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_settings_class.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.return_value = fake_obj
-            mock_get_s3.return_value = mock_client
-
-            # Download all as zip
-            dl_all = authenticated_client.get(f"/s/{share_id}/download/all")
-            assert dl_all.status_code == 200
-            assert dl_all.headers.get("Content-Type") == "application/zip"
-
     def test_download_all_404_when_no_photos(self, authenticated_client: TestClient, gallery_id_fixture: str):
         # Create sharelink for empty gallery
         resp = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={"gallery_id": gallery_id_fixture, "expires_at": "2099-01-01T00:00:00Z"})
@@ -1188,7 +1163,7 @@ class TestPublicAPI:
         fake_bucket = "test-bucket"
         fake_obj = {"Body": io.BytesIO(content), "ContentType": "image/jpeg"}
 
-        with patch("viewport.api.public.get_s3_settings") as mock_get_settings, patch("viewport.api.public.get_s3_client") as mock_get_s3:
+        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
             mock_settings = MagicMock()
             mock_settings.bucket = fake_bucket
             mock_get_settings.return_value = mock_settings
@@ -1290,7 +1265,7 @@ class TestPublicAPI:
         fake_bucket = "test-bucket"
         fake_obj = {"Body": io.BytesIO(content), "ContentType": "image/png"}
 
-        with patch("viewport.api.public.get_s3_settings") as mock_get_settings, patch("viewport.api.public.get_s3_client") as mock_get_s3:
+        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
             mock_settings = MagicMock()
             mock_settings.bucket = fake_bucket
             mock_get_settings.return_value = mock_settings
@@ -1328,7 +1303,7 @@ class TestPublicAPI:
         def _fake_get_object(*args, **kwargs):
             return {"Body": io.BytesIO(b"zip-content"), "ContentType": "image/jpeg"}
 
-        with patch("viewport.api.public.get_s3_settings") as mock_get_settings, patch("viewport.api.public.get_s3_client") as mock_get_s3:
+        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
             mock_settings = MagicMock()
             mock_settings.bucket = fake_bucket
             mock_get_settings.return_value = mock_settings
@@ -1445,7 +1420,7 @@ class TestPublicAPI:
         def _fake_get_object(*args, **kwargs):
             return {"Body": io.BytesIO(b"zip-content"), "ContentType": "image/jpeg"}
 
-        with patch("viewport.api.public.get_s3_settings") as mock_get_settings, patch("viewport.api.public.get_s3_client") as mock_get_s3:
+        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
             mock_settings = MagicMock()
             mock_settings.bucket = fake_bucket
             mock_get_settings.return_value = mock_settings
@@ -1539,6 +1514,8 @@ class TestPublicDownloadQuality:
         link = authenticated_client.get(f"/galleries/{gallery_id_fixture}/share-links").json()[0]
         assert link["zip_downloads"] == link["single_downloads"] == link["views"] == 0
         response = authenticated_client.get(url, params=params)
+        assert response.headers["content-type"] == "application/zip"
+        assert "no-store" in response.headers["cache-control"]
         prefix, payloads = scope["prefix"], scope["payloads"]
         if quality == "publication":
             expected = {

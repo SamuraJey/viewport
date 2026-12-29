@@ -416,8 +416,8 @@ class TestZipDownloadVideoExtension:
         fake_bucket = "test-bucket"
 
         with (
-            patch("viewport.api.gallery.get_s3_settings") as mock_get_settings,
-            patch("viewport.api.gallery.get_sync_s3_client") as mock_get_s3,
+            patch("viewport.zip_stream.get_s3_settings") as mock_get_settings,
+            patch("viewport.zip_stream.get_s3_client") as mock_get_s3,
         ):
             mock_settings = MagicMock()
             mock_settings.bucket = fake_bucket
