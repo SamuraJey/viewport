@@ -160,6 +160,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
 
       <ProfileDangerZoneSection
         isDemo={isDemo}
+        deleteDisabled={savingProfile || changingPassword}
         onRequestDelete={() => setShowAccountDeletion(true)}
         deleteButtonRef={deleteButtonRef}
         onLogout={handleLogout}

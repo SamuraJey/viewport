@@ -81,6 +81,28 @@ describe('useProfileActions', () => {
     expect(toastMock.success).toHaveBeenCalledWith('Account deleted');
   });
 
+  it.each(['profile', 'password'])('blocks deletion during a pending %s change', async (kind) => {
+    const pending = Promise.withResolvers<never>();
+    const user = userEvent.setup();
+    render(<ProfileModal isOpen onClose={vi.fn()} />, { wrapper: MemoryRouter });
+    if (kind === 'profile') {
+      vi.mocked(authService.updateProfile).mockReturnValueOnce(pending.promise);
+      await user.click(screen.getByRole('button', { name: 'Save Profile' }));
+    } else {
+      vi.mocked(authService.changePassword).mockReturnValueOnce(pending.promise);
+      await user.click(screen.getByRole('tab', { name: 'Security' }));
+      await user.type(screen.getByPlaceholderText('Enter current password'), 'OldPass1!');
+      await user.type(screen.getByPlaceholderText('Enter new password'), 'NewPass2!');
+      await user.type(screen.getByPlaceholderText('Repeat new password'), 'NewPass2!');
+      await user.click(screen.getByRole('button', { name: 'Change Password' }));
+    }
+    await user.click(screen.getByRole('tab', { name: 'Account' }));
+    const button = screen.getByRole('button', { name: 'Delete account' });
+    expect(button).toBeDisabled();
+    await act(async () => pending.reject(new Error('Save failed')));
+    expect(button).toBeEnabled();
+  });
+
   it('uses the cached name and preserves an unsaved edit across language change and profile refresh', async () => {
     const profile = Promise.withResolvers<User>();
     vi.mocked(authService.getCurrentUser).mockReturnValueOnce(profile.promise);

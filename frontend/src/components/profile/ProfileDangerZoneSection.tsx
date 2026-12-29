@@ -6,6 +6,7 @@ import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog
 
 interface ProfileDangerZoneSectionProps {
   isDemo: boolean;
+  deleteDisabled: boolean;
   onRequestDelete: () => void;
   onLogout: () => void;
   deleteButtonRef: RefObject<HTMLButtonElement | null>;
@@ -101,7 +102,7 @@ export const ProfileAccountDeletionDialog = ({ isDemo, busy, onDelete, onClose }
   );
 };
 
-export const ProfileDangerZoneSection = ({ isDemo, onRequestDelete, onLogout, deleteButtonRef }: ProfileDangerZoneSectionProps) => {
+export const ProfileDangerZoneSection = ({ isDemo, deleteDisabled, onRequestDelete, onLogout, deleteButtonRef }: ProfileDangerZoneSectionProps) => {
   const descriptionId = useId();
   return (
     <div className="space-y-4">
@@ -126,7 +127,7 @@ export const ProfileDangerZoneSection = ({ isDemo, onRequestDelete, onLogout, de
             {isDemo ? t('Discard your changes to this demo.') : t('Permanently remove your account and its data.')}
           </p>
         </div>
-        <button ref={deleteButtonRef} type="button" aria-describedby={descriptionId} onClick={onRequestDelete} className={dangerButton}>
+        <button ref={deleteButtonRef} type="button" disabled={deleteDisabled} aria-describedby={descriptionId} onClick={onRequestDelete} className={dangerButton}>
           <Trash2 className="size-4" aria-hidden="true" />
           {isDemo ? t('Reset demo') : t('Delete account')}
         </button>
