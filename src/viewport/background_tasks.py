@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from viewport.auth_metrics import REFRESH_SESSION_CLEANUP_DURATION, REFRESH_SESSION_CLEANUP_ROWS
 from viewport.celery_app import celery_app
+from viewport.models.account_cleanup import AccountCleanup
 from viewport.models.admin_event import AdminEvent
 from viewport.models.gallery import Gallery, MediaType, Photo, PhotoUploadStatus
 from viewport.models.refresh_token_session import RefreshTokenSession
@@ -1349,37 +1350,70 @@ def cleanup_orphaned_uploads_task(self) -> dict:
     return {"deleted_count": total_deleted}
 
 
-@celery_app.task(name="delete_gallery_data", bind=True, max_retries=3, acks_late=True)
-def delete_gallery_data_task(self, gallery_id: str) -> dict:
-    """Delete all gallery objects in S3 and hard-delete DB rows."""
+def _delete_gallery_objects(gallery_id: str, *, abort_uploads: bool = False) -> int:
     s3_client = get_s3_client()
     bucket = get_s3_settings().bucket
     prefix = f"{gallery_id}/"
 
     deleted_objects = 0
-    try:
-        continuation_token = None
-        while True:
-            list_params: dict = {"Bucket": bucket, "Prefix": prefix}
-            if continuation_token:
-                list_params["ContinuationToken"] = continuation_token
+    if abort_uploads:
+        for page in s3_client.get_paginator("list_multipart_uploads").paginate(Bucket=bucket, Prefix=prefix):
+            for upload in page.get("Uploads", []):
+                try:
+                    s3_client.abort_multipart_upload(Bucket=bucket, Key=upload["Key"], UploadId=upload["UploadId"])
+                except ClientError as exc:
+                    if exc.response["Error"]["Code"] != "NoSuchUpload":
+                        raise
 
-            list_response = s3_client.list_objects_v2(**list_params)
-            objects = list_response.get("Contents", [])
-            if objects:
-                keys = [{"Key": obj["Key"]} for obj in objects]
-                for i in range(0, len(keys), 1000):
-                    batch = keys[i : i + 1000]
-                    delete_response = s3_client.delete_objects(Bucket=bucket, Delete=cast("DeleteTypeDef", {"Objects": batch}))
-                    errors = delete_response.get("Errors") or []
-                    if errors:
-                        logger.error("Partial delete errors when deleting gallery objects: %s", errors)
-                        raise Exception(f"S3 partial delete errors: {errors}")
-                    deleted_objects += len(batch)
+    list_params: dict = {"Bucket": bucket, "Prefix": prefix}
+    while True:
+        response = s3_client.list_objects_v2(**list_params)
+        keys = [{"Key": obj["Key"]} for obj in response.get("Contents", [])]
+        for i in range(0, len(keys), 1000):
+            batch = keys[i : i + 1000]
+            result = s3_client.delete_objects(Bucket=bucket, Delete=cast("DeleteTypeDef", {"Objects": batch}))
+            if errors := result.get("Errors"):
+                raise RuntimeError(f"S3 partial delete errors: {errors}")
+            deleted_objects += len(batch)
+        if not response.get("IsTruncated"):
+            return deleted_objects
+        list_params["ContinuationToken"] = response["NextContinuationToken"]
 
-            if not list_response.get("IsTruncated"):
+
+@celery_app.task(name="cleanup_deleted_accounts")
+def cleanup_deleted_accounts_task() -> int:
+    """Lease prefixes briefly so S3 work never holds a database connection."""
+    queue = AccountCleanup
+    completed = 0
+    for _ in range(100):
+        with task_db_session() as db:
+            job = db.scalar(select(queue).where(queue.due_at <= func.now()).order_by(queue.due_at).limit(1).with_for_update(skip_locked=True))
+            if job is None:
                 break
-            continuation_token = list_response.get("NextContinuationToken")
+            gallery_id, final_pass = job.gallery_id, job.final_pass
+            job.due_at = datetime.now(UTC) + timedelta(minutes=5)
+        try:
+            _delete_gallery_objects(str(gallery_id), abort_uploads=True)
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception:
+            logger.exception("Account storage cleanup failed for gallery %s; lease will expire", gallery_id)
+            continue
+        with task_db_session() as db:
+            if final_pass:
+                db.execute(delete(queue).where(queue.gallery_id == gallery_id))
+            else:
+                # Sweep again after outstanding signed PUTs and media jobs expire.
+                db.execute(update(queue).where(queue.gallery_id == gallery_id).values(final_pass=True, due_at=func.now() + timedelta(hours=24)))
+        completed += 1
+    return completed
+
+
+@celery_app.task(name="delete_gallery_data", bind=True, max_retries=3, acks_late=True)
+def delete_gallery_data_task(self, gallery_id: str) -> dict:
+    """Delete all gallery objects in S3 and hard-delete DB rows."""
+    try:
+        deleted_objects = _delete_gallery_objects(gallery_id)
 
         gallery_uuid = uuid.UUID(gallery_id)
 

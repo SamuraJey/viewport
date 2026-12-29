@@ -9,6 +9,7 @@ import type {
   ShareLink,
   User,
 } from '../../types';
+import { makeDemoId } from './ids';
 
 export interface DemoSelectionState {
   selectionConfigs?: Record<string, SelectionConfig>;
@@ -40,6 +41,15 @@ export interface DemoPersistedState {
 
 export const DEMO_STATE_STORAGE_KEY = 'viewport-demo-state-v1';
 const DEMO_ACTIVE_SELECTION_SESSION_STORAGE_KEY = 'viewport-demo-selection-active-sessions-v1';
+const RESET_GENERATION_KEY = 'viewport-demo-reset-generation';
+
+const readGeneration = () => {
+  try {
+    return window.localStorage.getItem(RESET_GENERATION_KEY);
+  } catch {
+    return undefined;
+  }
+};
 
 const readActiveSelectionTokens = (): Record<string, string> => {
   if (typeof window === 'undefined') return {};
@@ -58,6 +68,27 @@ const readActiveSelectionTokens = (): Record<string, string> => {
  * and a single save point; it never touches localStorage itself.
  */
 export class DemoSession {
+  private reset = false;
+  private readonly generation = readGeneration();
+
+  private write(key: string, value: unknown): void {
+    if (this.reset || this.generation === undefined) return;
+    try {
+      const serialized = JSON.stringify(value);
+      // Another tab can reset and reopen the demo while an upload is in flight.
+      if (readGeneration() === this.generation) window.localStorage.setItem(key, serialized);
+    } catch {
+      // Ignore storage write failures.
+    }
+  }
+
+  clear(): void {
+    window.localStorage.setItem(RESET_GENERATION_KEY, makeDemoId());
+    window.localStorage.removeItem(DEMO_STATE_STORAGE_KEY);
+    window.localStorage.removeItem(DEMO_ACTIVE_SELECTION_SESSION_STORAGE_KEY);
+    this.reset = true;
+  }
+
   load(
     restoreMediaUrls: (photos: DemoGalleryState['photos']) => DemoGalleryState['photos'],
   ): DemoPersistedState | null {
@@ -85,13 +116,7 @@ export class DemoSession {
   }
 
   save(state: DemoPersistedState): void {
-    if (!isDemoModeEnabled() || typeof window === 'undefined') return;
-
-    try {
-      window.localStorage.setItem(DEMO_STATE_STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage write failures.
-    }
+    if (isDemoModeEnabled()) this.write(DEMO_STATE_STORAGE_KEY, state);
   }
 
   getActiveSelectionToken(shareId: string): string | undefined {
@@ -99,20 +124,13 @@ export class DemoSession {
   }
 
   setActiveSelectionToken(shareId: string, resumeToken?: string | null): void {
-    if (typeof window === 'undefined') return;
+    if (this.reset || typeof window === 'undefined') return;
     const current = readActiveSelectionTokens();
     if (resumeToken && resumeToken.trim().length > 0) {
       current[shareId] = resumeToken.trim();
     } else {
       delete current[shareId];
     }
-    try {
-      window.localStorage.setItem(
-        DEMO_ACTIVE_SELECTION_SESSION_STORAGE_KEY,
-        JSON.stringify(current),
-      );
-    } catch {
-      // Ignore storage write failures.
-    }
+    this.write(DEMO_ACTIVE_SELECTION_SESSION_STORAGE_KEY, current);
   }
 }

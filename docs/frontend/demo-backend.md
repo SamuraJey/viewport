@@ -2,6 +2,9 @@
 
 The demo environment keeps one in-memory session, persisted under
 `viewport-demo-state-v1`. Save and restore happen in one place.
+Resetting the demo invalidates older sessions in every tab. Pending uploads
+and selection changes in those tabs cannot overwrite the fresh demo.
+Reload an older tab to work with the new session.
 
 | Module | Owns |
 | --- | --- |

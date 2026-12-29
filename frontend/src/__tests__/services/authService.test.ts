@@ -37,6 +37,13 @@ describe('authService', () => {
     vi.mocked(getDemoService).mockReturnValue(mockDemoService as any);
   });
 
+  it('posts account deletion credentials to the authenticated endpoint', async () => {
+    const credentials = { email: 'test@example.com', password: 'current-password' };
+    vi.mocked(api.post).mockResolvedValueOnce({ status: 204 });
+    await authService.deleteAccount(credentials);
+    expect(api.post).toHaveBeenCalledExactlyOnceWith('/me/delete', credentials);
+  });
+
   describe('login', () => {
     it('should make POST request to /auth/login with credentials', async () => {
       const mockRequest = {

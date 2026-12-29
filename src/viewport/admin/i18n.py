@@ -119,6 +119,16 @@ EN = {
     "Фотограф": "Photographer",
     "Резерв:": "Reserved:",
     "Изменить квоту": "Edit quota",
+    "Удаление учётной записи": "Account deletion",
+    "Удалить учётную запись": "Delete account",
+    "Учётная запись, проекты, галереи и файлы будут удалены без возможности восстановления. Общие ссылки перестанут работать.": (
+        "The account, projects, galleries, and files will be permanently deleted. Shared links will stop working."
+    ),
+    "Введите почту пользователя для подтверждения:": "Enter the user's email to confirm:",
+    "Удалить без возможности восстановления": "Delete permanently",
+    "Нельзя удалить собственную учётную запись из панели управления.": "You cannot delete your own account from the admin console.",
+    "Нет доступа к панели управления.": "You do not have access to the admin console.",
+    "Введите адрес почты точно так, как он указан в учётной записи.": "Enter the email address exactly as it appears on the account.",
     "Квота": "Quota",
     "Когда / кто": "When / who",
     "Операция": "Operation",

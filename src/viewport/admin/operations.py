@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException
 from viewport.admin.queries import accounting
 from viewport.models import AdminEvent, Gallery, Project, ShareLink, User
 from viewport.repositories.refresh_token_repository import RefreshTokenRepository
+from viewport.services.account_deletion import delete_account
 
 GIB = 1024**3
 UNITS = {"GiB": GIB, "TiB": 1024 * GIB}
@@ -22,6 +23,7 @@ ACTIONS = {
     "reconcile": "Сверка счётчиков",
     "role": "Изменение роли",
     "revoke": "Отзыв сессий",
+    "delete-user": "Удаление учётной записи",
     "disable": "Отключение ссылки",
     "extend": "Продление ссылки",
     "retry": "Повтор обработки",
@@ -58,7 +60,28 @@ def quota_version(user: User, used: int, reserved: int) -> str:
     return f"{user.storage_used}:{user.storage_reserved}:{used}:{reserved}"
 
 
+async def _delete_user(db: AsyncSession, actor: UUID, target: UUID, form: FormData) -> None:
+    if actor == target:
+        raise HTTPException(409, "Нельзя удалить собственную учётную запись из панели управления.")
+    # Lock in the same order as role changes, and recheck the actor after locking.
+    stmt = select(User.id, User.is_admin, User.email).where(User.id.in_((actor, target))).order_by(User.id).with_for_update()
+    users = {user.id: user for user in await db.execute(stmt)}
+    if actor not in users or not users[actor].is_admin:
+        raise HTTPException(403, "Нет доступа к панели управления.")
+    user = users.get(target)
+    if user is None:
+        raise HTTPException(404, "Пользователь не найден")
+    if form.get("email") != user.email:
+        raise HTTPException(422, "Введите адрес почты точно так, как он указан в учётной записи.")
+    if not await delete_account(db, target, expected_email=user.email):
+        raise HTTPException(409, STALE)
+    db.add(AdminEvent(actor_id=actor, owner_id=target, target_id=target, action="delete-user", after="Удалено"))
+
+
 async def change_user(db: AsyncSession, actor: UUID, target: UUID, action: str, form: FormData) -> None:
+    if action == "delete-user":
+        await _delete_user(db, actor, target, form)
+        return
     if action == "role":
         # Serialize all role changes, including concurrent attempts to demote the last two admins.
         locked = (await db.scalars(select(User).where(or_(User.is_admin, User.id == target)).order_by(User.id).with_for_update())).all()

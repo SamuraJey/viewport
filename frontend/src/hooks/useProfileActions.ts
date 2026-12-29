@@ -14,6 +14,7 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
   const [error, setError] = useState<ErrorFeedback | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
 
   const saveRevision = useRef(0);
@@ -29,6 +30,7 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
 
   const navigate = useNavigate();
   const { user, setUser, logout } = useAuthStore();
+  const userId = user?.id;
   const email = user?.email ?? '';
   const displayName = displayNameDraft ?? user?.display_name ?? '';
 
@@ -40,7 +42,7 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
   );
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !userId) return;
     const revision = saveRevision.current;
     let cancelled = false;
     authService
@@ -61,7 +63,7 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
     return () => {
       cancelled = true;
     };
-  }, [isOpen, setUser, logout, navigate]);
+  }, [isOpen, userId, setUser, logout, navigate]);
 
   const handleProfileSave = useCallback(async () => {
     setError(null);
@@ -119,10 +121,40 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
   }, [currentPassword, newPassword, confirmPassword, onClose, logout, navigate]);
 
   const handleLogout = useCallback(() => {
+    saveRevision.current++;
     logout();
     navigate('/auth/login');
     onClose();
   }, [logout, navigate, onClose]);
+
+  const handleAccountDeletion = useCallback(async (credentials?: { email: string; password: string }): Promise<ErrorFeedback | null> => {
+    setDeletingAccount(true);
+    try {
+      if (credentials) {
+        await authService.deleteAccount(credentials);
+      } else {
+        authService.resetDemo();
+      }
+      handleLogout();
+      toast.success(credentials ? t('Account deleted') : t('Demo reset'));
+      return null;
+    } catch (err: unknown) {
+      const error = handleApiError(err);
+      if (error.statusCode === 401) {
+        handleLogout();
+        return null;
+      }
+      if (error.statusCode === 400 || error.statusCode === 422) {
+        return 'Check your email address and current password and try again.';
+      }
+      if (error.statusCode === 429) {
+        return { error, fallback: 'Too many requests. Please wait a moment and try again.' };
+      }
+      return credentials ? 'Could not delete your account. Try again.' : 'Could not reset the demo. Try again.';
+    } finally {
+      setDeletingAccount(false);
+    }
+  }, [handleLogout]);
 
   return {
     user,
@@ -146,5 +178,7 @@ export const useProfileActions = (isOpen: boolean, onClose: () => void) => {
     handleProfileSave,
     handlePasswordChange,
     handleLogout,
+    deletingAccount,
+    handleAccountDeletion,
   };
 };

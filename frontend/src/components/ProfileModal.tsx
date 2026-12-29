@@ -5,12 +5,13 @@ import { useProfileActions } from '../hooks/useProfileActions';
 import { getAvatarInitials, stringToHue } from '../lib/avatar';
 import { ProfileInfoSection } from './profile/ProfileInfoSection';
 import { ProfilePasswordSection } from './profile/ProfilePasswordSection';
-import { ProfileDangerZoneSection } from './profile/ProfileDangerZoneSection';
+import { ProfileAccountDeletionDialog, ProfileDangerZoneSection } from './profile/ProfileDangerZoneSection';
 import { AppDrawer } from './ui/AppDrawer';
 import { AppTabs } from './ui/AppTabs';
 import { LanguageSelect } from './LanguageSelect';
 import { t, useLocale } from '../i18n';
 import { localizeError } from '../lib/errorHandling';
+import { isDemoModeEnabled } from '../lib/demoMode';
 
 type TabId = 'profile' | 'security' | 'account';
 
@@ -45,9 +46,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
     handleProfileSave,
     handlePasswordChange,
     handleLogout,
+    deletingAccount,
+    handleAccountDeletion,
   } = useProfileActions(isOpen, onClose);
 
   const [activeTab, setActiveTab] = useState<TabId>('profile');
+  const [showAccountDeletion, setShowAccountDeletion] = useState(false);
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const isDemo = isDemoModeEnabled();
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -64,6 +70,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
   // Reset tab to profile when modal opens
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen);
+    setShowAccountDeletion(false);
     if (isOpen) {
       setActiveTab('profile');
     }
@@ -151,7 +158,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
         </div>
       )}
 
-      <ProfileDangerZoneSection onLogout={handleLogout} />
+      <ProfileDangerZoneSection
+        isDemo={isDemo}
+        deleteDisabled={savingProfile || changingPassword}
+        onRequestDelete={() => setShowAccountDeletion(true)}
+        deleteButtonRef={deleteButtonRef}
+        onLogout={handleLogout}
+      />
     </>
   );
 
@@ -173,6 +186,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
     ),
     panel: id === 'profile' ? profilePanel : id === 'security' ? securityPanel : accountPanel,
   }));
+
+  if (isOpen && showAccountDeletion) {
+    return (
+      <ProfileAccountDeletionDialog
+        isDemo={isDemo}
+        busy={deletingAccount}
+        onDelete={handleAccountDeletion}
+        onClose={() => setShowAccountDeletion(false)}
+      />
+    );
+  }
 
   return (
     <AppDrawer
@@ -202,7 +226,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({ isOpen, o
           {initials}
         </div>
       }
-      initialFocusRef={firstFieldRef}
+      initialFocusRef={activeTab === 'account' ? deleteButtonRef : firstFieldRef}
       bodyClassName="p-0 md:px-0 md:py-0"
       closeLabel={t('Close account settings')}
     >

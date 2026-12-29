@@ -27,6 +27,8 @@ vi.mock('../../services/authService', () => ({
     getCurrentUser: vi.fn(),
     updateProfile: vi.fn(),
     changePassword: vi.fn(),
+    deleteAccount: vi.fn(),
+    resetDemo: vi.fn(),
   },
 }));
 
@@ -56,6 +58,50 @@ describe('useProfileActions', () => {
     renderHook(() => useProfileActions(true, vi.fn()), {
       wrapper: MemoryRouter,
     });
+
+  it('keeps the session on a rejected deletion and signs out only after success', async () => {
+    const credentials = { email: cachedUser.email, password: 'current-password' };
+    vi.mocked(authService.deleteAccount)
+      .mockRejectedValueOnce(new ApiError(400, 'Invalid credentials'))
+      .mockResolvedValueOnce(undefined);
+    useAuthStore.getState().login(cachedUser, {
+      access_token: 'access-token', refresh_token: 'refresh-token', token_type: 'bearer',
+    });
+    const { result } = renderHook_();
+    await act(async () => {
+      expect(await result.current.handleAccountDeletion(credentials)).toBe('Check your email address and current password and try again.');
+    });
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(toastMock.success).not.toHaveBeenCalled();
+
+    await act(async () => {
+      expect(await result.current.handleAccountDeletion(credentials)).toBeNull();
+    });
+    expect(useAuthStore.getState()).toMatchObject({ user: null, tokens: null, isAuthenticated: false });
+    expect(toastMock.success).toHaveBeenCalledWith('Account deleted');
+  });
+
+  it.each(['profile', 'password'])('blocks deletion during a pending %s change', async (kind) => {
+    const pending = Promise.withResolvers<never>();
+    const user = userEvent.setup();
+    render(<ProfileModal isOpen onClose={vi.fn()} />, { wrapper: MemoryRouter });
+    if (kind === 'profile') {
+      vi.mocked(authService.updateProfile).mockReturnValueOnce(pending.promise);
+      await user.click(screen.getByRole('button', { name: 'Save Profile' }));
+    } else {
+      vi.mocked(authService.changePassword).mockReturnValueOnce(pending.promise);
+      await user.click(screen.getByRole('tab', { name: 'Security' }));
+      await user.type(screen.getByPlaceholderText('Enter current password'), 'OldPass1!');
+      await user.type(screen.getByPlaceholderText('Enter new password'), 'NewPass2!');
+      await user.type(screen.getByPlaceholderText('Repeat new password'), 'NewPass2!');
+      await user.click(screen.getByRole('button', { name: 'Change Password' }));
+    }
+    await user.click(screen.getByRole('tab', { name: 'Account' }));
+    const button = screen.getByRole('button', { name: 'Delete account' });
+    expect(button).toBeDisabled();
+    await act(async () => pending.reject(new Error('Save failed')));
+    expect(button).toBeEnabled();
+  });
 
   it('uses the cached name and preserves an unsaved edit across language change and profile refresh', async () => {
     const profile = Promise.withResolvers<User>();

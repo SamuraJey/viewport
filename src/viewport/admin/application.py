@@ -174,10 +174,10 @@ class ViewportAdmin(Admin):
         token = request.session.get("csrf")
         if not token or not secrets.compare_digest(token.encode(), str(form.get("csrf", "")).encode()):
             raise HTTPException(403, "Форма устарела. Обновите страницу.")
-        if form.get("confirm") != "yes":
+        if action != "delete-user" and form.get("confirm") != "yes":
             raise HTTPException(422, "Подтвердите действие.")
         async with self.session_maker() as db:
-            if action in {"quota", "reconcile", "role", "revoke"}:
+            if action in {"quota", "reconcile", "role", "revoke", "delete-user"}:
                 kind = "user"
                 await change_user(db, actor, target, action, form)
             elif action in {"extend", "disable"}:
@@ -190,4 +190,6 @@ class ViewportAdmin(Admin):
                 raise HTTPException(404)
             await db.commit()
         request.session["notice_action"] = action
+        if action == "delete-user":
+            return RedirectResponse(f"{self.base_url}/user/list", status_code=303)
         return RedirectResponse(f"{self.base_url}/{kind}/details/{target}", status_code=303)

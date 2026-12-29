@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DemoSession } from '../../services/demo/session';
 
 vi.mock('../../lib/demoMode', () => ({
   isDemoModeEnabled: vi.fn(() => true),
@@ -65,6 +66,43 @@ describe('demoService', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('discards demo changes and blocks writes from the old session after reset', async () => {
+    // Load the singleton after resetModules so this test starts with no cached session.
+    const { getDemoService } = await import('../../services/demoService');
+    const original = getDemoService();
+    original.updateProfile({ display_name: 'Changed demo profile' });
+    expect(localStorage.getItem(DEMO_STATE_STORAGE_KEY)).toContain('Changed demo profile');
+
+    original.clearSession();
+    expect(localStorage.getItem(DEMO_STATE_STORAGE_KEY)).toBeNull();
+    expect(await getDemoService().getCurrentUser()).toMatchObject({ display_name: 'Demo Photographer' });
+    original.updateProfile({ display_name: 'Late demo write' });
+    expect(localStorage.getItem(DEMO_STATE_STORAGE_KEY)).not.toContain('Late demo write');
+  });
+
+  it('keeps a fresh demo intact when another tab completes an old upload or changes selection tokens', async () => {
+    // Reimport the singleton across resetModules to simulate independent tabs sharing storage.
+    const staleTokens = new DemoSession();
+    const stale = (await import('../../services/demoService')).getDemoService();
+    const file = new File(['png'], 'late.png', { type: 'image/png' });
+    const upload = stale.uploadPhotosPresigned('demo-project-porto-photos', [{ file, filename: file.name }]);
+
+    vi.resetModules();
+    const { getDemoService } = await import('../../services/demoService');
+    getDemoService().clearSession();
+    getDemoService().updateProfile({ display_name: 'Fresh profile' });
+    const freshTokens = new DemoSession();
+    freshTokens.setActiveSelectionToken('current', 'fresh');
+
+    await vi.runAllTimersAsync();
+    expect((await upload).results[0].filename).toBe('late.png');
+    expect(localStorage.getItem(DEMO_STATE_STORAGE_KEY)).toContain('Fresh profile');
+    staleTokens.setActiveSelectionToken('old', 'discarded');
+    staleTokens.setActiveSelectionToken('current', null);
+    expect(freshTokens.getActiveSelectionToken('old')).toBeUndefined();
+    expect(freshTokens.getActiveSelectionToken('current')).toBe('fresh');
   });
 
   it('restores personal designs without publishing them and applies a snapshot once', async () => {

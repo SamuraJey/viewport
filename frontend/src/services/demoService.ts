@@ -745,6 +745,11 @@ class DemoServiceStore {
     });
   }
 
+  clearSession(): void {
+    this.session.clear();
+    demoServiceStore = null;
+  }
+
   async listTemplates(): Promise<AppearanceTemplate[]> {
     return structuredClone(this.appearanceTemplates).sort((a, b) => a.name.localeCompare(b.name));
   }
