@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from starlette.concurrency import run_in_threadpool
 
 from viewport.api.auth import hash_password, verify_password
@@ -7,7 +7,9 @@ from viewport.dependencies import get_user_repository
 from viewport.models.user import User
 from viewport.repositories.refresh_token_repository import RefreshTokenRepository
 from viewport.repositories.user_repository import UserRepository
-from viewport.schemas.auth import ChangePasswordRequest, MeResponse, UpdateMeRequest
+from viewport.schemas.auth import ChangePasswordRequest, LoginRequest, MeResponse, UpdateMeRequest
+from viewport.services.account_deletion import delete_account
+from viewport.services.auth_rate_limiter import AuthRateLimitRoute, get_auth_rate_limiter
 
 router = APIRouter(tags=["user"])
 
@@ -73,3 +75,13 @@ async def change_password(req: ChangePasswordRequest, repo: UserRepository = Dep
         raise HTTPException(status_code=404, detail="User not found")
     await repo.db.commit()
     return {"message": "Password updated successfully"}
+
+
+@router.post("/me/delete", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(req: LoginRequest, request: Request, repo: UserRepository = Depends(get_user_repository), current_user: User = Depends(get_current_user)) -> None:
+    await get_auth_rate_limiter().enforce(request, AuthRateLimitRoute.USER_LOGIN, current_user.email)
+    if req.email != current_user.email or not await run_in_threadpool(verify_password, req.password, current_user.password_hash):
+        raise HTTPException(status_code=400, detail="Invalid email or password")
+    if not await delete_account(repo.db, current_user.id, expected_email=req.email, expected_password_hash=current_user.password_hash):
+        raise HTTPException(status_code=409, detail="Account changed concurrently")
+    await repo.db.commit()

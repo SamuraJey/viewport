@@ -58,6 +58,14 @@ const readActiveSelectionTokens = (): Record<string, string> => {
  * and a single save point; it never touches localStorage itself.
  */
 export class DemoSession {
+  private reset = false;
+
+  clear(): void {
+    window.localStorage.removeItem(DEMO_STATE_STORAGE_KEY);
+    window.localStorage.removeItem(DEMO_ACTIVE_SELECTION_SESSION_STORAGE_KEY);
+    this.reset = true;
+  }
+
   load(
     restoreMediaUrls: (photos: DemoGalleryState['photos']) => DemoGalleryState['photos'],
   ): DemoPersistedState | null {
@@ -85,7 +93,7 @@ export class DemoSession {
   }
 
   save(state: DemoPersistedState): void {
-    if (!isDemoModeEnabled() || typeof window === 'undefined') return;
+    if (this.reset || !isDemoModeEnabled() || typeof window === 'undefined') return;
 
     try {
       window.localStorage.setItem(DEMO_STATE_STORAGE_KEY, JSON.stringify(state));
@@ -99,7 +107,7 @@ export class DemoSession {
   }
 
   setActiveSelectionToken(shareId: string, resumeToken?: string | null): void {
-    if (typeof window === 'undefined') return;
+    if (this.reset || typeof window === 'undefined') return;
     const current = readActiveSelectionTokens();
     if (resumeToken && resumeToken.trim().length > 0) {
       current[shareId] = resumeToken.trim();

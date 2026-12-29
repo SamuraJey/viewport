@@ -4,7 +4,20 @@
 <header><div><h1>{{ user.email }}</h1>
   <p class="muted">{% if user.display_name %}{{ user.display_name }} · {% endif %}{{ t('Администратор') if user.is_admin else t('Фотограф') }} · {{ t('с') }} {{ user.created_at|date_only }}</p></div>
   <a href="?quota=1#quota" class="button primary">{{ t('Изменить квоту') }}</a>
+  {% if request.session.user_id != user.id|string and not request.query_params.get('delete') %}<a href="?delete=1#delete-user" class="button danger">{{ t('Удалить учётную запись') }}</a>{% endif %}
 </header>
+{% if request.session.user_id != user.id|string and request.query_params.get('delete') %}
+<section id="delete-user" aria-labelledby="delete-title">
+  <header><h2 id="delete-title">{{ t('Удаление учётной записи') }}</h2><a href="?tab={{ kind }}">{{ t('Отмена') }}</a></header>
+  <p id="delete-warning">{{ t('Учётная запись, проекты, галереи и файлы будут удалены без возможности восстановления. Общие ссылки перестанут работать.') }}</p>
+  <form class="command" method="post" action="{{ root }}/actions/delete-user/{{ user.id }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="delete-email">{{ t('Введите почту пользователя для подтверждения:') }} <bdi>{{ user.email }}</bdi></label>
+    <input id="delete-email" name="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="delete-warning" required>
+    <button type="submit" class="danger">{{ t('Удалить без возможности восстановления') }}</button>
+  </form>
+</section>
+{% endif %}
 <section class="usage">
   <header><h2>{{ t('Хранилище') }}</h2><b>{{ t('Лимит:') }} {{ user.storage_quota|size }}</b></header>
   {{ meter(user) }}

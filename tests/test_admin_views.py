@@ -64,6 +64,7 @@ def console(async_engine, sync_engine, admin_hash, monkeypatch):
     with TestClient(app, follow_redirects=False, client=("127.0.0.1", 12345)) as client:
         assert client.get("/admin/user/list").status_code == 302
         assert client.post(f"/admin/actions/role/{owner.id}").status_code == 302
+        assert client.post(f"/admin/actions/delete-user/{owner.id}", data={"email": owner.email}).status_code == 302
         assert client.post("/admin/login", data={"username": admin.email, "password": "console-password"}).status_code == 302
         url = f"/admin/user/details/{owner.id}"
         page = client.get(url + "?quota=1")
@@ -129,6 +130,55 @@ def test_quota_reservation_csrf_stale_and_audit(console, sync_engine):
         event = db.scalars(select(AdminEvent)).one()
         assert (event.actor_id, event.owner_id, event.before, event.after) == (console.admin.id, user.id, str(10 * GIB), str(15 * GIB))
     assert "Quota change" in c.get(console.url + "?tab=history").text
+
+
+def test_admin_delete_requires_exact_email_and_csrf(console, sync_engine):
+    c = console.client
+    action = f"/admin/actions/delete-user/{console.owner.id}"
+    detail = c.get(console.url)
+    assert "Delete account" in detail.text and f'action="{action}"' not in detail.text
+    page = c.get(console.url + "?delete=1")
+    assert f'action="{action}"' in page.text and "Delete permanently" in page.text
+    assert console.owner.email in page.text and "never-show-this-hash" not in page.text
+    token = re.search('name="csrf" value="([^"]+)"', page.text)[1]
+    assert c.get(action).status_code == 405
+    assert c.post(action, data={"email": console.owner.email}).status_code == 403
+    assert c.post(action, data={"csrf": token}).status_code == 422
+    assert c.post(action, data={"csrf": token, "email": console.owner.email.upper()}).status_code == 422
+    assert c.post(action, data={"csrf": token, "email": console.admin.email}).status_code == 422
+    own_url = f"/admin/user/details/{console.admin.id}?delete=1"
+    assert "Delete permanently" not in c.get(own_url).text
+    assert c.post(f"/admin/actions/delete-user/{console.admin.id}", data={"csrf": token, "email": console.admin.email}).status_code == 409
+    with Session(sync_engine) as db:
+        assert db.get(User, console.owner.id) is not None
+        assert db.scalars(select(AdminEvent)).first() is None
+
+
+def test_admin_delete_removes_one_account_and_retains_audit(console, sync_engine):
+    c = console.client
+    action = f"/admin/actions/delete-user/{console.owner.id}"
+    form = {"csrf": console.form["csrf"], "email": console.owner.email}
+    with Session(sync_engine) as db:
+        db.get(User, console.owner.id).is_admin = True
+        db.commit()
+    c.cookies.set("viewport-admin-language", "ru", path="/admin")
+    assert "Удалить без возможности восстановления" in c.get(console.url + "?delete=1").text
+    response = c.post(action, data=form)
+    assert response.status_code == 303 and response.headers["location"] == "/admin/user/list"
+    listing = c.get(response.headers["location"])
+    assert "Удаление учётной записи" in listing.text and console.owner.email not in listing.text
+    assert c.get(console.url).status_code == 404
+    assert c.post(action, data=form).status_code == 404
+    history = c.get("/admin/history/list?filter=admins")
+    assert "Удаление учётной записи" in history.text and str(console.owner.id) in history.text
+    assert console.owner.email not in history.text
+    with Session(sync_engine) as db:
+        assert db.get(User, console.owner.id) is None
+        assert db.get(User, console.admin.id).is_admin
+        assert db.get(Project, console.project.id) is None
+        assert db.get(ShareLink, console.link.id) is None
+        event = db.scalars(select(AdminEvent).where(AdminEvent.action == "delete-user")).one()
+        assert (event.actor_id, event.owner_id, event.target_id) == (console.admin.id, console.owner.id, console.owner.id)
 
 
 def test_reconciliation_counts_only_billable_sources_and_rechecks_snapshot(console, sync_engine):

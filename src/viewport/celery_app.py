@@ -65,6 +65,10 @@ def create_celery_app(settings: CelerySettings | None = None) -> Celery:
 
     # Schedule periodic tasks
     app.conf.beat_schedule = {
+        "cleanup-deleted-accounts-every-minute": {
+            "task": "cleanup_deleted_accounts",
+            "schedule": crontab(),
+        },
         "cleanup-orphaned-uploads-every-hour": {
             "task": "cleanup_orphaned_uploads",
             "schedule": crontab(minute=0),  # Every hour at minute 0

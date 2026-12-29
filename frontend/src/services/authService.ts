@@ -1,5 +1,5 @@
 import { api } from '../lib/api';
-import { isDemoModeEnabled } from '../lib/demoMode';
+import { disableDemoMode, isDemoModeEnabled } from '../lib/demoMode';
 import { getDemoService } from './demoService';
 import type {
   User,
@@ -65,5 +65,14 @@ export const authService = {
 
     const response = await api.put('/me/password', data);
     return response.data;
+  },
+
+  deleteAccount: async (data: LoginRequest): Promise<void> => {
+    await api.post('/me/delete', data);
+  },
+
+  resetDemo: (): void => {
+    getDemoService().clearSession();
+    disableDemoMode();
   },
 };

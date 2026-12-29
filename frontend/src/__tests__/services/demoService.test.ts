@@ -67,6 +67,20 @@ describe('demoService', () => {
     vi.unstubAllGlobals();
   });
 
+  it('discards demo changes and blocks writes from the old session after reset', async () => {
+    // Load the singleton after resetModules so this test starts with no cached session.
+    const { getDemoService } = await import('../../services/demoService');
+    const original = getDemoService();
+    original.updateProfile({ display_name: 'Changed demo profile' });
+    expect(localStorage.getItem(DEMO_STATE_STORAGE_KEY)).toContain('Changed demo profile');
+
+    original.clearSession();
+    expect(localStorage.getItem(DEMO_STATE_STORAGE_KEY)).toBeNull();
+    expect(await getDemoService().getCurrentUser()).toMatchObject({ display_name: 'Demo Photographer' });
+    original.updateProfile({ display_name: 'Late demo write' });
+    expect(localStorage.getItem(DEMO_STATE_STORAGE_KEY)).not.toContain('Late demo write');
+  });
+
   it('restores personal designs without publishing them and applies a snapshot once', async () => {
     localStorage.setItem(DEMO_STATE_STORAGE_KEY, JSON.stringify(buildDemoState('2099-01-01T00:00:00Z')));
     const service = (await import('../../services/demoService')).getDemoService();

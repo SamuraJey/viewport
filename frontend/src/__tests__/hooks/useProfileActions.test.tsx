@@ -27,6 +27,8 @@ vi.mock('../../services/authService', () => ({
     getCurrentUser: vi.fn(),
     updateProfile: vi.fn(),
     changePassword: vi.fn(),
+    deleteAccount: vi.fn(),
+    resetDemo: vi.fn(),
   },
 }));
 
@@ -56,6 +58,28 @@ describe('useProfileActions', () => {
     renderHook(() => useProfileActions(true, vi.fn()), {
       wrapper: MemoryRouter,
     });
+
+  it('keeps the session on a rejected deletion and signs out only after success', async () => {
+    const credentials = { email: cachedUser.email, password: 'current-password' };
+    vi.mocked(authService.deleteAccount)
+      .mockRejectedValueOnce(new ApiError(400, 'Invalid credentials'))
+      .mockResolvedValueOnce(undefined);
+    useAuthStore.getState().login(cachedUser, {
+      access_token: 'access-token', refresh_token: 'refresh-token', token_type: 'bearer',
+    });
+    const { result } = renderHook_();
+    await act(async () => {
+      expect(await result.current.handleAccountDeletion(credentials)).toBe('Check your email address and current password and try again.');
+    });
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(toastMock.success).not.toHaveBeenCalled();
+
+    await act(async () => {
+      expect(await result.current.handleAccountDeletion(credentials)).toBeNull();
+    });
+    expect(useAuthStore.getState()).toMatchObject({ user: null, tokens: null, isAuthenticated: false });
+    expect(toastMock.success).toHaveBeenCalledWith('Account deleted');
+  });
 
   it('uses the cached name and preserves an unsaved edit across language change and profile refresh', async () => {
     const profile = Promise.withResolvers<User>();

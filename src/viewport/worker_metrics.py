@@ -8,6 +8,7 @@ from prometheus_client import CollectorRegistry, Counter, Histogram, ProcessColl
 
 _MEDIA_TASKS = {"create_thumbnails_batch", "create_publication_images_batch", "rotate_photo", "process_videos_batch"}
 _TASK_NAMES = _MEDIA_TASKS | {
+    "cleanup_deleted_accounts",
     "cleanup_orphaned_uploads",
     "cleanup_photo_rotation_versions",
     "cleanup_refresh_token_sessions",

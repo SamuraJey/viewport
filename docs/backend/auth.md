@@ -36,6 +36,7 @@ The API process exposes rate-limit decisions, successful refresh rotations, refr
 - `POST /auth/refresh` atomically rotates the supplied refresh token and returns a new access/refresh pair.
 - `GET /me` resolves the bearer access token and its current password fingerprint.
 - `PUT /me/password` changes the password and revokes all existing authentication sessions.
+- `POST /me/delete` requires a bearer token, the account email and current password. It shares the login rate limit and returns `204` on success.
 
 Expirations and signing are configured by `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`, and `REFRESH_TOKEN_EXPIRE_MINUTES`. Use a strong, unique production secret and rotate it only with an intentional global re-login event.
 
@@ -83,8 +84,27 @@ HTTP(S) dashboard URL to show a Grafana shortcut.
   attempts do not replace the retry. Failed thumbnail repairs appear in
   **Activity log** without taking the published file offline. Worker failures remain there
   for 30 days even after cleanup; confirmed administrative operations have
-  separate persistent audit entries. There is no generic database editor,
-  bulk action or delete button.
+  separate persistent audit entries. There is no generic database editor or bulk action.
+
+## Deleting an account
+
+In **Profile**, choose **Delete account**, review what will be lost, then
+confirm your email and current password. In the private console, open **Users**,
+choose one user and confirm deletion with that user's email. Administrators
+cannot delete themselves through the console. The administrative audit entry
+is retained without the email or password.
+
+Deletion is irreversible. Sessions and public links stop working immediately.
+Projects, galleries, media records, selections, analytics and appearance templates
+are removed in the same transaction as the account. Downloaded copies are unaffected.
+
+Run the migration, Celery Beat and a worker. Every minute the worker picks up
+queued galleries, including previously hidden or deleted galleries, aborts
+multipart uploads and removes all originals and derivatives. Storage credentials
+must allow listing multipart uploads and aborting them, alongside listing and
+deleting objects. Failed work becomes eligible again after five minutes.
+Existing signed URLs can still work until the object is removed or the URL expires.
+A second sweep after 24 hours removes late uploads and processing results.
 
 ## Authorization boundaries
 
