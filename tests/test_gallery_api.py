@@ -1003,6 +1003,22 @@ class TestDownloadQuality:
         if query.startswith("include"):
             assert authenticated_client.get(f"/galleries/{gallery_id_fixture}/download/all/estimate?{query}").status_code == 422
 
+    def test_zip_stream_closes_s3_body_after_read_failure(self, authenticated_client, gallery_id_fixture, sync_engine):
+        from tests.download_helpers import seed_download_scope
+
+        seed_download_scope(sync_engine, gallery_id_fixture)
+
+        class FailedBody(io.BytesIO):
+            def read(self, _size=-1):
+                raise OSError("stream read failed")
+
+        body = FailedBody(b"unread")
+        with patch("viewport.zip_stream.get_s3_client") as get_client:
+            get_client.return_value.get_object.return_value = {"Body": body}
+            with pytest.raises(OSError, match="stream read failed"):
+                authenticated_client.post(f"/galleries/{gallery_id_fixture}/download/all")
+        assert body.closed
+
     def test_estimates_require_bearer_auth_not_download_form_token(self, client, auth_token):
         client.headers["Authorization"] = f"Bearer {auth_token}"
         gallery_id = client.post("/galleries", json={}).json()["id"]
