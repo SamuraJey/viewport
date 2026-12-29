@@ -264,26 +264,30 @@ const getShareLinkAnalytics = async (
 const getPublicPhotosByIds = async (
   shareId: string,
   photoIds: string[],
+  signal?: AbortSignal,
 ): Promise<PublicPhoto[]> => {
+  signal?.throwIfAborted();
   if (isDemoModeEnabled()) {
-    return getDemoService().getPublicPhotosByIds(shareId, photoIds);
+    const photos = await getDemoService().getPublicPhotosByIds(shareId, photoIds);
+    signal?.throwIfAborted();
+    return photos;
   }
 
   const params = new URLSearchParams();
   photoIds.forEach((photoId) => {
-    if (photoId.trim().length > 0) {
-      params.append('photo_ids', photoId.trim());
-    }
+    const id = photoId.trim();
+    if (id) params.append('photo_ids', id);
   });
 
-  if (!params.toString()) {
+  const query = params.toString();
+  if (!query) {
     return [];
   }
 
-  const response = await publicApi.get<PublicPhoto[]>(
-    `/s/${shareId}/photos/by-ids?${params.toString()}`,
-    { headers: {} },
-  );
+  const url = `/s/${shareId}/photos/by-ids?${query}`;
+  const response = signal
+    ? await publicApi.get<PublicPhoto[]>(url, { signal })
+    : await publicApi.get<PublicPhoto[]>(url);
   return response.data;
 };
 
