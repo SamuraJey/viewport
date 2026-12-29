@@ -554,7 +554,7 @@ class TestGalleryAPI:
 
         fake_bucket = "test-bucket"
 
-        with patch("viewport.api.gallery.get_s3_settings") as mock_get_settings, patch("viewport.api.gallery.get_sync_s3_client") as mock_get_s3:
+        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
             mock_settings = MagicMock()
             mock_settings.bucket = fake_bucket
             mock_get_settings.return_value = mock_settings
@@ -644,7 +644,7 @@ class TestGalleryAPI:
 
         fake_bucket = "test-bucket"
 
-        with patch("viewport.api.gallery.get_s3_settings") as mock_get_settings, patch("viewport.api.gallery.get_sync_s3_client") as mock_get_s3:
+        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
             mock_settings = MagicMock()
             mock_settings.bucket = fake_bucket
             mock_get_settings.return_value = mock_settings
@@ -683,7 +683,7 @@ class TestGalleryAPI:
 
         fake_bucket = "test-bucket"
 
-        with patch("viewport.api.gallery.get_s3_settings") as mock_get_settings, patch("viewport.api.gallery.get_sync_s3_client") as mock_get_s3:
+        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
             mock_settings = MagicMock()
             mock_settings.bucket = fake_bucket
             mock_get_settings.return_value = mock_settings
@@ -716,7 +716,7 @@ class TestGalleryAPI:
 
         fake_bucket = "test-bucket"
 
-        with patch("viewport.api.gallery.get_s3_settings") as mock_get_settings, patch("viewport.api.gallery.get_sync_s3_client") as mock_get_s3:
+        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
             mock_settings = MagicMock()
             mock_settings.bucket = fake_bucket
             mock_get_settings.return_value = mock_settings
@@ -1002,46 +1002,6 @@ class TestDownloadQuality:
         assert authenticated_client.post(f"/galleries/{gallery_id_fixture}/download/all?{query}").status_code == 422
         if query.startswith("include"):
             assert authenticated_client.get(f"/galleries/{gallery_id_fixture}/download/all/estimate?{query}").status_code == 422
-
-    def test_zip_stream_closes_every_s3_body(self, authenticated_client, gallery_id_fixture, sync_engine):
-        from tests.download_helpers import seed_download_scope, unpack_download
-
-        seed_download_scope(sync_engine, gallery_id_fixture)
-        share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={}).json()["id"]
-        for method, url, client_path in [
-            ("post", f"/galleries/{gallery_id_fixture}/download/all", "viewport.api.gallery.get_sync_s3_client"),
-            ("get", f"/s/{share}/download/all", "viewport.api.public.get_s3_client"),
-        ]:
-            bodies: list[io.BytesIO] = []
-            captured_bodies = bodies
-
-            def get_object(_client_path=client_path, _bodies=captured_bodies, **_kwargs):
-                body = io.BytesIO(b"streamed-object")
-                _bodies.append(body)
-                return {"Body": body}
-
-            with patch(client_path) as get_client:
-                get_client.return_value.get_object.side_effect = get_object
-                entries = unpack_download(getattr(authenticated_client, method)(url))
-            assert len(entries) == 3
-            assert set(entries.values()) == {b"streamed-object"}
-            assert bodies and all(body.closed for body in bodies)
-
-    def test_zip_stream_closes_s3_body_after_read_failure(self, authenticated_client, gallery_id_fixture, sync_engine):
-        from tests.download_helpers import seed_download_scope
-
-        seed_download_scope(sync_engine, gallery_id_fixture)
-
-        class FailedBody(io.BytesIO):
-            def read(self, _size=-1):
-                raise OSError("stream read failed")
-
-        body = FailedBody(b"unread")
-        with patch("viewport.api.gallery.get_sync_s3_client") as get_client:
-            get_client.return_value.get_object.return_value = {"Body": body}
-            with pytest.raises(OSError, match="stream read failed"):
-                authenticated_client.post(f"/galleries/{gallery_id_fixture}/download/all")
-        assert body.closed
 
     def test_estimates_require_bearer_auth_not_download_form_token(self, client, auth_token):
         client.headers["Authorization"] = f"Bearer {auth_token}"

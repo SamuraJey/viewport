@@ -2,7 +2,6 @@ import asyncio
 import contextlib
 from uuid import UUID, uuid4
 
-import zipstream
 from anyio import CancelScope
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse, StreamingResponse
@@ -20,7 +19,6 @@ from viewport.repositories.gallery_repository import GalleryRepository
 from viewport.repositories.project_repository import ProjectRepository
 from viewport.repositories.sharelink_repository import ShareLinkRepository
 from viewport.s3_service import AsyncS3Client
-from viewport.s3_utils import get_s3_client, get_s3_settings
 from viewport.schemas.download import DownloadEstimateResponse, DownloadQuality
 from viewport.schemas.photo import PHOTO_ID_BATCH_MAX
 from viewport.schemas.public import (
@@ -40,6 +38,7 @@ from viewport.services.auth_rate_limiter import get_auth_rate_limit_settings, re
 from viewport.services.project_presence import record_project_presence
 from viewport.services.redis_service import RedisService
 from viewport.sharelink_access import PUBLIC_CACHE_CONTROL_HEADERS, get_available_public_sharelink, get_public_request_base_url, get_valid_public_sharelink, unlock_sharelink_password
+from viewport.zip_stream import stream_zip
 from viewport.zip_utils import make_content_disposition_header, sanitize_zip_entry_name
 
 router = APIRouter(prefix="/s", tags=["public"])
@@ -544,20 +543,8 @@ def _prepare_public_download_entries(photos: list[Photo], *, quality: DownloadQu
 
 
 def _build_public_zip_response(entries: list[DownloadEntry], archive_name: str) -> StreamingResponse:
-    settings = get_s3_settings()
-    z = zipstream.ZipStream()
-    for entry in entries:
-
-        def file_generator(object_key: str = entry.object_key):
-            body = get_s3_client().get_object(Bucket=settings.bucket, Key=object_key)["Body"]
-            try:
-                yield from iter(lambda: body.read(1024 * 1024), b"")
-            finally:
-                body.close()
-
-        z.add(arcname=entry.filename, data=file_generator())
     return StreamingResponse(
-        z,
+        stream_zip(entries),
         media_type="application/zip",
         headers={"Content-Disposition": make_content_disposition_header(archive_name), **PUBLIC_CACHE_CONTROL_HEADERS},
     )

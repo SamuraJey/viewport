@@ -1,7 +1,6 @@
 import logging
 import uuid
 
-import zipstream
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
@@ -21,8 +20,6 @@ from viewport.publication_tasks import request_gallery_publication
 from viewport.repositories.gallery_repository import GalleryRepository
 from viewport.repositories.project_repository import ProjectRepository
 from viewport.s3_service import AsyncS3Client
-from viewport.s3_utils import get_s3_client as get_sync_s3_client
-from viewport.s3_utils import get_s3_settings
 from viewport.schemas.download import DownloadEstimateResponse, DownloadQuality, PublicationRequestResponse
 from viewport.schemas.gallery import (
     GalleryCreateRequest,
@@ -36,6 +33,7 @@ from viewport.schemas.gallery import (
     SortOrder,
 )
 from viewport.schemas.photo import DownloadSelectedPhotosRequest, GalleryPhotoResponse
+from viewport.zip_stream import stream_zip
 
 router = APIRouter(prefix="/galleries", tags=["galleries"])
 logger = logging.getLogger(__name__)
@@ -375,23 +373,10 @@ async def get_gallery_detail(
 
 
 def _build_gallery_zip_response(gallery_id: uuid.UUID, entries: list[DownloadEntry], archive_name: str) -> StreamingResponse:
-    settings = get_s3_settings()
-    z = zipstream.ZipStream()
-    for entry in entries:
-
-        def file_generator(key: str = entry.object_key):
-            client = get_sync_s3_client()
-            body = client.get_object(Bucket=settings.bucket, Key=key)["Body"]
-            try:
-                yield from iter(lambda: body.read(1024 * 1024), b"")
-            finally:
-                body.close()
-
-        z.add(arcname=entry.filename, data=file_generator())
-
+    stream = stream_zip(entries)
     headers = {"Content-Disposition": f'attachment; filename="{archive_name}"'}
     logger.info("Prepared private zip download for gallery %s with %s photos", gallery_id, len(entries))
-    return StreamingResponse(z, media_type="application/zip", headers=headers)
+    return StreamingResponse(stream, media_type="application/zip", headers=headers)
 
 
 async def _parse_selected_photos_request(request: Request) -> DownloadSelectedPhotosRequest:
