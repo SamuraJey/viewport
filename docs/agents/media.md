@@ -17,6 +17,7 @@ Keep libvips cache disabled, `VIPS_CONCURRENCY=1`, `MALLOC_ARENA_MAX=1`, `MALLOC
 
 ## Delivery and storage
 
-- Full-size listings, single downloads and ZIPs use `get_photo_delivery_key()` from `photo_rotation.py`, not the source key. Preserve public assets during edits and block affected private downloads until ready. [Rotation](../photo-rotation.md) and [publication quality](../download-quality.md) have separate lifecycles.
+- For full-resolution images in listings, single downloads and ZIPs, use `get_photo_delivery_key()` from `photo_rotation.py`: the published rotation if present, otherwise the source. During [rotation](../photo-rotation.md), keep the last published image public and block affected private downloads until ready.
+- `prepare_download_entries()` uses `object_key` for videos and `publication_object_key` for [publication-quality images](../download-quality.md).
 - Generate presigned downloads on demand, not at upload. Use `PresignedUrlCacheService` over `RedisService`; retain signing namespace, disposition, ten-minute expiry buffer, object-key invalidation and direct presigning on Redis outage. See [credential rotation](../s3-credentials.md).
 - Browser-managed single files: private form POST `/galleries/{gallery_id}/photos/{photo_id}/download` with `access_token`; public GET/HEAD `/s/{share_id}/photos/{photo_id}/download`. Redirect to attachment URLs instead of fetching S3 in JS. Reuse `zip_utils.py` filename sanitization, fallback and deduplication on both sides. Use `DownloadOptionsDialog` for images and ZIPs; match estimate scope, keep videos original and never substitute originals for missing publication JPEGs.

@@ -17,7 +17,7 @@ flowchart LR
 
 ## Identity and authorization
 
-Registration requires an invite. A valid code returns 204 for new and existing accounts; login is a separate request. Access and rotating refresh tokens authenticate owners. Private administration uses separate credentials and an audit trail. [Account lifecycle](backend/auth.md) · [Abuse protection](auth-abuse-protection.md).
+Registration requires an invitation code. A valid code returns 204 for new and existing accounts; login is a separate request. Access and rotating refresh tokens authenticate owners. Admin login uses the same email and password but also requires `is_admin`. Admin sessions use a separate signing key, and administrative actions are audited. [Account lifecycle](backend/auth.md) · [Abuse protection](auth-abuse-protection.md).
 
 Public requests don't borrow the owner's bearer token. Protected links unlock via a signed, scoped cookie. See [password gates](sharelink-passwords.md) and [visit counting](sharelink-detail.md). Appearance previews use owner authorization and don't record public visits.
 

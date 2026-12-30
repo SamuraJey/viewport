@@ -18,6 +18,8 @@ Push a new version tag to trigger the [Woodpecker release build](../../.woodpeck
 
 Set `VITE_API_URL` **at build time** to the browser-facing absolute HTTPS API base. The [release workflow](../../.woodpecker/release.yaml) supplies it from `vite_api_url`; changing an environment variable on the running Nginx container cannot change the built bundle. If you use a base like `https://app.example.com/api`, configure the proxy to strip `/api` before forwarding to FastAPI. Keep SPA routes such as `/share/...` separate from public API routes under `/s/...`. If the frontend uses a separate origin, allow that origin explicitly in the [API CORS configuration](../../src/viewport/main.py); this allowlist is not an environment variable.
 
+The gallery selection `links.csv` export builds `/share/{id}` links from the public base URL of the API request. Prefer a same-origin API. If the API has its own host, route `/share/` on that host to the frontend or redirect it to the frontend origin, preserving the path and query. Verify by opening a link from the exported CSV.
+
 The [same-origin S3 proposal](../plans/PLAN_SAME_ORIGIN_S3_UPLOADS.md) is a plan, not a description of the deployed settings. In particular, the backend currently uses [one `S3_ENDPOINT`](../../src/viewport/s3_utils.py) for S3 calls and presigning. Use an HTTPS endpoint reachable by both the API and browsers, with the correct bucket and deployment-specific credentials. Preserve the signed host (including any nonstandard port), path and query when proxying. Keep the bucket private; verify the browser can read `ETag` from cross-origin multipart PUT responses and check startup logs for bucket CORS errors. See [S3 credentials and recovery](../s3-credentials.md).
 
 ## Configure, migrate and verify
