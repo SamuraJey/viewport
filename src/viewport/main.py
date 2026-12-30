@@ -24,6 +24,7 @@ from viewport.models.db import get_engine
 from viewport.s3_service import AsyncS3Client
 from viewport.services.presigned_cache import PresignedUrlCacheService, set_presigned_cache_service
 from viewport.services.redis_service import RedisService, set_redis_service
+from viewport.services.zip_admission import ZipAdmission
 from viewport.zip_storage import zip_s3_lifespan
 
 # Configure logging for the whole process (uvicorn imports this module when
@@ -72,8 +73,12 @@ async def lifespan(app: FastAPI):
     set_presigned_cache_service(presigned_cache)
     logger.info("Cache services initialized (Redis available: %s)", redis_service.is_available)
 
-    async with zip_s3_lifespan(app):
-        yield
+    app.state.zip_admission = ZipAdmission(redis_service)
+    try:
+        async with zip_s3_lifespan(app):
+            yield
+    finally:
+        del app.state.zip_admission
 
     # Shutdown
     logger.info("Shutting down application...")
@@ -126,7 +131,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Content-Disposition"],
+    expose_headers=["Content-Disposition", "Retry-After", "X-Zip-Queue"],
 )
 
 app.include_router(auth_router)

@@ -34,6 +34,8 @@ from viewport.models.sharelink import ShareScopeType
 from viewport.repositories.gallery_stats import GalleryPhotoStats
 from viewport.services.appearance_preview import _build_project_cover, _date_str
 from viewport.services.redis_service import RedisService
+from viewport.zip_http import PublicZipClient
+from viewport.zip_stream import ZipPermit
 from viewport.zip_utils import build_zip_fallback_name, sanitize_zip_entry_name
 
 pytestmark = pytest.mark.requires_s3
@@ -723,6 +725,9 @@ class TestPublicAPI:
         with pytest.raises(HTTPException) as exc_info:
             await download_all_photos_zip(
                 share_id=uuid4(),
+                zip_wait_id=None,
+                client=PublicZipClient("ip", "visitor"),
+                admission=ZipPermit(MagicMock()),
                 repo=MagicMock(),
                 downloads=MagicMock(),
                 sharelink=SimpleNamespace(scope_type=ShareScopeType.PROJECT.value, project_id=None),
@@ -843,6 +848,115 @@ class TestPublicAPI:
         zip_head_resp = authenticated_client.head(f"/s/{share_id}/download/all")
         assert zip_head_resp.status_code == 204
         assert zip_head_resp.content == b""
+
+    def test_public_zip_wait_id_is_single_use_and_does_not_count_denials(self, authenticated_client: TestClient, gallery_id_fixture: str) -> None:
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"queued", "queued.jpg")
+        share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={})
+        assert share.status_code == 201
+        path = f"/s/{share.json()['id']}/download/all"
+        wait = {"zip_wait_id": str(uuid4())}
+        assert authenticated_client.get(path, params=wait).status_code == 409
+        assert authenticated_client.head(path, params=wait).status_code == 204
+        assert authenticated_client.head(path, params={**wait, "zip_cancel": "true"}).status_code == 204
+        assert authenticated_client.get(path, params=wait).status_code == 409
+
+        wait = {"zip_wait_id": str(uuid4())}
+        assert authenticated_client.head(path, params=wait).status_code == 204
+        with mock_zip_s3(b"queued") as get_object:
+            download = authenticated_client.get(path, params=wait)
+            assert download.status_code == 200
+            assert authenticated_client.get(path, params=wait).status_code == 409
+        get_object.assert_awaited_once()
+        with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+            assert archive.read("queued.jpg") == b"queued"
+        links = authenticated_client.get(f"/galleries/{gallery_id_fixture}/share-links").json()
+        assert links[0]["zip_downloads"] == 1
+
+    def test_public_zip_cancel_budget_is_separate_from_zip_preflight(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport.dependencies import get_zip_admission
+
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"queued", "queued.jpg")
+        share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={})
+        assert share.status_code == 201
+        path = f"/s/{share.json()['id']}/download/all"
+        service = authenticated_client.app.dependency_overrides[get_zip_admission]()
+        limit_rate = service.rate_limit
+
+        async def one_per_minute(key: str, *, limit: int, window_seconds: int) -> int | None:
+            return await limit_rate(key, limit=1, window_seconds=window_seconds)
+
+        monkeypatch.setattr(service, "rate_limit", one_per_minute)
+        params = {"zip_wait_id": str(uuid4()), "zip_cancel": "true"}
+        assert authenticated_client.head(path, params=params).status_code == 204
+        limited = authenticated_client.head(path, params=params)
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+        assert "X-Zip-Queue" not in limited.headers
+        assert authenticated_client.head(path).status_code == 204
+
+    def test_public_zip_rate_limit_precedes_share_lookup(self, authenticated_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport.dependencies import get_zip_admission
+        from viewport.repositories.sharelink_repository import ShareLinkRepository
+
+        service = authenticated_client.app.dependency_overrides[get_zip_admission]()
+        limit_rate = service.rate_limit
+
+        async def one_per_minute(key: str, *, limit: int, window_seconds: int) -> int | None:
+            return await limit_rate(key, limit=1, window_seconds=window_seconds)
+
+        monkeypatch.setattr(service, "rate_limit", one_per_minute)
+        path = f"/s/{uuid4()}/download/all"
+        params = {"zip_wait_id": str(uuid4())}
+        assert authenticated_client.head(path, params=params).status_code == 404
+        lookup = AsyncMock(side_effect=AssertionError("rate-limited request reached share lookup"))
+        monkeypatch.setattr(ShareLinkRepository, "get_sharelink_for_public_access", lookup)
+        rejected = authenticated_client.head(path, params=params)
+        assert rejected.status_code == 429
+        assert "X-Zip-Queue" not in rejected.headers
+
+    def test_public_zip_invalid_project_child_never_enters_queue(self, authenticated_client: TestClient, gallery_id_fixture: str) -> None:
+        project = authenticated_client.post("/projects", json={"name": "ZIP project"})
+        assert project.status_code == 201
+        project_id = project.json()["id"]
+        share = authenticated_client.post(f"/projects/{project_id}/share-links", json={})
+        assert share.status_code == 201
+        url = f"/s/{share.json()['id']}/galleries/{gallery_id_fixture}/download/all"
+        params = {"zip_wait_id": str(uuid4())}
+        response = authenticated_client.head(url, params=params)
+        assert response.status_code == 404
+        assert "X-Zip-Queue" not in response.headers
+        gallery = authenticated_client.post(f"/projects/{project_id}/galleries", json={"name": "Delivery", "project_visibility": "listed"})
+        assert gallery.status_code == 201
+        gallery_id = gallery.json()["id"]
+        upload_photo_via_presigned(authenticated_client, gallery_id, b"photo", "photo.jpg")
+        valid = f"/s/{share.json()['id']}/galleries/{gallery_id}/download/all"
+        assert authenticated_client.head(valid, params=params).status_code == 204
+
+    def test_public_zip_queue_caps_real_owner_across_shares(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport import zip_http
+
+        monkeypatch.setattr(zip_http, "get_auth_rate_limit_settings", lambda: SimpleNamespace(trusted_proxy_cidrs="127.0.0.1/32"))
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"queued", "queued.jpg")
+        held: list[tuple[str, dict[str, str], dict[str, str]]] = []
+        try:
+            for i in range(4):
+                share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={})
+                assert share.status_code == 201
+                path = f"/s/{share.json()['id']}/download/all"
+                headers = {"X-Forwarded-For": f"192.0.2.{i + 1}"}
+                params = {"zip_wait_id": str(uuid4())}
+                result = authenticated_client.head(path, headers=headers, params=params)
+                held.append((path, headers, params))
+                if i < 3:
+                    assert result.status_code == 204
+                else:
+                    assert result.status_code == 429
+                    assert result.headers["X-Zip-Queue"] == "waiting"
+                    assert authenticated_client.head(path, headers=headers).status_code == 204
+        finally:
+            for path, headers, params in held:
+                cancelled = authenticated_client.head(path, headers=headers, params={**params, "zip_cancel": "true"})
+                assert cancelled.status_code == 204
 
     def test_password_header_rejects_bcrypt_truncation_bypass(
         self,

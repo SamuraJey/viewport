@@ -7,6 +7,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { MAX_UPLOAD_FILE_SIZE_BYTES, MAX_UPLOAD_FILE_SIZE_MB } from '../../constants/upload';
 import type { UploadPreparedFile } from '../../types';
 import type { DownloadEstimate, DownloadOptions } from '../../types/download';
+import { AxiosError, AxiosHeaders } from 'axios';
 
 const originalOptions: DownloadOptions = { quality: 'original', includeVideos: true };
 const readyEstimate: DownloadEstimate = {
@@ -14,6 +15,7 @@ const readyEstimate: DownloadEstimate = {
   original_size_bytes: 30_000_000, publication_size_bytes: 20_700_000,
   publication_pending_count: 0,
 };
+const wait = { signal: new AbortController().signal, onWaiting: () => {} };
 
 vi.mock('../../lib/demoMode', () => ({
   isDemoModeEnabled: vi.fn(() => false),
@@ -174,8 +176,8 @@ describe('photoService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(isDemoModeEnabled).mockReturnValue(false);
-    vi.mocked(api.get).mockResolvedValue({ data: readyEstimate });
-    vi.mocked(api.post).mockResolvedValue({ data: readyEstimate });
+    vi.mocked(api.get).mockResolvedValue({ data: readyEstimate, headers: {} });
+    vi.mocked(api.post).mockResolvedValue({ data: readyEstimate, headers: {} });
     useAuthStore.setState({
       user: null,
       tokens: {
@@ -268,11 +270,11 @@ describe('photoService', () => {
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
     vi.mocked(api.get).mockImplementationOnce(async () => {
       useAuthStore.setState({ tokens: { access_token: 'refreshed', refresh_token: 'refresh' } });
-      return { data: readyEstimate };
+      return { data: readyEstimate, headers: {} };
     });
     await photoService.downloadGalleryZip('gallery-1', {
       quality: 'publication', includeVideos: false,
-    });
+    }, wait);
     expect(submit).toHaveBeenCalledTimes(1);
     const form = document.querySelector('form')!;
     const url = new URL(form.action, document.baseURI);
@@ -285,14 +287,51 @@ describe('photoService', () => {
 
   it('preserves selected IDs in repeated form fields after JSON estimate preflight', async () => {
     vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
-    await photoService.downloadSelectedPhotosZip('gallery-1', ['photo-2', 'photo-1'], originalOptions);
+    vi.mocked(api.post).mockResolvedValueOnce({ data: readyEstimate, headers: {} });
+    await photoService.downloadSelectedPhotosZip('gallery-1', ['photo-2', 'photo-1'], originalOptions, {
+      signal: new AbortController().signal, onWaiting: vi.fn(),
+    });
+    const [estimatePath, estimateBody, estimateConfig] = vi.mocked(api.post).mock.calls[0];
     const fields = document.querySelectorAll<HTMLInputElement>('form [name="photo_ids"]');
     expect(Array.from(fields, (field) => field.value)).toEqual(['photo-2', 'photo-1']);
-    expect(api.post).toHaveBeenCalledWith(
-      '/galleries/gallery-1/download/selected/estimate',
-      { photo_ids: ['photo-2', 'photo-1'] },
-      { params: new URLSearchParams({ include_videos: 'true' }) },
-    );
+    expect(estimatePath).toBe('/galleries/gallery-1/download/selected/estimate');
+    expect(estimateBody).toEqual({ photo_ids: ['photo-2', 'photo-1'] });
+    const params = estimateConfig?.params as URLSearchParams;
+    const formUrl = new URL(document.querySelector('form')!.action);
+    expect(params.get('include_videos')).toBe('true');
+    expect(params.get('zip_wait_id')).toBeTruthy();
+    expect(formUrl.searchParams.get('zip_wait_id')).toBe(params.get('zip_wait_id'));
+  });
+
+  it('cancels the same selected ZIP wait without submitting a form or polling again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
+    const waiting = new AxiosError('Busy', undefined, undefined, undefined, {
+      status: 429, headers: AxiosHeaders.from({ 'x-zip-queue': 'waiting', 'retry-after': '3' }),
+    } as never);
+    vi.mocked(api.post).mockRejectedValueOnce(waiting).mockResolvedValueOnce({ status: 204, headers: {} });
+    const controller = new AbortController();
+    const onWaiting = vi.fn();
+    try {
+      const download = photoService.downloadSelectedPhotosZip('gallery-1', ['photo-2'], originalOptions, {
+        signal: controller.signal, onWaiting,
+      });
+      const stopped = download.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onWaiting).toHaveBeenCalledOnce();
+      controller.abort();
+      expect(await stopped).toMatchObject({ name: 'AbortError' });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(api.post).toHaveBeenCalledTimes(2);
+      const [[path, body, poll], [cancelPath, cancelBody, cancel]] = vi.mocked(api.post).mock.calls;
+      expect(cancelPath).toBe(path);
+      expect(cancelBody).toEqual(body);
+      expect(cancel?.params.get('zip_wait_id')).toBe(poll?.params.get('zip_wait_id'));
+      expect(cancel?.params.get('zip_cancel')).toBe('true');
+      expect(submit).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('submits a single photo with quality but without an archive-only video flag', async () => {
@@ -317,13 +356,13 @@ describe('photoService', () => {
 
   it('requires authentication after a successful estimate', async () => {
     useAuthStore.setState({ user: null, tokens: null, isAuthenticated: false });
-    await expect(photoService.downloadGalleryZip('gallery-1', originalOptions)).rejects.toThrow('Not authenticated');
+    await expect(photoService.downloadGalleryZip('gallery-1', originalOptions, wait)).rejects.toThrow('Not authenticated');
   });
 
   it('never submits a browser form when estimate preflight rejects pending rotations', async () => {
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
     vi.mocked(api.get).mockRejectedValueOnce(new Error('Photo rotations are still saving'));
-    await expect(photoService.downloadGalleryZip('gallery-1', originalOptions)).rejects.toThrow('still saving');
+    await expect(photoService.downloadGalleryZip('gallery-1', originalOptions, wait)).rejects.toThrow('still saving');
     expect(submit).not.toHaveBeenCalled();
   });
 
@@ -331,12 +370,12 @@ describe('photoService', () => {
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
     vi.mocked(api.post).mockResolvedValue({ data: {
       ...readyEstimate, publication_size_bytes: null, publication_pending_count: 1,
-    } });
+    }, headers: {} });
     await expect(photoService.downloadSelectedPhotosZip('gallery-1', ['photo-1'], {
       quality: 'publication', includeVideos: false,
-    })).rejects.toThrow('Publication files are not ready');
+    }, wait)).rejects.toThrow('Publication files are not ready');
     expect(submit).not.toHaveBeenCalled();
-    await photoService.downloadSelectedPhotosZip('gallery-1', ['photo-1'], originalOptions);
+    await photoService.downloadSelectedPhotosZip('gallery-1', ['photo-1'], originalOptions, wait);
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
@@ -344,10 +383,10 @@ describe('photoService', () => {
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
     vi.mocked(api.get).mockResolvedValue({ data: {
       ...readyEstimate, image_count: 0, video_count: 0, original_size_bytes: 0,
-    } });
+    }, headers: {} });
     await expect(photoService.downloadGalleryZip('gallery-1', {
       quality: 'original', includeVideos: false,
-    })).rejects.toThrow('No photos found');
+    }, wait)).rejects.toThrow('No photos found');
     expect(submit).not.toHaveBeenCalled();
   });
 
@@ -1140,7 +1179,7 @@ describe('photoService', () => {
       .mockReturnValue('blob:demo-download-url');
     const revokeObjectURLSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 
-    await photoService.downloadGalleryZip('demo-gallery-fashion', originalOptions);
+    await photoService.downloadGalleryZip('demo-gallery-fashion', originalOptions, wait);
 
     expect(submitSpy).not.toHaveBeenCalled();
     expect(createObjectURLSpy).toHaveBeenCalled();

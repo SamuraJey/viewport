@@ -459,7 +459,7 @@ describe('GalleryPage', () => {
     expect(screen.getByRole('button', { name: /Download \(1\)/ })).toBeInTheDocument();
     expect(photoService.downloadSelectedPhotosZip).toHaveBeenCalledWith('1', ['photo1'], {
       quality: 'original', includeVideos: true,
-    });
+    }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   it('requests publication files from the overflow menu after confirmation and reports counts', async () => {

@@ -19,12 +19,20 @@ from typing import Any
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.asyncio import ConnectionPool, Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
 from redis.commands.core import AsyncScript
-from redis.exceptions import MaxConnectionsError, RedisError
+from redis.exceptions import AuthenticationError, MaxConnectionsError, RedisError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from viewport.services.zip_admission_script import ZIP_ADMISSION_SCRIPT
 from viewport.storage_metrics import redis_operation
 
 logger = logging.getLogger(__name__)
+_REDIS_DEADLINE = 1.0
+_RECONNECT_DELAY = 5.0
+_NO_REDIS_RETRY = Retry(NoBackoff(), 0)
 
 
 FIXED_WINDOW_INCREMENT_SCRIPT = """
@@ -155,6 +163,13 @@ class FixedWindowIncrement:
     retry_after: int
 
 
+class ZipAdmissionUnavailableError(Exception):
+    """A shared admission transition was not confirmed."""
+
+    def __init__(self, *, confirmed_outage: bool = False) -> None:
+        self.confirmed_outage = confirmed_outage
+
+
 class RedisService:
     """Redis service with graceful degradation and clean interface.
 
@@ -194,12 +209,14 @@ class RedisService:
         self._client = client
         self._pool = pool
         self._available = available
+        self._confirmed_outage = not available
         self._settings = settings
         self._reconnect_lock = asyncio.Lock()
         self._next_reconnect_at = 0.0
         self._fixed_window_script: AsyncScript | None = None
         self._set_if_absent_script: AsyncScript | None = None
         self._set_if_value_script: AsyncScript | None = None
+        self._zip_admission_script: AsyncScript | None = None
 
     @classmethod
     async def create(cls, settings: RedisSettings | None = None) -> "RedisService":
@@ -226,29 +243,25 @@ class RedisService:
             )
             client = Redis(connection_pool=pool)
 
-            # Test connection
+            # This dedicated fresh connection/PING cannot have sent an application write.
             with redis_operation("ping"):
-                await client.ping()  # type: ignore[misc]
+                async with asyncio.timeout(_REDIS_DEADLINE):
+                    await client.ping()  # type: ignore[misc]
             logger.info("Redis connection established successfully")
 
             return cls(client, pool, available=True, settings=resolved_settings)
 
-        except RedisError as e:
+        except Exception as e:
             logger.warning("Redis unavailable, operating in degraded mode: %s", e)
             if client is not None:
                 try:
-                    await client.aclose(close_connection_pool=True)
+                    async with asyncio.timeout(_REDIS_DEADLINE):
+                        await client.aclose(close_connection_pool=True)
                 except Exception as close_error:
                     logger.debug("Failed to close unavailable Redis client: %s", close_error)
-            return cls(None, None, available=False, settings=resolved_settings)
-        except Exception as e:
-            logger.warning("Failed to connect to Redis, operating in degraded mode: %s", e)
-            if client is not None:
-                try:
-                    await client.aclose(close_connection_pool=True)
-                except Exception as close_error:
-                    logger.debug("Failed to close unavailable Redis client: %s", close_error)
-            return cls(None, None, available=False, settings=resolved_settings)
+            degraded = cls(None, None, available=False, settings=resolved_settings)
+            degraded._confirmed_outage = isinstance(e, (RedisConnectionError, RedisTimeoutError, TimeoutError)) and not isinstance(e, (AuthenticationError, MaxConnectionsError))
+            return degraded
 
     @property
     def is_available(self) -> bool:
@@ -270,9 +283,11 @@ class RedisService:
             self._pool = None
             self._available = False
             self._settings = None
+            self._confirmed_outage = False
             self._fixed_window_script = None
             self._set_if_absent_script = None
             self._set_if_value_script = None
+            self._zip_admission_script = None
 
     async def ping(self) -> bool:
         """Ping Redis to check connection."""
@@ -343,8 +358,7 @@ class RedisService:
             return None
         except RedisError as exc:
             logger.warning("Redis reservation failed for key %s: %s", key, exc)
-            self._available = False
-            self._next_reconnect_at = time.monotonic() + 5.0
+            self._mark_unavailable(client)
             return None
 
     async def set_if_value(self, key: str, expected_value: str, value: str, *, ex: int) -> bool:
@@ -443,7 +457,8 @@ class RedisService:
                 script = client.register_script(FIXED_WINDOW_INCREMENT_SCRIPT)
                 self._fixed_window_script = script
             with redis_operation("fixed_window_increment") as attempt:
-                result = await script(keys=(key,), args=(window_seconds,), client=client)
+                async with asyncio.timeout(_REDIS_DEADLINE):
+                    result = await script(keys=(key,), args=(window_seconds,), client=client)
                 if not isinstance(result, (list, tuple)) or len(result) != 2:
                     attempt.outcome = "error"
                     logger.warning("Redis fixed-window script returned an invalid result for key %s", key)
@@ -451,11 +466,48 @@ class RedisService:
                 return FixedWindowIncrement(count=int(result[0]), retry_after=max(int(result[1]), 1))
         except MaxConnectionsError:
             return None
-        except (RedisError, TypeError, ValueError) as e:
+        except (RedisError, TimeoutError, TypeError, ValueError) as e:
             logger.warning("Redis fixed-window increment failed for key %s: %s", key, e)
-            self._available = False
-            self._next_reconnect_at = time.monotonic() + 5.0
+            self._mark_unavailable(client)
             return None
+
+    async def zip_admission_transition(self, key: str, ticket_key: str, *args: str) -> str:
+        """Run exactly one admission operation; never fall back on an ambiguous write."""
+        if not self.is_available:
+            await self._reconnect_if_due()
+        client = self._client
+        if not self.is_available or client is None:
+            raise ZipAdmissionUnavailableError(confirmed_outage=self._confirmed_outage)
+        try:
+            async with asyncio.timeout(_REDIS_DEADLINE):
+                if self._zip_admission_script is None:
+                    self._zip_admission_script = client.register_script(ZIP_ADMISSION_SCRIPT)
+                with redis_operation("zip_admission"):
+                    async with client.client() as single:
+                        connection = single.connection
+                        assert connection is not None
+                        retry, connection.retry = connection.retry, _NO_REDIS_RETRY
+                        try:
+                            result = await self._zip_admission_script(keys=(key, ticket_key), args=args, client=single)
+                        finally:
+                            connection.retry = retry
+                    value = self._coerce_text(result)
+                    if value is None:
+                        raise ZipAdmissionUnavailableError
+                return value
+        except MaxConnectionsError as exc:
+            raise ZipAdmissionUnavailableError from exc
+        except (RedisError, TimeoutError) as exc:
+            logger.warning("Redis ZIP admission unavailable; shared limits are degraded")
+            self._mark_unavailable(client)
+            raise ZipAdmissionUnavailableError from exc
+
+    def _mark_unavailable(self, client: Redis | None) -> None:
+        # A write failure is ambiguous; only a new connection/PING may confirm an outage.
+        if self._client is client and self._available:
+            self._available = False
+            self._confirmed_outage = False
+            self._next_reconnect_at = time.monotonic() + _RECONNECT_DELAY
 
     async def _reconnect_if_due(self) -> None:
         """Retry a failed startup/connection so fallback is not permanent."""
@@ -466,9 +518,10 @@ class RedisService:
         async with self._reconnect_lock:
             if self.is_available or self._settings is None or time.monotonic() < self._next_reconnect_at:
                 return
-            self._next_reconnect_at = time.monotonic() + 5.0
+            self._next_reconnect_at = time.monotonic() + _RECONNECT_DELAY
             replacement = await type(self).create(self._settings)
             if not replacement.is_available:
+                self._confirmed_outage = replacement._confirmed_outage
                 return
 
             old_client = self._client
@@ -477,14 +530,17 @@ class RedisService:
             self._fixed_window_script = None
             self._set_if_absent_script = None
             self._set_if_value_script = None
+            self._zip_admission_script = None
             self._available = True
+            self._confirmed_outage = False
             self._next_reconnect_at = 0.0
             replacement._client = None
             replacement._pool = None
             replacement._available = False
             if old_client is not None:
                 try:
-                    await old_client.aclose(close_connection_pool=True)
+                    async with asyncio.timeout(_REDIS_DEADLINE):
+                        await old_client.aclose(close_connection_pool=True)
                 except Exception as exc:
                     logger.debug("Failed to close stale Redis client during reconnect: %s", exc)
             logger.info("Redis connection restored after degraded startup/runtime state")

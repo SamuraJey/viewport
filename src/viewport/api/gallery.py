@@ -1,5 +1,6 @@
 import logging
 import uuid
+from functools import partial
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import ValidationError
@@ -8,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from viewport.auth_utils import get_current_user, get_current_user_for_download
 from viewport.background_tasks import delete_gallery_data_task
-from viewport.dependencies import get_download_repository, get_gallery_repository, get_project_repository
+from viewport.dependencies import get_download_repository, get_gallery_repository, get_project_repository, get_zip_admission
 from viewport.dependencies import get_s3_client as get_async_s3_client
 from viewport.models.gallery import MediaType, PhotoUploadStatus
 from viewport.models.gallery import ProjectVisibility as GalleryProjectVisibility
@@ -32,8 +33,9 @@ from viewport.schemas.gallery import (
     SortOrder,
 )
 from viewport.schemas.photo import DownloadSelectedPhotosRequest, GalleryPhotoResponse
-from viewport.zip_metrics import measure_zip_preparation
-from viewport.zip_stream import build_zip_response, check_zip_availability
+from viewport.services.zip_admission import ZipAdmission
+from viewport.zip_http import ZipCancel, ZipWaitId, bind_zip_request, owner_zip_identity, prepare_admitted_zip, rate_owner_zip_download, zip_preflight, zip_request_permit
+from viewport.zip_stream import ZipPermit, build_zip_response
 
 router = APIRouter(prefix="/galleries", tags=["galleries"])
 logger = logging.getLogger(__name__)
@@ -389,25 +391,60 @@ async def _parse_selected_photos_request(request: Request) -> DownloadSelectedPh
 @router.get("/{gallery_id}/download/all/estimate", response_model=DownloadEstimateResponse)
 async def estimate_gallery_download(
     gallery_id: uuid.UUID,
+    response: Response,
+    quality: DownloadQuality = DownloadQuality.ORIGINAL,
+    zip_wait_id: ZipWaitId = None,
+    zip_cancel: ZipCancel = False,
     include_videos: bool = True,
     repo: DownloadRepository = Depends(get_download_repository),
+    service: ZipAdmission = Depends(get_zip_admission),
     current_user: User = Depends(get_current_user),
-) -> DownloadEstimateResponse:
-    check_zip_availability(scope="owner", subject_id=current_user.id)
-    return await repo.estimate(DownloadScope(gallery_id=gallery_id, owner_id=current_user.id), include_videos=include_videos)
+) -> DownloadEstimateResponse | Response:
+    scope = DownloadScope(gallery_id=gallery_id, owner_id=current_user.id)
+    result = await zip_preflight(
+        service,
+        bind_zip_request(owner_zip_identity(current_user.id), zip_wait_id, scope, quality, include_videos),
+        zip_wait_id,
+        cancel=zip_cancel,
+        response=response,
+        validate=partial(_estimate_owner_zip, repo, scope, quality, include_videos, validate_quality=zip_wait_id is not None),
+    )
+    return result if result is not None else Response(status_code=204, headers=response.headers)
 
 
 @router.post("/{gallery_id}/download/selected/estimate", response_model=DownloadEstimateResponse)
 async def estimate_selected_download(
     gallery_id: uuid.UUID,
     request: DownloadSelectedPhotosRequest,
+    response: Response,
+    quality: DownloadQuality = DownloadQuality.ORIGINAL,
+    zip_wait_id: ZipWaitId = None,
+    zip_cancel: ZipCancel = False,
     include_videos: bool = True,
     repo: DownloadRepository = Depends(get_download_repository),
+    service: ZipAdmission = Depends(get_zip_admission),
     current_user: User = Depends(get_current_user),
-) -> DownloadEstimateResponse:
-    check_zip_availability(scope="owner", subject_id=current_user.id)
+) -> DownloadEstimateResponse | Response:
     scope = DownloadScope(gallery_id=gallery_id, owner_id=current_user.id, selected_ids=request.photo_ids)
-    return await repo.estimate(scope, include_videos=include_videos)
+    result = await zip_preflight(
+        service,
+        bind_zip_request(owner_zip_identity(current_user.id), zip_wait_id, scope, quality, include_videos),
+        zip_wait_id,
+        cancel=zip_cancel,
+        response=response,
+        validate=partial(_estimate_owner_zip, repo, scope, quality, include_videos, validate_quality=zip_wait_id is not None),
+    )
+    return result if result is not None else Response(status_code=204, headers=response.headers)
+
+
+async def _estimate_owner_zip(repo: DownloadRepository, scope: DownloadScope, quality: DownloadQuality, include_videos: bool, *, validate_quality: bool) -> DownloadEstimateResponse:
+    estimate = await repo.estimate(scope, include_videos=include_videos)
+    if validate_quality:
+        if not estimate.image_count and not estimate.video_count:
+            raise HTTPException(404, "No photos found")
+        if quality == DownloadQuality.PUBLICATION and estimate.publication_pending_count:
+            raise HTTPException(409, "Publication files are not ready")
+    return estimate
 
 
 @router.post("/{gallery_id}/download/all")
@@ -415,18 +452,21 @@ async def download_gallery_zip(
     gallery_id: uuid.UUID,
     quality: DownloadQuality = DownloadQuality.ORIGINAL,
     include_videos: bool = True,
+    zip_wait_id: ZipWaitId = None,
+    admission: ZipPermit = Depends(zip_request_permit, scope="request"),
     repo: DownloadRepository = Depends(get_download_repository),
     current_user: User = Depends(get_current_user_for_download),
 ) -> Response:
-    with measure_zip_preparation("owner"):
-        check_zip_availability(scope="owner", subject_id=current_user.id)
-        scope = DownloadScope(gallery_id=gallery_id, owner_id=current_user.id)
+    scope = DownloadScope(gallery_id=gallery_id, owner_id=current_user.id)
+    identity = bind_zip_request(owner_zip_identity(current_user.id), zip_wait_id, scope, quality, include_videos)
+    await rate_owner_zip_download(admission.service, identity)
+    async with prepare_admitted_zip(admission, identity, zip_wait_id):
         archive = await repo.entries(scope, quality=quality, include_videos=include_videos)
     suffix = "_publication" if quality == DownloadQuality.PUBLICATION else ""
     return build_zip_response(
         archive.entries,
-        scope="owner",
-        subject_id=current_user.id,
+        identity=identity,
+        admission=admission,
         headers={"Content-Disposition": f'attachment; filename="gallery_{gallery_id}{suffix}.zip"'},
     )
 
@@ -434,21 +474,26 @@ async def download_gallery_zip(
 @router.post("/{gallery_id}/download/selected")
 async def download_selected_photos_zip(
     gallery_id: uuid.UUID,
+    request: Request,
     quality: DownloadQuality = DownloadQuality.ORIGINAL,
     include_videos: bool = True,
-    parsed_request: DownloadSelectedPhotosRequest = Depends(_parse_selected_photos_request),
+    zip_wait_id: ZipWaitId = None,
+    admission: ZipPermit = Depends(zip_request_permit, scope="request"),
     repo: DownloadRepository = Depends(get_download_repository),
     current_user: User = Depends(get_current_user_for_download),
 ) -> Response:
-    with measure_zip_preparation("owner"):
-        check_zip_availability(scope="owner", subject_id=current_user.id)
-        scope = DownloadScope(gallery_id=gallery_id, owner_id=current_user.id, selected_ids=parsed_request.photo_ids)
+    identity = owner_zip_identity(current_user.id)
+    await rate_owner_zip_download(admission.service, identity)
+    parsed_request = await _parse_selected_photos_request(request)
+    scope = DownloadScope(gallery_id=gallery_id, owner_id=current_user.id, selected_ids=parsed_request.photo_ids)
+    identity = bind_zip_request(identity, zip_wait_id, scope, quality, include_videos)
+    async with prepare_admitted_zip(admission, identity, zip_wait_id):
         archive = await repo.entries(scope, quality=quality, include_videos=include_videos)
     suffix = "_publication" if quality == DownloadQuality.PUBLICATION else ""
     return build_zip_response(
         archive.entries,
-        scope="owner",
-        subject_id=current_user.id,
+        identity=identity,
+        admission=admission,
         headers={"Content-Disposition": f'attachment; filename="gallery_{gallery_id}_selected{suffix}.zip"'},
     )
 

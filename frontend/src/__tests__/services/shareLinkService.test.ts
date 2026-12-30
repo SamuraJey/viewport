@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { shareLinkService } from '../../services/shareLinkService';
 import { api, publicApi } from '../../lib/api';
+import { AxiosError, AxiosHeaders } from 'axios';
 
 vi.mock('../../lib/api', () => ({
   api: {
@@ -24,6 +25,7 @@ vi.mock('../../lib/api', () => ({
 describe('shareLinkService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(publicApi.head).mockReset();
   });
 
   it('fetches share links', async () => {
@@ -198,23 +200,122 @@ describe('shareLinkService', () => {
     expect(result).toEqual({ selected: true, selected_count: 1 });
   });
 
-  it('uses the same quality and video options for HEAD and browser ZIP navigation', async () => {
+  it('waits for public ZIP capacity before navigating with the reserved ID', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     let browserUrl = '';
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       browserUrl = this.href;
     });
-    vi.mocked(publicApi.head).mockResolvedValue({ status: 204 });
-    await shareLinkService.downloadSharedGalleryZip('share123', {
-      quality: 'publication', includeVideos: false,
+    const waiting = new AxiosError('Busy', undefined, undefined, undefined, {
+      status: 503, headers: AxiosHeaders.from({ 'x-zip-queue': 'waiting', 'retry-after': '3' }),
+    } as never);
+    vi.mocked(publicApi.head).mockRejectedValueOnce(waiting).mockResolvedValueOnce({ status: 204, headers: {} } as never);
+    const wait = { signal: new AbortController().signal, onWaiting: vi.fn() };
+    try {
+      const download = shareLinkService.downloadSharedGalleryZip('share123', {
+        quality: 'publication', includeVideos: false,
+      }, wait);
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(wait.onWaiting).toHaveBeenCalledOnce();
+      expect(publicApi.head).toHaveBeenCalledTimes(1);
+      expect(click).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await download;
+      const [[headPath], [retryPath]] = vi.mocked(publicApi.head).mock.calls;
+      const headUrl = new URL(`/api${headPath}`, document.baseURI);
+      expect(retryPath).toBe(headPath);
+      expect(click).toHaveBeenCalledOnce();
+      expect(browserUrl).toBe(headUrl.href);
+      expect(headUrl.searchParams.get('zip_wait_id')).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+      expect(headUrl.searchParams.get('quality')).toBe('publication');
+      expect(headUrl.searchParams.get('include_videos')).toBe('false');
+      expect(api.get).not.toHaveBeenCalled();
+      expect(publicApi.get).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the project gallery scope without a UUID for confirmed local admission', async () => {
+    let browserUrl = '';
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      browserUrl = this.href;
     });
-    const headPath = vi.mocked(publicApi.head).mock.calls[0][0]!;
-    const headUrl = new URL(`/api${headPath}`, document.baseURI);
-    expect(browserUrl).toBe(headUrl.href);
-    expect(headUrl.searchParams.get('quality')).toBe('publication');
-    expect(headUrl.searchParams.get('include_videos')).toBe('false');
-    expect(api.get).not.toHaveBeenCalled();
-    expect(publicApi.get).not.toHaveBeenCalled();
-    click.mockRestore();
+    vi.mocked(publicApi.head).mockResolvedValueOnce({ status: 204, headers: { 'x-zip-queue': 'local' } } as never);
+    try {
+      await shareLinkService.downloadSharedProjectGalleryZip('share123', 'gallery2', {
+        quality: 'original', includeVideos: true,
+      }, { signal: new AbortController().signal, onWaiting: vi.fn() });
+      const headPath = vi.mocked(publicApi.head).mock.calls[0][0];
+      const url = new URL(browserUrl);
+      expect(headPath).toContain('/s/share123/galleries/gallery2/download/all?quality=original&include_videos=true&zip_wait_id=');
+      expect(url.pathname).toBe('/api/s/share123/galleries/gallery2/download/all');
+      expect(url.searchParams.has('zip_wait_id')).toBe(false);
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  it('does not downgrade a queued public ZIP to local-only admission', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const waiting = new AxiosError('Busy', undefined, undefined, undefined, {
+      status: 503, headers: AxiosHeaders.from({ 'x-zip-queue': 'waiting', 'retry-after': '3' }),
+    } as never);
+    const head = vi.mocked(publicApi.head);
+    head.mockRejectedValueOnce(waiting)
+      .mockResolvedValueOnce({ status: 204, headers: { 'x-zip-queue': 'local' } } as never)
+      .mockResolvedValueOnce({ status: 204, headers: {} } as never);
+    try {
+      const wait = { signal: new AbortController().signal, onWaiting: vi.fn() };
+      const result = shareLinkService.downloadSharedGalleryZip('share123', {
+        quality: 'original', includeVideos: true,
+      }, wait).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await result).toMatchObject({ message: 'Your ZIP could not start. Try downloading again.' });
+      expect(wait.onWaiting).toHaveBeenCalledOnce();
+      expect(head).toHaveBeenCalledTimes(3);
+      const [[path], [retry], [cancel]] = head.mock.calls;
+      expect(retry).toBe(path);
+      expect(cancel).toBe(`${path}&zip_cancel=true`);
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry an unmarked 429 even when it includes Retry-After', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const limited = new AxiosError('Too many requests', undefined, undefined, undefined, {
+      status: 429, headers: AxiosHeaders.from({ 'retry-after': '3' }),
+    } as never);
+    vi.mocked(publicApi.head).mockRejectedValueOnce(limited);
+    try {
+      await expect(shareLinkService.downloadSharedGalleryZip('share123', {
+        quality: 'original', includeVideos: true,
+      }, { signal: new AbortController().signal, onWaiting: vi.fn() })).rejects.toBe(limited);
+      expect(publicApi.head).toHaveBeenCalledOnce();
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  it('preserves the server detail and retry interval on an unqueued ZIP failure', async () => {
+    const data = { detail: [{ msg: 'Archive capacity is reserved for pending jobs.' }] };
+    vi.mocked(publicApi.head).mockRejectedValueOnce(new AxiosError('Request failed with status code 503', undefined, undefined, undefined, {
+      status: 503, data, headers: AxiosHeaders.from({ 'retry-after': '7' }),
+    } as never));
+    const wait = { signal: new AbortController().signal, onWaiting: vi.fn() };
+    await expect(shareLinkService.downloadSharedGalleryZip('share123', {
+      quality: 'original', includeVideos: true,
+    }, wait)).rejects.toMatchObject({
+      statusCode: 503, message: 'Archive capacity is reserved for pending jobs.', data, retryAfterSeconds: 7,
+    });
+    expect(publicApi.head).toHaveBeenCalledOnce();
+    expect(wait.onWaiting).not.toHaveBeenCalled();
   });
 
   it('does not navigate when public access preflight fails', async () => {

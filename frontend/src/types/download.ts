@@ -5,6 +5,11 @@ export interface DownloadOptions {
   includeVideos: boolean;
 }
 
+export interface ZipWait {
+  signal: AbortSignal;
+  onWaiting: () => void;
+}
+
 export interface DownloadEstimate {
   image_count: number;
   video_count: number;

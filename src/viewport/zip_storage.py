@@ -14,10 +14,10 @@ from fastapi import FastAPI
 from starlette.types import Scope
 
 from viewport.s3_utils import get_s3_settings
+from viewport.services.zip_admission import MAX_ACTIVE_ZIPS
 from viewport.zip_metrics import ZIP_S3_GET, ZIP_S3_READ
 
 # One current object and at most one prefetched object per admitted ZIP.
-MAX_ACTIVE_ZIPS = 8
 _READ_SIZE = 1024 * 1024
 _RESUME_ATTEMPTS = 2
 _GET_TIMEOUT = 20

@@ -14,61 +14,104 @@ from starlette.responses import Response
 from starlette.types import Message, Receive, Scope, Send
 
 from viewport.s3_utils import get_s3_settings
-from viewport.zip_metrics import ZIP_ACTIVE, ZIP_ATTEMPTS, ZIP_BYTES, ZIP_DURATION, ZIP_FILES, ZIP_OUTCOMES, ZipOutcome, ZipScope
-from viewport.zip_storage import MAX_ACTIVE_ZIPS, ZipObject, ZipS3Client, get_zip_s3_client
+from viewport.services.zip_admission import ZipAdmission, ZipAdmissionError, ZipGroup, ZipIdentity, ZipLease
+from viewport.zip_metrics import ZIP_ACTIVE, ZIP_ATTEMPTS, ZIP_BYTES, ZIP_DURATION, ZIP_FILES, ZIP_OUTCOMES, ZipOutcome
+from viewport.zip_storage import ZipObject, ZipS3Client, get_zip_s3_client
 
 if TYPE_CHECKING:
     from viewport.downloads import DownloadEntry
 
 
-_SUBJECT_LIMIT = 2
-_RETRY_AFTER_SECONDS = "5"
+_SEND_TIMEOUT = 30
+_PROGRESS_TIMEOUT = 120
+_LEASE_RENEW_INTERVAL = 10
 _COALESCE_SIZE = 64 * 1024
 _MAX_COALESCE_DELAY = 0.1
 _admission_lock = Lock()
-_active = 0
-_active_by_subject: dict[tuple[ZipScope, UUID], int] = {}
+_active: dict[str, int] = {}
 
 
 class _AdmissionError(HTTPException):
-    def __init__(self, outcome: ZipOutcome, status: int, detail: str) -> None:
-        super().__init__(status, detail, headers={"Retry-After": _RETRY_AFTER_SECONDS, "Cache-Control": "no-store"})
-        self.outcome = outcome
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(status, detail, headers={"Retry-After": "5", "Cache-Control": "no-store"})
 
 
-def _check(subject_count: int) -> None:
-    if subject_count >= _SUBJECT_LIMIT:
-        raise _AdmissionError("subject_busy", 429, "Too many active ZIP downloads for this owner or share")
-    if _active >= MAX_ACTIVE_ZIPS:
-        raise _AdmissionError("process_busy", 503, "ZIP downloads are busy; try again shortly")
+def _check_process_limits(groups: tuple[ZipGroup, ...]) -> None:
+    for group in groups:
+        if _active.get(group.key, 0) >= group.active_cap:
+            if group.busy:
+                raise _AdmissionError(503, "ZIP downloads are busy; try again shortly")
+            raise _AdmissionError(429, "Too many active ZIP downloads for this requester or share")
 
 
-def check_zip_availability(*, scope: ZipScope, subject_id: UUID) -> None:
-    """Advisory check for browser preflight; the download still acquires atomically."""
+def check_local_zip_capacity(identity: ZipIdentity) -> None:
     with _admission_lock:
-        _check(_active_by_subject.get((scope, subject_id), 0))
+        _check_process_limits(identity.groups())
 
 
-def _acquire(subject: tuple[ZipScope, UUID]) -> None:
-    global _active
-    with _admission_lock:
-        count = _active_by_subject.get(subject, 0)
-        _check(count)
-        _active_by_subject[subject] = count + 1
-        _active += 1
+class ZipPermit:
+    """One request owns local and shared limits from preparation through ASGI cleanup."""
 
+    def __init__(self, service: ZipAdmission) -> None:
+        self.service = service
+        self._keys: tuple[str, ...] = ()
+        self.lease: ZipLease | None = None
+        self._acquired_at = 0.0
 
-def _release(subject: tuple[ZipScope, UUID]) -> None:
-    global _active
-    with _admission_lock:
-        if _active_by_subject[subject] == 1:
-            del _active_by_subject[subject]
-        else:
-            _active_by_subject[subject] -= 1
-        _active -= 1
+    async def acquire(self, identity: ZipIdentity, wait_id: UUID | None = None) -> None:
+        ZIP_ATTEMPTS.labels(identity.scope).inc()
+        groups = identity.groups()
+        try:
+            with _admission_lock:
+                _check_process_limits(groups)
+                self._keys = tuple(group.key for group in groups)
+                for key in self._keys:
+                    _active[key] = _active.get(key, 0) + 1
+            self._acquired_at = time.monotonic()
+            self.lease = await self.service.acquire(identity, wait_id)
+        except BaseException as exc:
+            if isinstance(exc, (_AdmissionError, ZipAdmissionError)):
+                outcome = "subject_busy" if exc.status_code == 429 else "process_busy" if exc.status_code == 503 else "invalid_wait"
+                ZIP_OUTCOMES.labels(identity.scope, outcome).inc()
+            await self.close()
+            raise
+
+    def renewal_delay(self) -> float:
+        return max(0.0, self._acquired_at + _LEASE_RENEW_INTERVAL - time.monotonic())
+
+    async def renew(self) -> bool:
+        lease = self.lease
+        assert lease is not None
+        now = time.monotonic()
+        if not await lease.renew():
+            return False
+        self._acquired_at = now
+        return True
+
+    async def close(self) -> None:
+        keys, self._keys = self._keys, ()
+        if keys:
+            with _admission_lock:
+                for key in keys:
+                    if _active[key] == 1:
+                        del _active[key]
+                    else:
+                        _active[key] -= 1
+        lease, self.lease = self.lease, None
+        if lease is not None:
+            with anyio.move_on_after(2, shield=True):
+                await lease.release()
 
 
 class _ClientDisconnectedError(Exception):
+    pass
+
+
+class _ZipProgressError(RuntimeError):
+    pass
+
+
+class _ZipSendTimeoutError(_ZipProgressError):
     pass
 
 
@@ -77,13 +120,23 @@ class _Transfer:
     disconnected: bool = False
     bytes_sent: int = 0
     files_written: int = 0
+    started: bool = False
+    last_progress: float = 0
 
     async def send(self, send: Send, message: Message) -> None:
         try:
-            await send(message)
+            with anyio.fail_after(_SEND_TIMEOUT):
+                await send(message)
+        except TimeoutError as exc:
+            raise _ZipSendTimeoutError("Timed out sending ZIP data") from exc
         except OSError as exc:
             self.disconnected = True
             raise _ClientDisconnectedError from exc
+        if message["type"] == "http.response.start":
+            self.started = True
+        elif body := message.get("body"):
+            self.bytes_sent += len(body)
+            self.last_progress = time.monotonic()
 
 
 class _EntryData:
@@ -158,10 +211,11 @@ class _Prefetch:
 class ZipResponse(Response):
     media_type = "application/zip"
 
-    def __init__(self, entries: Sequence["DownloadEntry"], *, scope: ZipScope, subject_id: UUID, headers: dict[str, str]) -> None:
+    def __init__(self, entries: Sequence["DownloadEntry"], *, identity: ZipIdentity, admission: ZipPermit, headers: dict[str, str]) -> None:
         self.status_code = 200
         self.background: BackgroundTask | None = None
-        self.subject = (scope, subject_id)
+        self.identity = identity
+        self.admission = admission
         self.entries = entries
         self.init_headers(headers)
 
@@ -193,7 +247,6 @@ class ZipResponse(Response):
             async def emit(chunks: Generator[bytes]) -> None:
                 for chunk in chunks:
                     await transfer.send(send, {"type": "http.response.body", "body": chunk, "more_body": True})
-                    transfer.bytes_sent += len(chunk)
 
             entry = first
             while True:
@@ -244,18 +297,13 @@ class ZipResponse(Response):
                     prefetch.close()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        zip_scope = self.subject[0]
-        ZIP_ATTEMPTS.labels(zip_scope).inc()
-        try:
-            _acquire(self.subject)
-        except _AdmissionError as exc:
-            ZIP_OUTCOMES.labels(zip_scope, exc.outcome).inc()
-            raise
-
+        zip_scope = self.identity.scope
+        lease = self.admission.lease
+        assert lease is not None
         gauge = ZIP_ACTIVE.labels(zip_scope)
         gauge.inc()
         started = time.monotonic()
-        transfer = _Transfer()
+        transfer = _Transfer(last_progress=started)
         outcome: ZipOutcome = "error"
         error: Exception | None = None
         try:
@@ -267,12 +315,38 @@ class ZipResponse(Response):
                     transfer.disconnected = True
                     tasks.cancel_scope.cancel()
 
+                async def watch_progress() -> None:
+                    nonlocal outcome, error
+                    while (remaining := transfer.last_progress + _PROGRESS_TIMEOUT - time.monotonic()) > 0:
+                        await anyio.sleep(remaining)
+                    outcome = "no_progress"
+                    error = _ZipProgressError("ZIP download stopped making progress")
+                    tasks.cancel_scope.cancel()
+
+                async def renew_lease() -> None:
+                    nonlocal outcome, error
+                    while True:
+                        await anyio.sleep(self.admission.renewal_delay())
+                        if not await self.admission.renew():
+                            outcome = "lease_lost"
+                            error = _ZipProgressError("ZIP download admission expired")
+                            tasks.cancel_scope.cancel()
+                            return
+
                 tasks.start_soon(watch_disconnect)
+                tasks.start_soon(watch_progress)
                 try:
+                    if self.admission.renewal_delay() == 0.0 and not await self.admission.renew():
+                        outcome = "lease_lost"
+                        raise _ZipProgressError("ZIP download admission expired")
+                    tasks.start_soon(renew_lease)
                     client = await get_zip_s3_client(scope)
                     await self._stream(client, get_s3_settings().bucket, send, transfer, tasks)
                 except _ClientDisconnectedError:
                     pass
+                except _ZipSendTimeoutError as exc:
+                    outcome = "send_timeout"
+                    error = exc
                 except Exception as exc:
                     error = exc
                 else:
@@ -280,11 +354,13 @@ class ZipResponse(Response):
                 finally:
                     tasks.cancel_scope.cancel()
             if error is not None:
+                if isinstance(error, _ZipProgressError) and not transfer.started:
+                    raise HTTPException(504, str(error)) from error
                 raise error
         finally:
             if transfer.disconnected:
                 outcome = "disconnect"
-            _release(self.subject)
+            await self.admission.close()
             gauge.dec()
             ZIP_BYTES.labels(zip_scope).inc(transfer.bytes_sent)
             ZIP_FILES.labels(zip_scope).inc(transfer.files_written)
@@ -295,5 +371,5 @@ class ZipResponse(Response):
             await self.background()
 
 
-def build_zip_response(entries: Sequence["DownloadEntry"], *, scope: ZipScope, subject_id: UUID, headers: dict[str, str]) -> ZipResponse:
-    return ZipResponse(entries, scope=scope, subject_id=subject_id, headers=headers)
+def build_zip_response(entries: Sequence["DownloadEntry"], *, identity: ZipIdentity, admission: ZipPermit, headers: dict[str, str]) -> ZipResponse:
+    return ZipResponse(entries, identity=identity, admission=admission, headers=headers)

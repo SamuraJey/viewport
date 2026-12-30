@@ -537,7 +537,7 @@ async def test_public_download_keeps_last_published_version_during_rotation(monk
     repo.record_single_download.assert_awaited_once()
 
 
-def test_private_zip_uses_published_assets_and_blocks_pending() -> None:
+def test_private_zip_uses_published_assets_and_blocks_pending(monkeypatch: pytest.MonkeyPatch) -> None:
     import zipfile
 
     from fastapi import FastAPI, HTTPException
@@ -547,18 +547,24 @@ def test_private_zip_uses_published_assets_and_blocks_pending() -> None:
     from tests.zip_helpers import mock_zip_s3
     from viewport.downloads import prepare_download_entries
     from viewport.schemas.download import DownloadQuality
-    from viewport.zip_stream import build_zip_response
+    from viewport.services.zip_admission import ZipAdmission
+    from viewport.zip_http import owner_zip_identity
+    from viewport.zip_stream import ZipPermit, build_zip_response
 
     photo = SimpleNamespace(
         id=uuid.uuid4(), object_key="original.jpg", rotated_object_key="edited.jpg", display_name="photo.jpg", rotation_status="ready", status=PhotoUploadStatus.SUCCESSFUL, media_type="image"
     )
+    local_admission = ZipAdmission()
     app = FastAPI()
     owner = uuid.uuid4()
     entries = prepare_download_entries([photo], quality=DownloadQuality.ORIGINAL, include_videos=True, block_pending_rotations=True)
 
     @app.get("/download")
     async def download() -> Response:
-        return build_zip_response(entries, scope="owner", subject_id=owner, headers={})
+        identity = owner_zip_identity(owner)
+        admission = ZipPermit(local_admission)
+        await admission.acquire(identity)
+        return build_zip_response(entries, identity=identity, admission=admission, headers={})
 
     with mock_zip_s3(b"edited image", bucket="bucket") as get_object:
         # Do not enter the lifespan: the mock replaces only the ZIP transport.

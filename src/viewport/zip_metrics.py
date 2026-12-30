@@ -5,9 +5,10 @@ from typing import Literal
 from prometheus_client import Counter, Gauge, Histogram
 
 ZipScope = Literal["owner", "share"]
-ZipOutcome = Literal["completed", "error", "disconnect", "subject_busy", "process_busy"]
+ZipOutcome = Literal["completed", "error", "disconnect", "subject_busy", "process_busy", "invalid_wait", "send_timeout", "no_progress", "lease_lost", "prepare_timeout"]
 
 ZIP_ATTEMPTS = Counter("viewport_zip_attempts_total", "ZIP response admission attempts.", ("scope",))
+ZIP_GATE = Counter("viewport_zip_gate_total", "ZIP HTTP rate and waiting-room decisions.", ("scope", "stage", "outcome"))
 ZIP_ACTIVE = Gauge("viewport_zip_active", "Admitted ZIP responses in this process.", ("scope",))
 ZIP_OUTCOMES = Counter("viewport_zip_outcomes_total", "ZIP response outcomes.", ("scope", "outcome"))
 ZIP_BYTES = Counter("viewport_zip_bytes_total", "ZIP bytes handed to the ASGI server.", ("scope",))

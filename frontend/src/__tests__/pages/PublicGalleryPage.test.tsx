@@ -742,7 +742,7 @@ describe('PublicGalleryPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(shareLinkService.downloadSharedGalleryZip).toHaveBeenCalledWith('abc123', {
       quality: 'publication', includeVideos: false,
-    });
+    }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   it('redirects project shares to the first visible gallery by default', async () => {
@@ -893,6 +893,7 @@ describe('PublicGalleryPage', () => {
       'abc123',
       'gallery-2',
       { quality: 'original', includeVideos: true },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
 
@@ -982,7 +983,7 @@ describe('PublicGalleryPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(shareLinkService.downloadSharedGalleryZip).toHaveBeenCalledWith('abc123', {
       quality: 'original', includeVideos: true,
-    });
+    }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(shareLinkService.downloadSharedProjectGalleryZip).not.toHaveBeenCalled();
   });
 

@@ -60,31 +60,38 @@ export class ApiError extends Error {
   public statusCode: number;
   public data?: ApiErrorData;
   readonly retryAfterSeconds?: number;
+  // Undefined for local errors; null for HTTP errors with no server-provided message.
+  readonly responseMessage?: string | null;
 
   constructor(
     statusCode: number,
     message: string,
     data?: ApiErrorData,
     retryAfterSeconds?: number,
+    responseMessage?: string | null,
   ) {
     super(message);
     this.statusCode = statusCode;
     this.data = data;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.responseMessage = responseMessage;
     this.name = 'ApiError';
   }
 
   static fromAxiosError(error: AxiosError<ApiErrorData>): ApiError {
     const statusCode = error.response?.status || 500;
     const data = error.response?.data;
-    const message = normalizeApiErrorMessage(data) || error.message || 'An error occurred';
+    const responseMessage = normalizeApiErrorMessage(data);
+    const message = responseMessage || error.message || 'An error occurred';
 
-    const retryAfter = statusCode === 429 ? Number(error.response?.headers?.['retry-after']) : NaN;
+    const retryAfter = statusCode === 429 || statusCode === 503
+      ? Number(error.response?.headers?.['retry-after']) : NaN;
     return new ApiError(
       statusCode,
       message,
       data,
       retryAfter > 0 && Number.isSafeInteger(retryAfter) ? retryAfter : undefined,
+      responseMessage,
     );
   }
 }

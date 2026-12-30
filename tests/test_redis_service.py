@@ -10,9 +10,10 @@ from uuid import uuid4
 
 import pytest
 from redis.asyncio import Redis
-from redis.exceptions import MaxConnectionsError, RedisError
+from redis.exceptions import AuthenticationError, MaxConnectionsError, RedisError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
-from viewport.services.redis_service import FIXED_WINDOW_INCREMENT_SCRIPT, RedisService, RedisSettings, _NoOpPipelineContext
+from viewport.services.redis_service import FIXED_WINDOW_INCREMENT_SCRIPT, RedisService, RedisSettings, ZipAdmissionUnavailableError, _NoOpPipelineContext
 
 
 @pytest.mark.asyncio
@@ -56,6 +57,60 @@ async def test_exhausted_pool_does_not_mark_redis_unavailable():
     result = await service.fixed_window_increment("auth-counter", 60)
     assert result is not None
     assert result.count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count_first", [False, True], ids=["zip-write-first", "rate-write-first"])
+@pytest.mark.parametrize(
+    ("probe_failure", "confirmed"),
+    [(RedisTimeoutError("PING timed out"), True), (AuthenticationError("bad credentials"), False), (MaxConnectionsError("pool full"), False)],
+    ids=["timeout", "auth", "pool"],
+)
+async def test_probe_classifies_outage_after_ambiguous_zip_write(count_first: bool, probe_failure: Exception, confirmed: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = RedisSettings(redis_url="redis://redis.invalid:6379/1")
+    client = MagicMock()
+    single = client.client.return_value.__aenter__.return_value
+    write = AsyncMock(side_effect=RedisTimeoutError("write response timed out"))
+    client.register_script.return_value = write
+    service = RedisService(client, None, settings=settings)
+
+    if count_first:
+        assert await service.fixed_window_increment("rate", 60) is None
+        write.assert_awaited_once_with(keys=("rate",), args=(60,), client=client)
+    else:
+        with pytest.raises(ZipAdmissionUnavailableError) as write_failure:
+            await service.zip_admission_transition("state", "closed", "acquire")
+        assert not write_failure.value.confirmed_outage
+        write.assert_awaited_once_with(keys=("state", "closed"), args=("acquire",), client=single)
+    with pytest.raises(ZipAdmissionUnavailableError) as backoff:
+        await service.zip_admission_transition("state", "closed", "acquire")
+    assert not backoff.value.confirmed_outage
+
+    probe = AsyncMock()
+    probe.ping.side_effect = probe_failure
+    monkeypatch.setattr(service, "_next_reconnect_at", 0.0)
+    with (
+        patch("viewport.services.redis_service.ConnectionPool.from_url"),
+        patch("viewport.services.redis_service.Redis", return_value=probe),
+    ):
+        if count_first:
+            assert await service.fixed_window_increment("rate", 60) is None
+        with pytest.raises(ZipAdmissionUnavailableError) as outage:
+            await service.zip_admission_transition("state", "closed", "acquire")
+        assert outage.value.confirmed_outage is confirmed
+    probe.ping.assert_awaited_once()
+    write.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_shared_pool_exhaustion_never_opens_local_admission() -> None:
+    client = MagicMock()
+    client.client.return_value.__aenter__.side_effect = MaxConnectionsError("pool full")
+    service = RedisService(client, None)
+    with pytest.raises(ZipAdmissionUnavailableError) as rejection:
+        await service.zip_admission_transition("state", "closed", "acquire")
+    assert not rejection.value.confirmed_outage
+    assert service.is_available
 
 
 class TestRedisSettings:

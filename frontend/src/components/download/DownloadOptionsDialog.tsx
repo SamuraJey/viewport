@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../ui/AppDialog';
 import { formatFileSize } from '../../lib/utils';
 import { handleApiError, localizeApiError, type ApiError } from '../../lib/errorHandling';
-import type { DownloadEstimate, DownloadOptions, DownloadQuality } from '../../types/download';
+import type { DownloadEstimate, DownloadOptions, DownloadQuality, ZipWait } from '../../types/download';
 import { t, useLocale } from '../../i18n';
 
 interface DownloadOptionsDialogProps {
@@ -11,7 +11,7 @@ interface DownloadOptionsDialogProps {
   isArchive: boolean;
   onClose: () => void;
   loadEstimate: (includeVideos: boolean) => Promise<DownloadEstimate>;
-  onDownload: (options: DownloadOptions) => Promise<void>;
+  onDownload: (options: DownloadOptions, wait: ZipWait) => Promise<void>;
   isDemo?: boolean;
 }
 
@@ -40,13 +40,18 @@ const DownloadOptionsContent = ({
   const [includeVideos, setIncludeVideos] = useState(true);
   const [estimateResult, setEstimateResult] = useState<EstimateResult | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [downloadError, setDownloadError] = useState<ApiError | null>(null);
   const [retry, setRetry] = useState(0);
   const radioName = useId();
   const mounted = useRef(false);
-  useEffect(() => {
+  const activeDownload = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      activeDownload.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -74,6 +79,8 @@ const DownloadOptionsContent = ({
   // Keep the available-video checkbox stable while its next estimate is in flight.
   const estimate = estimateResult?.estimate ?? null;
   const error = downloadError ?? (!loading ? estimateResult?.error : null);
+  const zipBusy = isArchive && !isDemo && error === downloadError &&
+    error?.statusCode === 503 && error.responseMessage !== undefined;
 
   const empty = estimate !== null && estimate.image_count + estimate.video_count === 0;
   const publicationUnavailable = estimate?.publication_size_bytes === null;
@@ -86,22 +93,37 @@ const DownloadOptionsContent = ({
     return isArchive ? t('Approx. {size}', { size }) : size;
   };
 
+  const close = () => {
+    activeDownload.current?.abort();
+    onClose();
+  };
+
   const confirm = async () => {
-    if (confirmDisabled) return;
+    if (confirmDisabled || activeDownload.current) return;
+    const controller = new AbortController();
+    activeDownload.current = controller;
     setDownloading(true);
     setDownloadError(null);
     try {
-      await onDownload({ quality: videoOnly ? 'original' : quality, includeVideos });
-      if (mounted.current) onClose();
+      const options: DownloadOptions = { quality: videoOnly ? 'original' : quality, includeVideos };
+      await onDownload(options, {
+        signal: controller.signal,
+        onWaiting: () => { if (!controller.signal.aborted) setWaiting(true); },
+      });
+      if (!controller.signal.aborted) onClose();
     } catch (reason) {
-      if (mounted.current) setDownloadError(handleApiError(reason));
+      if (!controller.signal.aborted) setDownloadError(handleApiError(reason));
     } finally {
-      if (mounted.current) setDownloading(false);
+      activeDownload.current = null;
+      if (mounted.current) {
+        setWaiting(false);
+        setDownloading(false);
+      }
     }
   };
 
   return (
-    <AppDialog open onClose={onClose} size="sm" panelClassName="rounded-3xl bg-surface p-5 text-text shadow-xl sm:p-6">
+    <AppDialog open onClose={close} size="sm" panelClassName="rounded-3xl bg-surface p-5 text-text shadow-xl sm:p-6">
       <AppDialogTitle className="text-xl font-semibold text-text">{title}</AppDialogTitle>
       <AppDialogDescription className="mt-2 text-sm text-muted">
         {t('Choose the files that suit your download.')}
@@ -161,17 +183,36 @@ const DownloadOptionsContent = ({
         {!loading && empty ? <p role="status" className="text-sm text-muted">{t('No downloadable files')}</p> : null}
         {error ? (
           <div role="alert" className="rounded-xl bg-danger/10 p-3 text-sm text-danger">
-            <p>{localizeApiError(error, 'An unexpected error occurred.')}</p>
+            <p>{zipBusy && error.responseMessage === null
+              ? t('ZIP downloads are busy. Please wait and try again.')
+              : localizeApiError(error, zipBusy
+                ? 'ZIP downloads are busy. Please wait and try again.'
+                : 'An unexpected error occurred.')}</p>
+            {zipBusy && error.retryAfterSeconds !== undefined ? (
+              <p className="mt-1">{error.retryAfterSeconds === 1
+                ? t('Wait at least {count} second before trying again.', { count: error.retryAfterSeconds })
+                : t('Wait at least {count} seconds before trying again.', { count: error.retryAfterSeconds })}</p>
+            ) : null}
             {!estimate ? <button type="button" onClick={() => setRetry((value) => value + 1)} className="mt-2 min-h-11 underline underline-offset-4">{t('Retry estimate')}</button> : null}
+          </div>
+        ) : null}
+        {isArchive && !isDemo ? (
+          <div role="status" aria-atomic="true" className={waiting ? 'rounded-xl border border-info/30 bg-info/10 p-3 text-sm text-text' : 'sr-only'}>
+            {waiting ? (
+              <>
+                <p className="font-semibold">{t('Your ZIP is in line.')}</p>
+                <p className="mt-1">{t('Keep this dialog open. The download will start automatically.')}</p>
+              </>
+            ) : null}
           </div>
         ) : null}
         {isDemo ? <p className="text-sm text-muted">{t('Demo: sizes and archive downloads are simulated. Sample photo downloads do not demonstrate the publishing JPEG profile.')}</p> : null}
       </div>
-      <div className="mt-6 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="min-h-11 rounded-xl border border-border/60 px-4 text-sm font-semibold text-text hover:bg-surface-1">{t('Cancel')}</button>
+      <div className="mt-6 flex flex-wrap justify-end gap-2">
+        <button type="button" onClick={close} className="min-h-11 rounded-xl border border-border/60 px-4 text-sm font-semibold text-text hover:bg-surface-1">{waiting ? t('Cancel download') : t('Cancel')}</button>
         <button type="button" disabled={confirmDisabled} onClick={() => { void confirm(); }}
           className="min-h-11 rounded-xl bg-accent px-5 text-sm font-semibold text-accent-foreground hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50">
-          {downloading ? t('Starting download…') : t('Download')}
+          {waiting ? t('Waiting for ZIP…') : downloading ? t('Starting download…') : t('Download')}
         </button>
       </div>
     </AppDialog>

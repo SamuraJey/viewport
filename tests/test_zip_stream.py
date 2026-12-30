@@ -14,8 +14,9 @@ from starlette.types import Message
 
 from viewport import zip_stream
 from viewport.downloads import DownloadEntry
+from viewport.services.zip_admission import ZipIdentity
 from viewport.zip_storage import ZipStorageError
-from viewport.zip_stream import ZipResponse, build_zip_response, check_zip_availability
+from viewport.zip_stream import ZipPermit, ZipResponse, build_zip_response, check_local_zip_capacity
 
 
 @pytest.fixture
@@ -31,9 +32,10 @@ def _body(data: bytes) -> SimpleNamespace:
     return SimpleNamespace(read=AsyncMock(side_effect=file.read), close=MagicMock(side_effect=file.close))
 
 
-def _response(*keys: str, subject_id: UUID | None = None) -> ZipResponse:
+def _response(*keys: str, subject_id: UUID | None = None, identity: ZipIdentity | None = None, lease: SimpleNamespace | None = None) -> ZipResponse:
     entries = [DownloadEntry(key, f"{key}.jpg", "image") for key in keys]
-    return build_zip_response(entries, scope="owner", subject_id=subject_id or uuid4(), headers={})
+    service = SimpleNamespace(acquire=AsyncMock(return_value=lease if lease is not None else SimpleNamespace(renew=AsyncMock(return_value=True), release=AsyncMock())))
+    return build_zip_response(entries, identity=identity or ZipIdentity("owner", str(subject_id or uuid4())), admission=ZipPermit(service), headers={})
 
 
 async def _drive(response: ZipResponse, messages: list[Message], *, disconnect: asyncio.Event | None = None, on_send: Callable[[Message], Awaitable[None]] | None = None) -> None:
@@ -48,7 +50,11 @@ async def _drive(response: ZipResponse, messages: list[Message], *, disconnect: 
         if on_send is not None:
             await on_send(message)
 
-    await response({"type": "http"}, receive, send)
+    await response.admission.acquire(response.identity)
+    try:
+        await response({"type": "http"}, receive, send)
+    finally:
+        await response.admission.close()
 
 
 def _archive(messages: list[Message]) -> zipfile.ZipFile:
@@ -156,7 +162,7 @@ async def test_subject_admission_is_atomic_and_released_after_disconnect(client:
         async with asyncio.timeout(2):
             await all_gets_started.wait()
             with pytest.raises(HTTPException) as advisory:
-                check_zip_availability(scope="owner", subject_id=subject)
+                check_local_zip_capacity(ZipIdentity("owner", str(subject)))
             assert advisory.value.status_code == 429
             with pytest.raises(HTTPException) as raised:
                 await _drive(_response("file", subject_id=subject), [])
@@ -164,7 +170,7 @@ async def test_subject_admission_is_atomic_and_released_after_disconnect(client:
             assert raised.value.headers == {"Retry-After": "5", "Cache-Control": "no-store"}
             first_disconnect.set()
             await tasks[0]
-            check_zip_availability(scope="owner", subject_id=subject)
+            check_local_zip_capacity(ZipIdentity("owner", str(subject)))
     finally:
         first_disconnect.set()
         second_disconnect.set()
@@ -197,6 +203,77 @@ async def test_process_admission_rejects_distinct_subject_and_does_not_open_stor
     finally:
         disconnect.set()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_public_zips_leave_two_process_slots_for_owners(client: SimpleNamespace) -> None:
+    public = [ZipIdentity("share", f"owner-{i}", f"share-{i}", f"visitor-{i}", f"ip-{i}") for i in range(7)]
+    service = SimpleNamespace(acquire=AsyncMock(return_value=SimpleNamespace(release=AsyncMock())))
+    admissions = [ZipPermit(service) for _ in range(9)]
+    try:
+        for admission, identity in zip(admissions[:6], public[:6], strict=True):
+            await admission.acquire(identity)
+        with pytest.raises(HTTPException) as rejected:
+            await admissions[6].acquire(public[6])
+        assert rejected.value.status_code == 503
+        for admission in admissions[7:]:
+            await admission.acquire(ZipIdentity("owner", str(uuid4())))
+    finally:
+        for admission in admissions:
+            await admission.close()
+
+
+@pytest.mark.asyncio
+async def test_lease_lost_during_preparation_never_starts_stream(client: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    release = AsyncMock()
+    lease = SimpleNamespace(renew=AsyncMock(return_value=False), release=release)
+    monkeypatch.setattr(zip_stream, "_LEASE_RENEW_INTERVAL", 0)
+    before = _metric("outcomes_total", scope="owner", outcome="lease_lost")
+    with pytest.raises(HTTPException) as rejected:
+        await _drive(_response("file", lease=lease), [])
+    assert rejected.value.status_code == 504
+    client.get_object.assert_not_awaited()
+    release.assert_awaited_once_with()
+    assert _metric("outcomes_total", scope="owner", outcome="lease_lost") == before + 1
+
+
+@pytest.mark.asyncio
+async def test_stalled_send_aborts_archive_and_releases_admission(client: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(zip_stream, "_SEND_TIMEOUT", 0.02)
+    body = _body(b"payload")
+    client.get_object.return_value = {"Body": body}
+    response = _response("file")
+
+    async def stall(message: Message) -> None:
+        if message.get("body"):
+            await asyncio.Future()
+
+    before = _metric("outcomes_total", scope="owner", outcome="send_timeout")
+    messages: list[Message] = []
+    with pytest.raises(RuntimeError, match="Timed out sending ZIP data"):
+        await _drive(response, messages, on_send=stall)
+    assert not any(message.get("more_body") is False for message in messages)
+    body.close.assert_called_once_with()
+    assert _metric("outcomes_total", scope="owner", outcome="send_timeout") == before + 1
+    check_local_zip_capacity(response.identity)
+
+
+@pytest.mark.asyncio
+async def test_no_progress_aborts_blocked_read_after_headers(client: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(zip_stream, "_PROGRESS_TIMEOUT", 0.02)
+    body = _body(b"")
+
+    async def block(_size: int) -> bytes:
+        await asyncio.Future()
+        raise AssertionError("blocked read was not cancelled")
+
+    body.read.side_effect = block
+    client.get_object.return_value = {"Body": body}
+    messages: list[Message] = []
+    with pytest.raises(RuntimeError, match="stopped making progress"):
+        await _drive(_response("file"), messages)
+    assert [message["type"] for message in messages] == ["http.response.start"]
+    body.close.assert_called_once_with()
 
 
 @pytest.mark.asyncio

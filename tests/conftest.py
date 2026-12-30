@@ -678,8 +678,14 @@ def app_client(
 
 
 @pytest.fixture(scope="function")
-def client(db_session: AsyncSession, app_client: TestClient, _db_session_holder: dict[str, AsyncSession | None], request: pytest.FixtureRequest):
-    """Фикстура тестового клиента FastAPI с очисткой состояния между тестами."""
+def client(db_session: AsyncSession, app_client: TestClient, _db_session_holder: dict[str, AsyncSession | None], request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
+    """Provide isolated DB and ZIP admission state to each API test."""
+    from viewport.dependencies import get_zip_admission
+    from viewport.services.redis_service import get_redis_service
+    from viewport.services.zip_admission import ZipAdmission
+
+    admission = ZipAdmission(get_redis_service(), namespace=f"viewport:zip:{{test-{uuid.uuid4().hex}}}")
+    monkeypatch.setitem(app_client.app.dependency_overrides, get_zip_admission, lambda: admission)
     _db_session_holder["session"] = db_session
     default_headers = dict(app_client.headers)
     app_client.headers.clear()

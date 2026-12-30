@@ -524,7 +524,7 @@ describe('useGalleryActions', () => {
     expect(toastMock.success).not.toHaveBeenCalled();
   });
   it.each(['all', 'selected', 'photo'] as const)(
-    'reports and rethrows a rejected %s download so the chooser stays open',
+    'rethrows a rejected %s download so the chooser can show its error',
     async (kind) => {
       const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
       const failure = new ApiError(409, 'Publication files are not ready');
@@ -533,16 +533,17 @@ describe('useGalleryActions', () => {
       vi.mocked(photoService.downloadPhoto).mockRejectedValueOnce(failure);
       const { result } = renderUseGalleryActions();
       const options = { quality: 'publication', includeVideos: false } as const;
+      const wait = { signal: new AbortController().signal, onWaiting: () => {} };
       try {
         await act(async () => {
           const download = kind === 'all'
-            ? result.current.handleDownloadGallery(options)
+            ? result.current.handleDownloadGallery(options, wait)
             : kind === 'selected'
-              ? result.current.handleDownloadSelectedPhotos(new Set(['photo-1']), options)
+              ? result.current.handleDownloadSelectedPhotos(new Set(['photo-1']), options, wait)
               : result.current.handleDownloadPhoto('photo-1', options);
           await expect(download).rejects.toBe(failure);
         });
-        expect(toastMock.error).toHaveBeenCalledWith('Publication files are not ready');
+        expect(toastMock.error.mock.calls).toEqual(kind === 'photo' ? [['Publication files are not ready']] : []);
         expect(toastMock.success).not.toHaveBeenCalled();
       } finally {
         errorLog.mockRestore();
