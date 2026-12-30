@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from viewport.models.db import get_db
 from viewport.repositories.appearance_repository import AppearanceRepository
+from viewport.repositories.downloads import DownloadRepository
 from viewport.repositories.gallery_repository import GalleryRepository
 from viewport.repositories.project_repository import ProjectRepository
 from viewport.repositories.selection_repository import SelectionRepository
@@ -35,6 +36,10 @@ _s3_client_instance: AsyncS3Client | None = None
 
 def get_appearance_repository(db: AsyncSession = Depends(get_db, scope="function")) -> AppearanceRepository:
     return AppearanceRepository(db)
+
+
+def get_download_repository(db: AsyncSession = Depends(get_db, scope="function")) -> DownloadRepository:
+    return DownloadRepository(db)
 
 
 def get_gallery_repository(db: AsyncSession = Depends(get_db, scope="function")) -> GalleryRepository:

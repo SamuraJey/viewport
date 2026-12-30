@@ -1,90 +1,265 @@
+import asyncio
 import io
 import zipfile
-from contextlib import closing
+from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
+from uuid import UUID, uuid4
 
 import pytest
+from botocore.exceptions import ReadTimeoutError, ResponseStreamingError
+from fastapi import HTTPException
+from prometheus_client import REGISTRY
+from starlette.types import Message
 
 from viewport import zip_stream
 from viewport.downloads import DownloadEntry
-from viewport.zip_stream import stream_zip
+from viewport.zip_storage import ZipStorageError
+from viewport.zip_stream import ZipResponse, build_zip_response, check_zip_availability
 
 
 @pytest.fixture
-def mock_s3_client(monkeypatch):
-    client = MagicMock()
+def client(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    s3 = SimpleNamespace(get_object=AsyncMock())
     monkeypatch.setattr(zip_stream, "get_s3_settings", lambda: SimpleNamespace(bucket="bucket"))
-    monkeypatch.setattr(zip_stream, "get_s3_client", lambda: client)
-    return client
+    monkeypatch.setattr(zip_stream, "get_zip_s3_client", AsyncMock(return_value=s3))
+    return s3
 
 
-def test_stream_zip_reads_and_closes_each_object_in_archive_order(mock_s3_client):
-    entries = [DownloadEntry("z-key", "z.jpg", "image"), DownloadEntry("a-key", "a.mp4", "video")]
+def _body(data: bytes) -> SimpleNamespace:
+    file = io.BytesIO(data)
+    return SimpleNamespace(read=AsyncMock(side_effect=file.read), close=MagicMock(side_effect=file.close))
+
+
+def _response(*keys: str, subject_id: UUID | None = None) -> ZipResponse:
+    entries = [DownloadEntry(key, f"{key}.jpg", "image") for key in keys]
+    return build_zip_response(entries, scope="owner", subject_id=subject_id or uuid4(), headers={})
+
+
+async def _drive(response: ZipResponse, messages: list[Message], *, disconnect: asyncio.Event | None = None, on_send: Callable[[Message], Awaitable[None]] | None = None) -> None:
+    disconnect = disconnect if disconnect is not None else asyncio.Event()
+
+    async def receive() -> Message:
+        await disconnect.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        messages.append(message)
+        if on_send is not None:
+            await on_send(message)
+
+    await response({"type": "http"}, receive, send)
+
+
+def _archive(messages: list[Message]) -> zipfile.ZipFile:
+    return zipfile.ZipFile(io.BytesIO(b"".join(message.get("body", b"") for message in messages)))
+
+
+def _metric(name: str, **labels: str) -> float:
+    return REGISTRY.get_sample_value(f"viewport_zip_{name}", labels) or 0.0
+
+
+@pytest.mark.asyncio
+async def test_stream_opens_first_before_headers_and_emits_archive_in_order(client: SimpleNamespace) -> None:
     first_payload = b"a" * (1024 * 1024 + 1)
-    second_payload = b"second video"
-    first_body = io.BytesIO(first_payload)
-    second_body = io.BytesIO(second_payload)
-    streams = {"z-key": MagicMock(wraps=first_body), "a-key": MagicMock(wraps=second_body)}
-    requests = []
+    second_payload = b"next"
+    first, second = _body(first_payload), _body(second_payload)
+    client.get_object.side_effect = [{"Body": first}, {"Body": second}]
+    response = _response("z", "a")
+    messages = []
 
-    def get_object(*, Bucket, Key):
-        if Key == "a-key":
-            assert first_body.closed
-        requests.append((Bucket, Key))
-        return {"Body": streams[Key]}
+    async def sent(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            client.get_object.assert_awaited_once_with(Bucket="bucket", Key="z")
+            first.read.assert_not_awaited()
 
-    mock_s3_client.get_object.side_effect = get_object
-    stream = stream_zip(entries)
-    mock_s3_client.get_object.assert_not_called()
-
-    with zipfile.ZipFile(io.BytesIO(b"".join(stream))) as archive:
-        assert archive.namelist() == ["z.jpg", "a.mp4"]
+    before = _metric("outcomes_total", scope="owner", outcome="completed")
+    await _drive(response, messages, on_send=sent)
+    with _archive(messages) as archive:
+        assert archive.namelist() == ["z.jpg", "a.jpg"]
         assert archive.read("z.jpg") == first_payload
-        assert archive.read("a.mp4") == second_payload
-
-    assert requests == [("bucket", "z-key"), ("bucket", "a-key")]
-    for chunks in streams.values():
-        assert chunks.read.call_args_list
-        assert all(call.args == (1024 * 1024,) and not call.kwargs for call in chunks.read.call_args_list)
-        chunks.close.assert_called_once_with()
-    assert second_body.closed
+        assert archive.read("a.jpg") == second_payload
+    for body in (first, second):
+        body.close.assert_called_once_with()
+    assert _metric("outcomes_total", scope="owner", outcome="completed") == before + 1
 
 
-def test_stream_zip_propagates_read_errors_and_closes_body(mock_s3_client):
-    body = MagicMock()
-    error = OSError("S3 body read failed")
-    body.read.side_effect = error
-    mock_s3_client.get_object.return_value = {"Body": body}
-
-    with pytest.raises(OSError) as raised:
-        b"".join(stream_zip([DownloadEntry("key", "file.jpg", "image")]))
-
-    assert raised.value is error
-    body.close.assert_called_once_with()
-
-
-def test_stream_zip_closes_active_body_when_iteration_stops_early(mock_s3_client):
-    body = io.BytesIO(b"first chunk")
-    active_stream = MagicMock(wraps=body)
-    mock_s3_client.get_object.return_value = {"Body": active_stream}
-    entries = [DownloadEntry("first-key", "first.jpg", "image"), DownloadEntry("second-key", "second.jpg", "image")]
-
-    with closing(iter(stream_zip(entries))) as chunks:
-        for _ in chunks:
-            if active_stream.read.called:
-                break
-        active_stream.read.assert_called_once_with(1024 * 1024)
-        assert not body.closed
-
-    mock_s3_client.get_object.assert_called_once_with(Bucket="bucket", Key="first-key")
-    active_stream.close.assert_called_once_with()
-    assert body.closed
+@pytest.mark.asyncio
+async def test_first_get_failure_has_no_success_headers_and_releases_slot(client: SimpleNamespace) -> None:
+    client.get_object.side_effect = OSError("storage offline")
+    subject = uuid4()
+    messages = []
+    for _ in range(3):
+        with pytest.raises(HTTPException) as raised:
+            await _drive(_response("first", subject_id=subject), messages)
+        assert raised.value.status_code == 502
+    assert messages == []
 
 
-def test_stream_zip_resolves_settings_before_iteration(monkeypatch):
-    get_settings = MagicMock(side_effect=ValueError("invalid S3 settings"))
-    monkeypatch.setattr(zip_stream, "get_s3_settings", get_settings)
+@pytest.mark.asyncio
+async def test_disconnect_cancels_a_blocked_read_and_closes_prefetch(client: SimpleNamespace) -> None:
+    reading, prefetched, disconnect = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    first, second = _body(b""), _body(b"next")
 
-    with pytest.raises(ValueError, match="invalid S3 settings"):
-        stream_zip([DownloadEntry("key", "file.jpg", "image")])
+    async def read(_size: int) -> bytes:
+        reading.set()
+        await asyncio.Future()
+        raise AssertionError("blocked read was not cancelled")
+
+    async def get_object(*, Bucket: str, Key: str) -> dict[str, SimpleNamespace]:
+        if Key == "second":
+            prefetched.set()
+            return {"Body": second}
+        assert Key == "first"
+        return {"Body": first}
+
+    first.read.side_effect = read
+    client.get_object.side_effect = get_object
+    before = _metric("outcomes_total", scope="owner", outcome="disconnect")
+    messages = []
+    task = asyncio.create_task(_drive(_response("first", "second", "third"), messages, disconnect=disconnect))
+    try:
+        async with asyncio.timeout(2):
+            await reading.wait()
+            await prefetched.wait()
+            second.read.assert_not_awaited()
+            assert client.get_object.await_count == 2
+            disconnect.set()
+            await task
+    finally:
+        disconnect.set()
+        await asyncio.gather(task, return_exceptions=True)
+
+    first.close.assert_called_once_with()
+    second.close.assert_called_once_with()
+    assert not any(message.get("more_body") is False for message in messages)
+    assert _metric("outcomes_total", scope="owner", outcome="disconnect") == before + 1
+
+
+@pytest.mark.asyncio
+async def test_subject_admission_is_atomic_and_released_after_disconnect(client: SimpleNamespace) -> None:
+    subject = uuid4()
+    get_started = asyncio.Event()
+    all_gets_started = asyncio.Event()
+    first_disconnect, second_disconnect = asyncio.Event(), asyncio.Event()
+
+    async def get_object(**_kwargs: str) -> None:
+        if get_started.is_set():
+            all_gets_started.set()
+        get_started.set()
+        await asyncio.Future()
+        raise AssertionError("blocked GET was not cancelled")
+
+    client.get_object.side_effect = get_object
+    tasks = [asyncio.create_task(_drive(_response("file", subject_id=subject), [], disconnect=event)) for event in (first_disconnect, second_disconnect)]
+    try:
+        async with asyncio.timeout(2):
+            await all_gets_started.wait()
+            with pytest.raises(HTTPException) as advisory:
+                check_zip_availability(scope="owner", subject_id=subject)
+            assert advisory.value.status_code == 429
+            with pytest.raises(HTTPException) as raised:
+                await _drive(_response("file", subject_id=subject), [])
+            assert raised.value.status_code == 429
+            assert raised.value.headers == {"Retry-After": "5", "Cache-Control": "no-store"}
+            first_disconnect.set()
+            await tasks[0]
+            check_zip_availability(scope="owner", subject_id=subject)
+    finally:
+        first_disconnect.set()
+        second_disconnect.set()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_process_admission_rejects_distinct_subject_and_does_not_open_storage(client: SimpleNamespace) -> None:
+    started = asyncio.Event()
+    disconnect = asyncio.Event()
+    opened = 0
+
+    async def get_object(**_kwargs: str) -> None:
+        nonlocal opened
+        opened += 1
+        if opened == 8:
+            started.set()
+        await asyncio.Future()
+
+    client.get_object.side_effect = get_object
+    tasks = [asyncio.create_task(_drive(_response("file"), [], disconnect=disconnect)) for _ in range(8)]
+    try:
+        async with asyncio.timeout(2):
+            await started.wait()
+            with pytest.raises(HTTPException) as raised:
+                await _drive(_response("file"), [])
+            assert raised.value.status_code == 503
+            assert raised.value.headers == {"Retry-After": "5", "Cache-Control": "no-store"}
+            assert opened == 8
+    finally:
+        disconnect.set()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content_range", ["bytes 3-5/6", "bytes 2-5/6"])
+async def test_partial_read_resumes_only_verified_object_range(client: SimpleNamespace, content_range: str) -> None:
+    original, resumed = _body(b""), _body(b"def")
+    original.read.side_effect = [b"abc", ReadTimeoutError(endpoint_url="s3")]
+    client.get_object.side_effect = [
+        {"Body": original, "ContentLength": 6, "ETag": '"etag"', "VersionId": "v1"},
+        {
+            "Body": resumed,
+            "ContentLength": 3,
+            "ContentRange": content_range,
+            "ResponseMetadata": {"HTTPStatusCode": 206},
+            "ETag": '"etag"',
+            "VersionId": "v1",
+        },
+    ]
+    messages = []
+    if content_range == "bytes 3-5/6":
+        await _drive(_response("file"), messages)
+        with _archive(messages) as archive:
+            assert archive.read("file.jpg") == b"abcdef"
+    else:
+        with pytest.raises(ZipStorageError, match="requested ZIP object range and version"):
+            await _drive(_response("file"), messages)
+        resumed.read.assert_not_awaited()
+        assert not any(message.get("more_body") is False for message in messages)
+    client.get_object.assert_awaited_with(Bucket="bucket", Key="file", Range="bytes=3-", IfMatch='"etag"', VersionId="v1")
+    original.close.assert_called_once_with()
+    resumed.close.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_prefetched_connection_loss_recovers_from_offset_zero(client: SimpleNamespace) -> None:
+    first, idle, resumed = _body(b"first"), _body(b""), _body(b"second")
+    idle.read.side_effect = ResponseStreamingError(error="connection closed with an incomplete payload")
+    client.get_object.side_effect = [
+        {"Body": first, "ContentLength": 5},
+        {"Body": idle, "ContentLength": 6, "ETag": '"etag"'},
+        {"Body": resumed, "ContentLength": 6, "ContentRange": "bytes 0-5/6", "ETag": '"etag"', "ResponseMetadata": {"HTTPStatusCode": 206}},
+    ]
+
+    messages = []
+    await _drive(_response("first", "second"), messages)
+    with _archive(messages) as archive:
+        assert archive.read("first.jpg") == b"first"
+        assert archive.read("second.jpg") == b"second"
+    client.get_object.assert_awaited_with(Bucket="bucket", Key="second", Range="bytes=0-", IfMatch='"etag"')
+    idle.close.assert_called_once_with()
+    resumed.close.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_many_tiny_entries_do_not_produce_one_asgi_send_per_record(client: SimpleNamespace) -> None:
+    async def get_object(**_kwargs: str) -> dict[str, SimpleNamespace]:
+        return {"Body": _body(b"tiny")}
+
+    client.get_object.side_effect = get_object
+    keys = [str(i) for i in range(80)]
+    messages = []
+    await _drive(_response(*keys), messages)
+    with _archive(messages) as archive:
+        assert archive.namelist() == [f"{key}.jpg" for key in keys]
+        assert all(archive.read(name) == b"tiny" for name in archive.namelist())
+    assert len(messages) < len(keys) // 2

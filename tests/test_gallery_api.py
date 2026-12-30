@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.helpers import register_and_login, upload_photo_via_presigned
+from tests.zip_helpers import ZipBody, mock_zip_s3
 from viewport.api.gallery import _get_project_name
 from viewport.gallery_constants import GALLERY_NAME_MAX_LENGTH, PHOTO_SEARCH_MAX_LENGTH
 
@@ -552,17 +553,7 @@ class TestGalleryAPI:
         first_photo_id = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"first-bytes", "first.jpg")
         second_photo_id = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"second-bytes", "second.jpg")
 
-        fake_bucket = "test-bucket"
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = lambda Bucket, Key: {"Body": io.BytesIO(f"payload-{Key}".encode())}
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3(lambda key: f"payload-{key}".encode()):
             response = authenticated_client.post(f"/galleries/{gallery_id_fixture}/download/all")
 
         assert response.status_code == 200
@@ -642,17 +633,7 @@ class TestGalleryAPI:
         upload_photo_via_presigned(client, gallery_id, b"first-bytes", "first.jpg")
         client.headers.pop("Authorization", None)
 
-        fake_bucket = "test-bucket"
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = lambda Bucket, Key: {"Body": io.BytesIO(f"payload-{Key}".encode())}
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3(lambda key: f"payload-{key}".encode()):
             response = client.post(
                 f"/galleries/{gallery_id}/download/all",
                 data={"access_token": auth_token},
@@ -681,17 +662,7 @@ class TestGalleryAPI:
         selected_photo_id = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"selected-bytes", "selected.jpg")
         _other_photo_id = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"other-bytes", "other.jpg")
 
-        fake_bucket = "test-bucket"
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = lambda Bucket, Key: {"Body": io.BytesIO(f"payload-{Key}".encode())}
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3(lambda key: f"payload-{key}".encode()):
             response = authenticated_client.post(
                 f"/galleries/{gallery_id_fixture}/download/selected",
                 json={"photo_ids": [selected_photo_id]},
@@ -714,17 +685,7 @@ class TestGalleryAPI:
         upload_photo_via_presigned(client, gallery_id, b"other-bytes", "other.jpg")
         client.headers.pop("Authorization", None)
 
-        fake_bucket = "test-bucket"
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = lambda Bucket, Key: {"Body": io.BytesIO(f"payload-{Key}".encode())}
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3(lambda key: f"payload-{key}".encode()):
             response = client.post(
                 f"/galleries/{gallery_id}/download/selected",
                 data={"access_token": auth_token, "photo_ids": [selected_photo_id]},
@@ -1008,15 +969,13 @@ class TestDownloadQuality:
 
         seed_download_scope(sync_engine, gallery_id_fixture)
 
-        class FailedBody(io.BytesIO):
-            def read(self, _size=-1):
+        class FailedBody(ZipBody):
+            async def read(self, size: int = -1) -> bytes:
                 raise OSError("stream read failed")
 
         body = FailedBody(b"unread")
-        with patch("viewport.zip_stream.get_s3_client") as get_client:
-            get_client.return_value.get_object.return_value = {"Body": body}
-            with pytest.raises(OSError, match="stream read failed"):
-                authenticated_client.post(f"/galleries/{gallery_id_fixture}/download/all")
+        with mock_zip_s3(body=body), pytest.raises(OSError, match="stream read failed"):
+            authenticated_client.post(f"/galleries/{gallery_id_fixture}/download/all")
         assert body.closed
 
     def test_estimates_require_bearer_auth_not_download_form_token(self, client, auth_token):

@@ -44,6 +44,16 @@ Expand **API** for total and per-route RPS. The total uses the API latency histo
 
 The API reports request classes, latency, in-flight requests, DB pool usage, auth decisions, S3 and Redis operations and presign lookup outcomes. S3 timing includes local signing; direct browser transfers do not pass through the API. Postgres and Valkey exporters use local Compose settings. Queue lengths cover only `celery` and `video` in broker DB 0, not running tasks. Celery counts completed attempts including retries, not unique uploads. Each worker uses its own empty tmpfs for prefork metrics (main `9808`, video `9809`). Normal child recycling retains counters and removes live gauges. A hard kill can leave stale gauges until worker restart. Worker restart resets its local samples.
 
+### ZIP downloads
+
+- `viewport_zip_attempts_total{scope}`, `viewport_zip_active{scope}` and `viewport_zip_outcomes_total{scope,outcome}` separate admission from the final result. Busy requests return `429` (two active downloads per owner or share on that API process) or `503` (eight active ZIP downloads across the process), with `Retry-After: 5`. Browser preflight is advisory; a slot is not reserved until the actual download.
+- `viewport_zip_bytes_total{scope}` counts bytes handed to the ASGI server, not bytes verified on the client. `viewport_zip_files_total{scope}` counts entries generated, including entries in archives interrupted before completion. These counters are posted when each response ends.
+- `viewport_zip_prepare_seconds{scope}` measures manifest preparation; `viewport_zip_s3_latency_seconds{operation}` measures ZIP object opens and body reads, including failures. `viewport_zip_duration_seconds{scope,outcome}` measures admitted response time through cleanup; compare `completed`, `error` and `disconnect` separately.
+
+ZIP metrics are local to each API process. Discover them on `/metrics`; the API scrape drops `_created` samples, not ZIP counters or histograms. `scope` is only `owner` or `share`; the labels never contain the owner or share ID.
+
+ZIP S3 work uses a dedicated pool. A browser disconnect releases the HTTP admission slot immediately; an already-running storage operation keeps its worker slot until it returns or hits the S3 socket timeout, then closes its body. The active gauge counts HTTP responses, not those finishing storage operations.
+
 Keep labels bounded at instrumentation time: route templates, grouped status, fixed HTTP methods, known operations, task names and outcomes. Do not use IDs, filenames, object keys, query strings, client addresses, raw exceptions or arbitrary broker keys. Review new series with `scrape_series_added` and `scrape_samples_post_metric_relabeling`. Prom++ rejects a scrape above 5,000 samples after filtering, 20 labels per sample or 256 bytes per label value. Local retention is seven days or 2 GB of TSDB blocks, whichever is reached first; allow extra space for WAL and active data.
 
 If a worker's metrics tmpfs fills up, the affected writer logs a warning and stops updating its shard. Jobs and database connections continue, but counts and gauges can be incomplete even when `/metrics` is reachable. Recreate the affected worker when idle to reclaim storage and resume collection.

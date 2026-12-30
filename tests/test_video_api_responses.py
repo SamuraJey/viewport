@@ -4,12 +4,13 @@ project, and selection endpoints."""
 import io
 import uuid
 import zipfile
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tests.zip_helpers import mock_zip_s3
 from viewport.models.gallery import MediaType, Photo, PhotoUploadStatus
 from viewport.models.sharelink_selection import SelectionSessionStatus, ShareLinkSelectionConfig, ShareLinkSelectionItem, ShareLinkSelectionSession
 
@@ -413,21 +414,7 @@ class TestZipDownloadVideoExtension:
         )
         await _add_photos(db_session, video)
 
-        fake_bucket = "test-bucket"
-
-        with (
-            patch("viewport.zip_stream.get_s3_settings") as mock_get_settings,
-            patch("viewport.zip_stream.get_s3_client") as mock_get_s3,
-        ):
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            # Return the video's object_key bytes when S3 is queried
-            mock_client.get_object.side_effect = lambda Bucket, Key: {"Body": io.BytesIO(f"payload-{Key}".encode())}
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3(lambda key: f"payload-{key}".encode()):
             download = authenticated_client.post(f"/galleries/{gallery_id}/download/all")
 
         assert download.status_code == 200, download.text

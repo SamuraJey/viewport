@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import FastAPI
 
+from viewport.zip_storage import get_zip_s3_client
+
 
 @pytest.fixture
 def main_module():
@@ -107,3 +109,36 @@ async def test_lifespan_logs_redis_shutdown_error(main_module):
             pass
 
     mock_logger.error.assert_any_call("Error during Redis service shutdown: %s", redis_close_error)
+
+
+@pytest.mark.asyncio
+async def test_lifespan_reuses_and_closes_dedicated_zip_s3_client(main_module: object) -> None:
+    app = FastAPI()
+    normal_s3 = MagicMock(configure_bucket_cors=AsyncMock(), close=AsyncMock())
+    redis = MagicMock(is_available=True, close=AsyncMock())
+    body = MagicMock()
+    dedicated_client = MagicMock()
+    dedicated_client.get_object.return_value = {"Body": body}
+
+    with (
+        patch.object(main_module, "AsyncS3Client", return_value=normal_s3),
+        patch.object(main_module, "get_s3_client_instance", return_value=normal_s3),
+        patch.object(main_module.RedisService, "create", new=AsyncMock(return_value=redis)),
+        patch.object(main_module, "set_s3_client_instance"),
+        patch.object(main_module, "set_redis_service"),
+        patch.object(main_module, "set_presigned_cache_service"),
+        patch("viewport.zip_storage.boto3.client", return_value=dedicated_client) as create_client,
+    ):
+        async with main_module.lifespan(app):
+            scope = {"app": app}
+            transport = await get_zip_s3_client(scope)
+            for key in ("first", "second"):
+                result = await transport.get_object(Bucket="bucket", Key=key)
+                result["Body"].close()
+            dedicated_client.close.assert_not_called()
+
+    create_client.assert_called_once()
+    dedicated_client.close.assert_called_once()
+    assert body.close.call_count == 2
+    normal_s3.close.assert_awaited_once()
+    redis.close.assert_awaited_once()

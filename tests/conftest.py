@@ -655,7 +655,7 @@ def app_client(
     _redis_test_env: None,
     _db_session_holder: dict[str, AsyncSession | None],
 ):
-    """Session-scoped TestClient with dynamic DB session override."""
+    """Keep the app lifespan and ZIP pool running with a per-test DB override."""
 
     from viewport.main import app
     from viewport.models.db import get_db

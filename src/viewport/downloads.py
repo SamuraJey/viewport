@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -16,6 +16,41 @@ class DownloadEntry:
     object_key: str
     filename: str
     media_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class DownloadSource:
+    photo_id: UUID
+    display_name: str
+    object_key: str
+    media_type: str
+    gallery: tuple[UUID, str] | None = None
+
+
+def build_download_entries(sources: Iterable[DownloadSource], quality: DownloadQuality) -> list[DownloadEntry]:
+    entries = []
+    name_allocator = ZipEntryNameAllocator()
+    gallery_prefixes: dict[UUID, str] = {}
+    for source in sources:
+        filename = source.display_name or ""
+        fallback_stem = f"photo-{source.photo_id}"
+        if quality == DownloadQuality.PUBLICATION and source.media_type != MediaType.VIDEO.value:
+            _, extension = split_name_and_ext(filename)
+            stem = filename[: -len(extension)] if extension else filename
+            filename = f"{stem}_publication.jpg" if stem else ""
+            fallback = f"{fallback_stem}_publication.jpg"
+        else:
+            fallback = build_zip_fallback_name(filename, object_key=source.object_key, fallback_stem=fallback_stem)
+        if source.gallery is not None:
+            gallery_id, gallery_name = source.gallery
+            prefix = gallery_prefixes.get(gallery_id)
+            if prefix is None:
+                prefix = f"{sanitize_zip_entry_name(gallery_name, fallback=f'gallery-{gallery_id}')} - "
+                gallery_prefixes[gallery_id] = prefix
+            filename, fallback = prefix + filename, prefix + fallback
+        safe_name = sanitize_zip_entry_name(filename, fallback=fallback)
+        entries.append(DownloadEntry(object_key=source.object_key, filename=name_allocator.make_unique(safe_name), media_type=source.media_type))
+    return entries
 
 
 def _eligible_photos(photos: Sequence[Photo], *, include_videos: bool, block_pending_rotations: bool) -> tuple[list[Photo], int]:
@@ -37,7 +72,6 @@ def prepare_download_entries(
     quality: DownloadQuality,
     include_videos: bool,
     block_pending_rotations: bool,
-    gallery_names: Mapping[UUID, str] | None = None,
 ) -> list[DownloadEntry]:
     included, _ = _eligible_photos(photos, include_videos=include_videos, block_pending_rotations=block_pending_rotations)
     if not included:
@@ -45,32 +79,18 @@ def prepare_download_entries(
     if quality == DownloadQuality.PUBLICATION and any(photo.media_type != MediaType.VIDEO.value and not _has_publication(photo) for photo in included):
         raise HTTPException(status_code=409, detail="Publication files are not ready")
 
-    entries = []
-    name_allocator = ZipEntryNameAllocator()
-    for photo in included:
-        is_video = photo.media_type == MediaType.VIDEO.value
-        publication = quality == DownloadQuality.PUBLICATION and not is_video
-        if is_video:
-            key = photo.object_key
-        elif publication:
-            assert photo.publication_object_key is not None
-            key = photo.publication_object_key
-        else:
-            key = get_photo_delivery_key(photo)
-        filename = photo.display_name or ""
-        fallback = build_zip_fallback_name(filename, object_key=key, fallback_stem=f"photo-{photo.id}")
-        if publication:
-            _, extension = split_name_and_ext(filename)
-            stem = filename[: -len(extension)] if extension else filename
-            filename = f"{stem}_publication.jpg" if stem else ""
-            fallback = f"photo-{photo.id}_publication.jpg"
-        if gallery_names is not None:
-            gallery_name = sanitize_zip_entry_name(gallery_names[photo.gallery_id], fallback=f"gallery-{photo.gallery_id}")
-            filename = f"{gallery_name} - {filename}"
-            fallback = f"{gallery_name} - {fallback}"
-        filename = sanitize_zip_entry_name(filename, fallback=fallback)
-        entries.append(DownloadEntry(object_key=key, filename=name_allocator.make_unique(filename), media_type=photo.media_type))
-    return entries
+    def sources() -> Iterable[DownloadSource]:
+        for photo in included:
+            if photo.media_type == MediaType.VIDEO.value:
+                key = photo.object_key
+            elif quality == DownloadQuality.PUBLICATION:
+                assert photo.publication_object_key is not None
+                key = photo.publication_object_key
+            else:
+                key = get_photo_delivery_key(photo)
+            yield DownloadSource(photo.id, photo.display_name, key, photo.media_type)
+
+    return build_download_entries(sources(), quality)
 
 
 def build_download_estimate(photos: Sequence[Photo], *, include_videos: bool, block_pending_rotations: bool) -> DownloadEstimateResponse:

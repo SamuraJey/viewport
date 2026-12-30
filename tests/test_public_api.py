@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from redis.asyncio import Redis
 
 from tests.helpers import upload_photo_via_presigned
+from tests.zip_helpers import mock_zip_s3
 from viewport.api.public import (
     PROJECT_VIEW_PENDING_PREFIX,
     PROJECT_VIEW_PENDING_SECONDS,
@@ -21,7 +22,6 @@ from viewport.api.public import (
     _build_public_project_response,
     _ensure_gallery_share_scope,
     _get_downloadable_public_photo,
-    _load_project_zip_entries,
     _record_project_view,
     _require_gallery_share_id,
     download_all_photos_zip,
@@ -587,32 +587,6 @@ class TestPublicAPI:
         assert payload.appearance.photo_spacing == "medium"
         assert payload.appearance.color_scheme == "light"
 
-    @pytest.mark.asyncio
-    async def test_load_project_zip_entries_batches_visible_project_photo_lookup(self):
-        project_id = uuid4()
-        first_folder = SimpleNamespace(id=uuid4(), name="First")
-        second_folder = SimpleNamespace(id=uuid4(), name="Second")
-        first_photo = SimpleNamespace(id=uuid4(), display_name="a.jpg")
-        second_photo = SimpleNamespace(id=uuid4(), display_name="b.jpg")
-        project_repo = MagicMock()
-        project_repo.get_visible_project_folders = AsyncMock(return_value=[first_folder, second_folder])
-        repo = MagicMock()
-        repo.get_photos_by_visible_project = AsyncMock(
-            return_value={
-                first_folder.id: [first_photo],
-                second_folder.id: [second_photo],
-            }
-        )
-
-        entries = await _load_project_zip_entries(project_id, project_repo=project_repo, repo=repo)
-
-        assert entries == [("First", [first_photo]), ("Second", [second_photo])]
-        project_repo.get_visible_project_folders.assert_awaited_once_with(project_id)
-        repo.get_photos_by_visible_project.assert_awaited_once_with(
-            project_id,
-            status=PhotoUploadStatus.SUCCESSFUL,
-        )
-
     def test_gallery_scope_helpers_reject_wrong_sharelink_shapes(self):
         with pytest.raises(HTTPException) as scope_exc:
             _ensure_gallery_share_scope(SimpleNamespace(scope_type=ShareScopeType.PROJECT.value))
@@ -750,7 +724,7 @@ class TestPublicAPI:
             await download_all_photos_zip(
                 share_id=uuid4(),
                 repo=MagicMock(),
-                project_repo=MagicMock(),
+                downloads=MagicMock(),
                 sharelink=SimpleNamespace(scope_type=ShareScopeType.PROJECT.value, project_id=None),
             )
 
@@ -1002,19 +976,7 @@ class TestPublicAPI:
         assert by_ids_resp.status_code == 200
         assert by_ids_resp.json()[0]["photo_id"] == photo_id
 
-        fake_bucket = "test-bucket"
-
-        def _fake_get_object(*args, **kwargs):
-            return {"Body": io.BytesIO(b"zip-content"), "ContentType": "image/jpeg"}
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = _fake_get_object
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3():
             project_zip_resp = authenticated_client.get(f"/s/{share_id}/download/all")
             assert project_zip_resp.status_code == 200
 
@@ -1160,18 +1122,7 @@ class TestPublicAPI:
         assert share_resp.status_code == 201
         share_id = share_resp.json()["id"]
 
-        fake_bucket = "test-bucket"
-        fake_obj = {"Body": io.BytesIO(content), "ContentType": "image/jpeg"}
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.return_value = fake_obj
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3(content):
             response = authenticated_client.get(f"/s/{share_id}/download/all")
             assert response.status_code == 200
 
@@ -1244,20 +1195,14 @@ class TestPublicAPI:
         assert share_resp.status_code == 201
         share_id = share_resp.json()["id"]
 
-        def fake_get_object(*args, **kwargs):
-            return {"Body": io.BytesIO(b"zip-content"), "ContentType": "image/jpeg"}
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_get_settings.return_value = SimpleNamespace(bucket="test-bucket")
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = fake_get_object
-            mock_get_s3.return_value = mock_client
+        with mock_zip_s3():
             response = authenticated_client.get(f"/s/{share_id}/download/all")
             assert response.status_code == 200
 
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             names = archive.namelist()
         assert set(names) == {"CAM_0001.jpg", "cam_0001 (1).JPG"}
+
     def test_project_share_lists_cover_thumbnails_and_nested_route_rejects_gallery_share(
         self,
         authenticated_client: TestClient,
@@ -1351,20 +1296,7 @@ class TestPublicAPI:
         assert project_share_resp.status_code == 201
         project_share_id = project_share_resp.json()["id"]
 
-        fake_bucket = "test-bucket"
-
-        def _fake_get_object(*args, **kwargs):
-            return {"Body": io.BytesIO(b"zip-content"), "ContentType": "image/jpeg"}
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = _fake_get_object
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3():
             project_zip_resp = authenticated_client.get(f"/s/{project_share_id}/download/all")
 
         assert project_zip_resp.status_code == 200

@@ -537,30 +537,36 @@ async def test_public_download_keeps_last_published_version_during_rotation(monk
     repo.record_single_download.assert_awaited_once()
 
 
-@pytest.mark.asyncio
-async def test_private_zip_uses_published_assets_and_blocks_pending(monkeypatch):
+def test_private_zip_uses_published_assets_and_blocks_pending() -> None:
     import zipfile
 
-    from fastapi import HTTPException
+    from fastapi import FastAPI, HTTPException
+    from fastapi.testclient import TestClient
+    from starlette.responses import Response
 
-    from viewport import zip_stream
-    from viewport.api import gallery
+    from tests.zip_helpers import mock_zip_s3
     from viewport.downloads import prepare_download_entries
     from viewport.schemas.download import DownloadQuality
+    from viewport.zip_stream import build_zip_response
 
     photo = SimpleNamespace(
         id=uuid.uuid4(), object_key="original.jpg", rotated_object_key="edited.jpg", display_name="photo.jpg", rotation_status="ready", status=PhotoUploadStatus.SUCCESSFUL, media_type="image"
     )
-    s3 = MagicMock()
-    s3.get_object.return_value = {"Body": io.BytesIO(b"edited image")}
-    monkeypatch.setattr(zip_stream, "get_s3_client", lambda: s3)
-    monkeypatch.setattr(zip_stream, "get_s3_settings", lambda: SimpleNamespace(bucket="bucket"))
+    app = FastAPI()
+    owner = uuid.uuid4()
     entries = prepare_download_entries([photo], quality=DownloadQuality.ORIGINAL, include_videos=True, block_pending_rotations=True)
-    response = gallery._build_gallery_zip_response(uuid.uuid4(), entries, "gallery.zip")
-    data = b"".join([chunk async for chunk in response.body_iterator])
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+
+    @app.get("/download")
+    async def download() -> Response:
+        return build_zip_response(entries, scope="owner", subject_id=owner, headers={})
+
+    with mock_zip_s3(b"edited image", bucket="bucket") as get_object:
+        # Do not enter the lifespan: the mock replaces only the ZIP transport.
+        response = TestClient(app).get("/download")
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         assert archive.read("photo.jpg") == b"edited image"
-    s3.get_object.assert_called_once_with(Bucket="bucket", Key="edited.jpg")
+    get_object.assert_awaited_once_with(Bucket="bucket", Key="edited.jpg")
     photo.rotation_status = "pending"
     with pytest.raises(HTTPException) as error:
         prepare_download_entries([photo], quality=DownloadQuality.ORIGINAL, include_videos=True, block_pending_rotations=True)
