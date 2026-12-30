@@ -67,6 +67,4 @@ The Docker image starts Uvicorn with `--no-proxy-headers`, so `request.client.ho
 
 Do not use a broad trust value merely to make HTTPS cookies work. Incorrect proxy trust permits clients to choose their rate-limit identity and public-origin metadata.
 
-The base `docker-compose.yml` publishes the backend directly on port `8000` and defines no Nginx API proxy, so it intentionally has no proxy CIDR to trust. The Nginx image in `Dockerfile.frontend` only serves static frontend assets and is not an API reverse proxy in that Compose topology. If an operator adds an Nginx proxy, it must be placed on an explicitly addressed narrow network and that actual address or CIDR must be supplied through `AUTH_RATE_LIMIT_TRUSTED_PROXY_CIDRS`.
-
-The checked-in TrueNAS/Traefik deployment requires `AUTH_RATE_LIMIT_TRUSTED_PROXY_CIDRS` at Compose-render time and refuses to start without it. Set it to the exact subnet assigned to the external Traefik proxy network; do not use a generic private-address range.
+The development [`docker-compose.yml`](../docker-compose.yml) does not start the API or an API proxy. The API runs on the host during local development; the Nginx frontend image serves static assets only. For a separate deployment proxy such as Traefik or Nginx, configure `AUTH_RATE_LIMIT_TRUSTED_PROXY_CIDRS` from the actual network the API sees, not a generic private address range. See the [deployment guide](deployment/README.md#configure-migrate-and-verify).

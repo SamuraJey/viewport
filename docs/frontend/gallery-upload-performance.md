@@ -6,8 +6,9 @@ not use the public gallery geometry hook or public layout controls.
 
 ## Upload review
 
-Queues of up to 80 files keep their ordinary responsive grid. Larger queues use
-`WindowedUploadGrid`: only visible rows plus two rows on each side mount their
+With `ResizeObserver`, windowing starts at **81 files**. Smaller queues and
+browsers without that API use the ordinary responsive grid. In
+`WindowedUploadGrid`, only visible rows plus two rows on each side mount their
 cards, sortables, and preview effects. Row heights are measured, including
 validation/resize/retry messages, rather than truncating content to a fixed
 height. The full file list and upload order remain in memory. No file-count cap
