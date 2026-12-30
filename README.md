@@ -30,7 +30,7 @@
 | src/viewport/db\_metrics.py                             |       32 |        1 |        4 |        1 |     94% |        54 |
 | src/viewport/dependencies.py                            |       43 |        1 |        4 |        1 |     96% |        78 |
 | src/viewport/downloads.py                               |       57 |        0 |       16 |        0 |    100% |           |
-| src/viewport/filename\_utils.py                         |       52 |        3 |       20 |        3 |     92% |10, 77, 82 |
+| src/viewport/filename\_utils.py                         |       52 |        4 |       20 |        4 |     89% |10, 64, 77, 82 |
 | src/viewport/gallery\_constants.py                      |        4 |        0 |        0 |        0 |    100% |           |
 | src/viewport/logger.py                                  |       24 |        4 |        4 |        0 |     86% |32-34, 38, 44 |
 | src/viewport/logging\_config.py                         |       20 |        0 |        0 |        0 |    100% |           |
@@ -53,10 +53,10 @@
 | src/viewport/repositories/\_\_init\_\_.py               |        5 |        0 |        0 |        0 |    100% |           |
 | src/viewport/repositories/appearance\_repository.py     |       20 |        0 |        0 |        0 |    100% |           |
 | src/viewport/repositories/base\_repository.py           |       10 |        0 |        2 |        0 |    100% |           |
-| src/viewport/repositories/gallery\_repository.py        |      515 |       43 |      182 |       22 |     90% |45, 63, 96, 99, 105, 112-\>116, 321-322, 324-\>328, 332-339, 349-350, 376-377, 379-380, 423-446, 460-465, 501, 528-529, 729-\>727, 803-804, 836, 846-847, 938, 943, 948, 949-\>953, 953-\>958 |
+| src/viewport/repositories/gallery\_repository.py        |      516 |       43 |      184 |       22 |     90% |45, 63, 96, 99, 105, 112-\>116, 321-322, 324-\>328, 332-339, 349-350, 376-377, 379-380, 423-446, 460-465, 501, 528-529, 730-\>728, 804-805, 837, 847-848, 939, 944, 949, 950-\>954, 954-\>959 |
 | src/viewport/repositories/gallery\_stats.py             |       20 |        1 |        6 |        1 |     92% |        44 |
 | src/viewport/repositories/photo\_query\_helpers.py      |       19 |        0 |        8 |        1 |     96% |   25-\>27 |
-| src/viewport/repositories/project\_repository.py        |      396 |       31 |      142 |       25 |     89% |106, 159, 161-\>176, 174, 192, 194, 196, 198, 200, 202, 321, 332-334, 510-\>512, 512-\>515, 520-525, 529-\>531, 537-\>539, 544-556, 594, 609, 630, 672, 695, 754, 837, 842, 843-\>846, 846-\>850 |
+| src/viewport/repositories/project\_repository.py        |      398 |       30 |      142 |       24 |     90% |107, 160, 162-\>177, 175, 193, 195, 197, 199, 201, 203, 322, 333-335, 511-\>513, 513-\>516, 521-526, 530-\>532, 538-\>540, 545-557, 595, 610, 631, 673, 689, 819, 824, 825-\>828, 828-\>832 |
 | src/viewport/repositories/query\_utils.py               |        5 |        0 |        0 |        0 |    100% |           |
 | src/viewport/repositories/refresh\_token\_repository.py |       95 |        0 |       22 |        2 |     98% |228-\>230, 246-\>248 |
 | src/viewport/repositories/selection\_repository.py      |      344 |        2 |       70 |        7 |     98% |154-\>159, 319, 408-\>410, 441-\>443, 568, 703-\>705, 726-\>728 |
@@ -92,8 +92,8 @@
 | src/viewport/worker\_metric\_store.py                   |       52 |       52 |        8 |        0 |      0% |      3-73 |
 | src/viewport/worker\_metrics.py                         |       29 |       29 |        2 |        0 |      0% |      3-65 |
 | src/viewport/zip\_stream.py                             |       19 |        0 |        2 |        0 |    100% |           |
-| src/viewport/zip\_utils.py                              |       71 |        4 |       26 |        4 |     92% |68, 84, 97, 118 |
-| **TOTAL**                                               | **9033** |  **775** | **2290** |  **311** | **90%** |           |
+| src/viewport/zip\_utils.py                              |       84 |        3 |       30 |        3 |     95% |68, 84, 136 |
+| **TOTAL**                                               | **9049** |  **774** | **2296** |  **310** | **90%** |           |
 
 
 ## Setup coverage badge
