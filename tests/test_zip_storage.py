@@ -1,72 +1,142 @@
 import asyncio
-from collections.abc import Callable
-from threading import Event
-from typing import Literal
-from unittest.mock import MagicMock
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 import pytest
+from aiohttp import web
 from fastapi import FastAPI
 
-from viewport.zip_storage import get_zip_s3_client, zip_s3_lifespan
+from viewport import zip_storage
+from viewport.s3_utils import S3Settings
+from viewport.zip_storage import ZipObject, get_zip_s3_client, zip_s3_lifespan
+
+
+@asynccontextmanager
+async def _endpoint(handler: Callable[[web.Request], Awaitable[web.StreamResponse]], monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    app = web.Application()
+    app.router.add_get("/bucket/{key}", handler)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    try:
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        host, port = runner.addresses[0]
+        settings = S3Settings(endpoint=f"http://{host}:{port}", access_key="local", secret_key="local", region="us-east-1")
+        monkeypatch.setattr(zip_storage, "get_s3_settings", lambda: settings)
+        yield
+    finally:
+        await runner.cleanup()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["get", "read"])
-async def test_cancelled_storage_operation_closes_body_after_worker_releases_it(monkeypatch: pytest.MonkeyPatch, operation: Literal["get", "read"]) -> None:
-    app = FastAPI()
-    loop = asyncio.get_running_loop()
-    started = asyncio.Event()
-    closed = asyncio.Event()
-    release = Event()
-    finished = Event()
-    body = MagicMock()
-    client = MagicMock()
+async def test_trickling_read_deadline_resumes_from_last_delivered_byte(monkeypatch: pytest.MonkeyPatch) -> None:
+    prefix, suffix = b"a" * 1024, b"b" * 128
+    size = len(prefix) + len(suffix)
+    release = asyncio.Event()
+    saw_range: list[tuple[str | None, str | None, str | None]] = []
+    sent = 0
 
-    def block[T](result: T) -> Callable[..., T]:
-        def call(*_args: object, **_kwargs: object) -> T:
-            loop.call_soon_threadsafe(started.set)
-            if not release.wait(3):
-                raise AssertionError("test did not release the blocked S3 worker")
-            finished.set()
-            return result
-
-        return call
-
-    def close() -> None:
-        assert finished.is_set(), "body closed concurrently with its owner"
-        loop.call_soon_threadsafe(closed.set)
-
-    body.close.side_effect = close
-    response = {"Body": body}
-    if operation == "get":
-        client.get_object.side_effect = block(response)
-    else:
-        client.get_object.return_value = response
-        body.read.side_effect = block(b"data")
-    monkeypatch.setattr("viewport.zip_storage.boto3.client", lambda *_args, **_kwargs: client)
-
-    async with zip_s3_lifespan(app):
-        s3 = await get_zip_s3_client({"app": app})
-
-        async def request() -> None:
-            result = await s3.get_object(Bucket="bucket", Key="file")
-            try:
-                await result["Body"].read(1024)
-            finally:
-                result["Body"].close()
-
-        task = asyncio.create_task(request())
+    async def serve(request: web.Request) -> web.StreamResponse:
+        nonlocal sent
+        headers = {"ETag": '"same"', "x-amz-version-id": "v1"}
+        if request.headers.get("Range") is not None:
+            saw_range.append((request.headers.get("Range"), request.headers.get("If-Match"), request.query.get("versionId")))
+            headers["Content-Range"] = f"bytes {len(prefix)}-{size - 1}/{size}"
+            return web.Response(status=206, headers=headers, body=suffix)
+        headers["Content-Length"] = str(size)
+        response = web.StreamResponse(headers=headers)
+        await response.prepare(request)
+        await response.write(prefix)
         try:
-            async with asyncio.timeout(2):
-                await started.wait()
-                task.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    await task
-                body.close.assert_not_called()
-                release.set()
-                await closed.wait()
+            while not release.is_set() and sent < len(suffix):
+                await response.write(b"b")
+                sent += 1
+                await asyncio.sleep(0.01)
+        except ConnectionResetError:
+            pass
+        return response
+
+    monkeypatch.setattr(zip_storage, "_READ_SIZE", len(prefix))
+    monkeypatch.setattr(zip_storage, "_READ_TIMEOUT", 0.12)
+    app = FastAPI()
+    async with _endpoint(serve, monkeypatch):
+        try:
+            async with zip_s3_lifespan(app):
+                client = await get_zip_s3_client({"app": app})
+                obj = await ZipObject.open(client, "bucket", "slow")
+                try:
+                    assert await obj.read() == prefix
+                    async with asyncio.timeout(1):
+                        assert await obj.read() == suffix
+                        assert await obj.read() == b""
+                finally:
+                    obj.close()
         finally:
             release.set()
-            await asyncio.gather(task, return_exceptions=True)
-    body.close.assert_called_once_with()
-    client.close.assert_called_once_with()
+
+    assert 1 < sent < len(suffix)
+    assert saw_range == [(f"bytes={len(prefix)}-", '"same"', "v1")]
+
+
+@pytest.mark.asyncio
+async def test_cancelled_pending_read_returns_pool_slot_and_allows_lifespan_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
+    reading = asyncio.Event()
+    disconnected = asyncio.Event()
+    release = asyncio.Event()
+
+    async def serve(request: web.Request) -> web.StreamResponse:
+        key = request.match_info["key"]
+        if key == "next":
+            return web.Response(body=b"next")
+        response = web.StreamResponse(headers={"Content-Length": "1024"})
+        await response.prepare(request)
+        try:
+            while not release.is_set():
+                await response.write(b"x")
+                await asyncio.sleep(0.02)
+        except ConnectionResetError:
+            if key == "pending":
+                disconnected.set()
+        return response
+
+    # Exercise pool reuse at the real configured connection limit, not with a fake client.
+    monkeypatch.setattr(zip_storage, "MAX_ACTIVE_ZIPS", 1)
+    app = FastAPI()
+    async with _endpoint(serve, monkeypatch):
+        try:
+            async with asyncio.timeout(3), zip_s3_lifespan(app):
+                client = await get_zip_s3_client({"app": app})
+                # One held response plus one blocked reader occupies both connections.
+                held = await ZipObject.open(client, "bucket", "held")
+                pending = await ZipObject.open(client, "bucket", "pending")
+
+                async def read_until_disconnect() -> None:
+                    reading.set()
+                    try:
+                        await pending.read()
+                    finally:
+                        pending.close()
+
+                task = asyncio.create_task(read_until_disconnect())
+                try:
+                    await reading.wait()
+                    await asyncio.sleep(0)
+                    assert not task.done()
+                    task.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await task
+                    async with asyncio.timeout(1):
+                        await disconnected.wait()
+                        next_object = await ZipObject.open(client, "bucket", "next")
+                        try:
+                            assert await next_object.read() == b"next"
+                        finally:
+                            next_object.close()
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    pending.close()
+                    held.close()
+        finally:
+            release.set()
+    assert not hasattr(app.state, "zip_storage")

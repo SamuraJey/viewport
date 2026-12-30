@@ -118,6 +118,7 @@ class _ZipSendTimeoutError(_ZipProgressError):
 @dataclass(slots=True)
 class _Transfer:
     disconnected: bool = False
+    final_body_sent: bool = False
     bytes_sent: int = 0
     files_written: int = 0
     started: bool = False
@@ -134,9 +135,11 @@ class _Transfer:
             raise _ClientDisconnectedError from exc
         if message["type"] == "http.response.start":
             self.started = True
-        elif body := message.get("body"):
-            self.bytes_sent += len(body)
-            self.last_progress = time.monotonic()
+        else:
+            self.final_body_sent = not message.get("more_body", False)
+            if body := message.get("body"):
+                self.bytes_sent += len(body)
+                self.last_progress = time.monotonic()
 
 
 class _EntryData:
@@ -312,8 +315,9 @@ class ZipResponse(Response):
                 async def watch_disconnect() -> None:
                     while (await receive())["type"] != "http.disconnect":
                         pass
-                    transfer.disconnected = True
-                    tasks.cancel_scope.cancel()
+                    if not transfer.final_body_sent:
+                        transfer.disconnected = True
+                        tasks.cancel_scope.cancel()
 
                 async def watch_progress() -> None:
                     nonlocal outcome, error

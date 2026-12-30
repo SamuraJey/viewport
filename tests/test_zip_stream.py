@@ -10,6 +10,7 @@ import pytest
 from botocore.exceptions import ReadTimeoutError, ResponseStreamingError
 from fastapi import HTTPException
 from prometheus_client import REGISTRY
+from starlette.background import BackgroundTask
 from starlette.types import Message
 
 from viewport import zip_stream
@@ -91,6 +92,50 @@ async def test_stream_opens_first_before_headers_and_emits_archive_in_order(clie
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("final_send_fails", [False, True])
+async def test_late_disconnect_preserves_outcome_of_final_send(client: SimpleNamespace, final_send_fails: bool) -> None:
+    client.get_object.return_value = {"Body": _body(b"payload")}
+    response = _response("file")
+    background = AsyncMock()
+    response.background = BackgroundTask(background)
+    receiving = asyncio.Event()
+    final_send_attempted = False
+    disconnect_returned = False
+
+    async def receive() -> Message:
+        nonlocal disconnect_returned
+        receiving.set()
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            assert final_send_attempted
+            disconnect_returned = True
+            return {"type": "http.disconnect"}
+        raise AssertionError("receive unexpectedly resumed")
+
+    async def send(message: Message) -> None:
+        nonlocal final_send_attempted
+        if message.get("more_body") is False:
+            await receiving.wait()
+            final_send_attempted = True
+            if final_send_fails:
+                raise OSError("connection closed")
+
+    completed = _metric("outcomes_total", scope="owner", outcome="completed")
+    disconnected = _metric("outcomes_total", scope="owner", outcome="disconnect")
+    await response.admission.acquire(response.identity)
+    await response({"type": "http"}, receive, send)
+
+    assert disconnect_returned
+    assert _metric("outcomes_total", scope="owner", outcome="completed") == completed + (not final_send_fails)
+    assert _metric("outcomes_total", scope="owner", outcome="disconnect") == disconnected + final_send_fails
+    if final_send_fails:
+        background.assert_not_awaited()
+    else:
+        background.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
 async def test_first_get_failure_has_no_success_headers_and_releases_slot(client: SimpleNamespace) -> None:
     client.get_object.side_effect = OSError("storage offline")
     subject = uuid4()
@@ -104,12 +149,15 @@ async def test_first_get_failure_has_no_success_headers_and_releases_slot(client
 
 @pytest.mark.asyncio
 async def test_disconnect_cancels_a_blocked_read_and_closes_prefetch(client: SimpleNamespace) -> None:
-    reading, prefetched, disconnect = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    reading, prefetched, disconnect, read_exited = asyncio.Event(), asyncio.Event(), asyncio.Event(), asyncio.Event()
     first, second = _body(b""), _body(b"next")
 
     async def read(_size: int) -> bytes:
         reading.set()
-        await asyncio.Future()
+        try:
+            await asyncio.Future()
+        finally:
+            read_exited.set()
         raise AssertionError("blocked read was not cancelled")
 
     async def get_object(*, Bucket: str, Key: str) -> dict[str, SimpleNamespace]:
@@ -120,6 +168,11 @@ async def test_disconnect_cancels_a_blocked_read_and_closes_prefetch(client: Sim
         return {"Body": first}
 
     first.read.side_effect = read
+
+    def close() -> None:
+        assert read_exited.is_set(), "body closed concurrently with read"
+
+    first.close.side_effect = close
     client.get_object.side_effect = get_object
     before = _metric("outcomes_total", scope="owner", outcome="disconnect")
     messages = []
@@ -278,7 +331,8 @@ async def test_no_progress_aborts_blocked_read_after_headers(client: SimpleNames
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("content_range", ["bytes 3-5/6", "bytes 2-5/6"])
-async def test_partial_read_resumes_only_verified_object_range(client: SimpleNamespace, content_range: str) -> None:
+async def test_partial_read_resumes_only_verified_object_range(client: SimpleNamespace, content_range: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("viewport.zip_storage._READ_SIZE", 3)
     original, resumed = _body(b""), _body(b"def")
     original.read.side_effect = [b"abc", ReadTimeoutError(endpoint_url="s3")]
     client.get_object.side_effect = [

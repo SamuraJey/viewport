@@ -1,14 +1,12 @@
-import asyncio
 import re
-from collections.abc import AsyncIterator, Callable
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
-from functools import partial
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from typing import NotRequired, Protocol, TypedDict, Unpack, cast
 
+import aioboto3
 import anyio
-import boto3
-from botocore.config import Config
+from aiobotocore.config import AioConfig
+from aiohttp import ClientPayloadError
 from botocore.exceptions import IncompleteReadError, ReadTimeoutError, ResponseStreamingError
 from fastapi import FastAPI
 from starlette.types import Scope
@@ -17,11 +15,12 @@ from viewport.s3_utils import get_s3_settings
 from viewport.services.zip_admission import MAX_ACTIVE_ZIPS
 from viewport.zip_metrics import ZIP_S3_GET, ZIP_S3_READ
 
-# One current object and at most one prefetched object per admitted ZIP.
 _READ_SIZE = 1024 * 1024
 _RESUME_ATTEMPTS = 2
 _GET_TIMEOUT = 20
-_TRANSIENT_READ_ERRORS = (ReadTimeoutError, ResponseStreamingError, IncompleteReadError)
+_READ_TIMEOUT = 10
+_CLOSE_TIMEOUT = 5
+_TRANSIENT_READ_ERRORS = (TimeoutError, ReadTimeoutError, ResponseStreamingError, IncompleteReadError, ClientPayloadError)
 _CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
 
 
@@ -56,98 +55,22 @@ class ZipStorageError(RuntimeError):
     pass
 
 
-class _Workers:
-    def __init__(self) -> None:
-        parallelism = MAX_ACTIVE_ZIPS * 2
-        self.executor = ThreadPoolExecutor(max_workers=parallelism, thread_name_prefix="viewport-zip-s3")
-        self.slots = asyncio.Semaphore(parallelism)
-
-    async def submit[T](self, call: Callable[[], T]) -> asyncio.Future[T]:
-        await self.slots.acquire()
-        try:
-            future = asyncio.get_running_loop().run_in_executor(self.executor, call)
-        except BaseException:
-            self.slots.release()
-            raise
-        # A disconnected ASGI task does not return the slot while its worker
-        # still owns a socket. The semaphore also bounds the executor queue.
-        future.add_done_callback(self._release)
-        return future
-
-    def _release[T](self, future: asyncio.Future[T]) -> None:
-        self.slots.release()
-        if not future.cancelled():
-            future.exception()
-
-
-class _SyncBody(Protocol):
-    def read(self, amt: int) -> bytes: ...
-
-    def close(self) -> None: ...
-
-
-class _SyncResponse(TypedDict):
-    Body: _SyncBody
-    ContentLength: NotRequired[int]
-    ContentRange: NotRequired[str]
-    ETag: NotRequired[str]
-    VersionId: NotRequired[str]
-    ResponseMetadata: NotRequired[dict[str, int]]
-
-
-class _SyncClient(Protocol):
-    def get_object(self, **kwargs: Unpack[_GetArgs]) -> _SyncResponse: ...
-
-    def close(self) -> None: ...
-
-
-class _WorkerBody:
-    def __init__(self, body: _SyncBody, workers: _Workers) -> None:
-        self.body = body
-        self.workers = workers
-        self.pending: asyncio.Future[bytes] | None = None
-
-    async def read(self, amt: int) -> bytes:
-        self.pending = await self.workers.submit(partial(self.body.read, amt))
-        return await asyncio.shield(self.pending)
-
-    def close(self) -> None:
-        if self.pending is None or self.pending.done():
-            self.body.close()
-        else:
-            # Don't close a urllib3 response concurrently with its read. That
-            # worker owns it until the read returns or hits the socket timeout.
-            self.pending.add_done_callback(self._close_after_read)
-
-    def _close_after_read(self, _future: asyncio.Future[bytes]) -> None:
-        self.body.close()
-
-
-def _close_abandoned_get(future: asyncio.Future[_SyncResponse]) -> None:
-    if not future.cancelled() and future.exception() is None:
-        future.result()["Body"].close()
-
-
-def _close_abandoned_client(future: asyncio.Future[_SyncClient]) -> None:
-    if not future.cancelled() and future.exception() is None:
-        future.result().close()
-
-
-def _new_client() -> _SyncClient:
+def _new_client() -> AbstractAsyncContextManager[ZipS3Client]:
     settings = get_s3_settings()
     endpoint = settings.endpoint
     if not endpoint.startswith(("http://", "https://")):
         endpoint = f"{'https' if settings.use_ssl else 'http'}://{endpoint}"
     return cast(
-        _SyncClient,
-        boto3.client(
+        AbstractAsyncContextManager[ZipS3Client],
+        aioboto3.Session().client(
             "s3",
             endpoint_url=endpoint,
             region_name=settings.region,
             aws_access_key_id=settings.access_key,
             aws_secret_access_key=settings.secret_key,
-            config=Config(
+            config=AioConfig(
                 signature_version=settings.signature_version,
+                # One current object and at most one prefetched object per ZIP.
                 max_pool_connections=MAX_ACTIVE_ZIPS * 2,
                 retries={"total_max_attempts": 2, "mode": "standard"},
                 connect_timeout=5,
@@ -159,61 +82,59 @@ def _new_client() -> _SyncClient:
 
 
 class _ZipStorage:
-    def __init__(self) -> None:
-        self.workers = _Workers()
-        self.lock = anyio.Lock()
-        self.client: _SyncClient | None = None
+    def __init__(self, stack: AsyncExitStack) -> None:
+        self._stack = stack
+        self._lock = anyio.Lock()
+        self._client: ZipS3Client | None = None
 
-    async def _get_client(self) -> _SyncClient:
-        if self.client is None:
-            async with self.lock:
-                if self.client is None:
-                    future = await self.workers.submit(_new_client)
-                    try:
-                        self.client = await asyncio.shield(future)
-                    except asyncio.CancelledError:
-                        future.add_done_callback(_close_abandoned_client)
-                        raise
-        return self.client
-
-    async def get_object(self, **kwargs: Unpack[_GetArgs]) -> _ObjectResponse:
-        client = await self._get_client()
-        future = await self.workers.submit(partial(client.get_object, **kwargs))
-        try:
-            result = await asyncio.shield(future)
-        except asyncio.CancelledError:
-            future.add_done_callback(_close_abandoned_get)
-            raise
-        body = _WorkerBody(result["Body"], self.workers)
-        return {**result, "Body": body}
-
-    async def close(self) -> None:
-        await anyio.to_thread.run_sync(self.workers.executor.shutdown)
-        if self.client is not None:
-            self.client.close()
+    async def get_client(self) -> ZipS3Client:
+        if self._client is None:
+            async with self._lock:
+                if self._client is None:
+                    self._client = await self._stack.enter_async_context(_new_client())
+        return self._client
 
 
 @asynccontextmanager
 async def zip_s3_lifespan(app: FastAPI) -> AsyncIterator[None]:
-    storage = _ZipStorage()
-    app.state.zip_storage = storage
+    stack = AsyncExitStack()
+    app.state.zip_storage = _ZipStorage(stack)
     try:
         yield
     finally:
-        try:
-            with anyio.CancelScope(shield=True):
-                await storage.close()
-        finally:
-            del app.state.zip_storage
+        del app.state.zip_storage
+        with anyio.fail_after(_CLOSE_TIMEOUT, shield=True):
+            await stack.aclose()
 
 
 async def get_zip_s3_client(scope: Scope) -> ZipS3Client:
-    return cast(ZipS3Client, scope["app"].state.zip_storage)
+    storage: _ZipStorage = scope["app"].state.zip_storage
+    return await storage.get_client()
 
 
 async def _get_object(client: ZipS3Client, args: _GetArgs) -> _ObjectResponse:
     with ZIP_S3_GET.time(), anyio.fail_after(_GET_TIMEOUT):
         return await client.get_object(**args)
+
+
+async def _read_chunk(body: _Body) -> bytes:
+    # The SDK returns available bytes, not necessarily the requested count.
+    # Keep chunk size and one deadline across all reads, even with continuous input.
+    with anyio.fail_after(_READ_TIMEOUT):
+        first = await body.read(_READ_SIZE)
+        if not first or len(first) >= _READ_SIZE:
+            return first
+        following = await body.read(_READ_SIZE - len(first))
+        if not following:
+            return first
+        buffer = bytearray(first)
+        buffer.extend(following)
+        while len(buffer) < _READ_SIZE:
+            chunk = await body.read(_READ_SIZE - len(buffer))
+            if not chunk:
+                break
+            buffer.extend(chunk)
+        return bytes(buffer)
 
 
 class ZipObject:
@@ -239,7 +160,6 @@ class ZipObject:
 
     async def _resume(self) -> None:
         assert self.etag and self.size is not None
-        self.close()
         self.resume_attempts += 1
         args: _GetArgs = {"Bucket": self.bucket, "Key": self.key, "Range": f"bytes={self.offset}-", "IfMatch": self.etag}
         if self.version is not None:
@@ -263,13 +183,14 @@ class ZipObject:
             assert self.body is not None
             try:
                 with ZIP_S3_READ.time():
-                    chunk = await self.body.read(_READ_SIZE)
+                    chunk = await _read_chunk(self.body)
                 if self.size is not None:
                     if self.offset + len(chunk) > self.size:
                         raise ZipStorageError("S3 returned more ZIP object bytes than advertised")
-                    if not chunk and self.offset < self.size:
-                        raise IncompleteReadError(actual_bytes=self.offset, expected_bytes=self.size)
+                    if len(chunk) < _READ_SIZE and self.offset + len(chunk) < self.size:
+                        raise IncompleteReadError(actual_bytes=self.offset + len(chunk), expected_bytes=self.size)
             except _TRANSIENT_READ_ERRORS:
+                self.close()  # Awaited SDK read has already unwound.
                 if not self.etag or self.size is None or self.offset >= self.size or self.resume_attempts >= _RESUME_ATTEMPTS:
                     raise
                 await self._resume()
