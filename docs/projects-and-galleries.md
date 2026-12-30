@@ -1,32 +1,10 @@
 # Projects and Galleries
 
-Viewport now runs in a project-first mode:
-
-- **Project** = photographer-facing parent container
-- **Gallery** = the internal upload/photo unit that always lives inside a project
-
-This keeps the existing upload/photo pipeline gallery-based while making **projects** the only top-level concept in the product.
+Viewport is project-first. A **project** is the photographer's top-level delivery workspace. A **gallery** belongs to a project in the product and remains the unit for uploads, media management, public sorting, and direct share links.
 
 ## Core model
 
-### Project
-
-`projects` stores:
-
-- `id`
-- `owner_id`
-- `name`
-- `created_at`
-- `shooting_date`
-- `is_deleted`
-
-### Gallery placement inside a project
-
-`galleries` remains the upload unit and now also stores project placement:
-
-- `project_id`
-- `project_position`
-- `project_visibility`
+Projects own delivery metadata, dashboard order, and project appearance. Galleries carry their own settings and placement: `project_id`, `project_position`, and `project_visibility`. The application keeps active galleries in projects; the [database foreign key](backend/models.md) is nullable.
 
 `project_visibility` values:
 
@@ -35,7 +13,7 @@ This keeps the existing upload/photo pipeline gallery-based while making **proje
 
 ## Share scopes
 
-`share_links` now supports two scopes:
+Each share link has one scope and one target:
 
 - `scope_type = "gallery"` — direct link to one gallery
 - `scope_type = "project"` — link to the whole project
@@ -59,15 +37,9 @@ The canonical nested public route is:
 
 - `GET /s/{share_id}/galleries/{gallery_id}`
 
-Legacy folder-named public aliases have been removed; project shares use gallery routes only.
+Project shares use gallery routes only; legacy folder-named aliases have been removed. The browser route `/share/{share_id}` opens the first listed gallery in project order. Gallery tabs show names, not preview cards, and retain the project title and appearance as clients switch galleries.
 
-Shared project UX is gallery-tab based:
-
-- opening `/share/{share_id}` for a project automatically opens the first listed gallery
-- the public hero stays project-scoped: it keeps the project title and uses the cover from the leftmost listed gallery
-- project cover photos must belong to a `listed` gallery; if a cover URL cannot be generated, the public response omits the cover instead of failing
-- the public page renders a horizontal list of gallery names
-- no preview cards are shown for project navigation
+The public project cover first tries the project's explicit cover, provided it is ready media in a listed gallery and can be signed. Otherwise it tries an automatic cover from the first listed gallery. If neither resolves, the project response has no cover; a nested gallery response can fall back to that gallery's own cover. See [Appearance Studio](frontend/gallery-appearance.md).
 
 ### Hidden galleries
 
@@ -79,108 +51,38 @@ For `project_visibility = "direct_only"`:
 
 ### Link lifecycle semantics
 
-Existing public behavior stays unchanged for both scopes:
-
-- inactive link → `404`
-- expired link → `410`
+Missing or inactive links return `404`; expired links return `410`. An otherwise available password-protected link returns a generic `401` until unlocked. See [Password-protected links](sharelink-passwords.md).
 
 ## Owner API
 
-Project management:
-
-- `POST /projects`
-- `GET /projects`
-- `GET /projects/{project_id}`
-- `PATCH /projects/{project_id}`
-- `DELETE /projects/{project_id}`
-- `POST /projects/{project_id}/galleries`
-
-Project share management:
-
-- `GET /projects/{project_id}/share-links`
-- `POST /projects/{project_id}/share-links`
-- `PATCH /projects/{project_id}/share-links/{sharelink_id}`
-- `DELETE /projects/{project_id}/share-links/{sharelink_id}`
-
-Creation semantics are project-first:
-
-- `POST /projects` creates an empty project; galleries are added explicitly with `POST /projects/{project_id}/galleries`
-- `POST /galleries` remains a compatibility entrypoint and now auto-wraps the created gallery into a new one-gallery project
-
-Gallery endpoints still work and now accept project placement fields where relevant.
+- `POST /projects` creates an empty project; `POST /projects/{project_id}/galleries` adds a gallery explicitly.
+- `GET /projects` lists projects; `GET`, `PATCH`, and `DELETE /projects/{project_id}` read, update, or remove a project. See [dashboard ordering](dashboard-project-workspace.md) for `PATCH /projects/reorder`.
+- `PATCH /galleries/{gallery_id}` updates a gallery, including its visibility. `PUT /projects/{project_id}/galleries/reorder` takes the complete ordered `gallery_ids` list, including direct-only galleries, and persists it atomically.
+- `GET` and `POST /projects/{project_id}/share-links` list and create project links. `PATCH` and `DELETE /projects/{project_id}/share-links/{sharelink_id}` update and remove an individual link. Direct gallery links live under `/galleries/{gallery_id}/share-links`.
+- Compatibility: `POST /galleries` can attach a gallery to an existing owned project by `project_id`; if omitted, it creates a one-gallery project. Explicitly setting `project_id` to `null` in a gallery PATCH moves that gallery into a new one-gallery project instead of leaving it unattached.
 
 ## Frontend surfaces
 
-- `DashboardPage.tsx` shows **Projects** only
-- creating a project starts with an empty project; galleries are added explicitly from the project surface
-- `ProjectPage.tsx` remains the owner surface for project metadata, gallery visibility/order, and project-scoped share links
-- project gallery visibility is managed from in-card actions; presentation order is changed by dragging the dedicated card handle (pointer or keyboard), with `Move earlier`, `Move later`, and `Make leftmost` retained as explicit menu alternatives
-- gallery reordering updates the project grid optimistically, persists the complete order atomically through `PUT /projects/{project_id}/galleries/reorder`, and restores the previous order if persistence fails
-- when project share links already have active or submitted selection sessions, risky changes (hide as `direct_only`, delete gallery, reorder gallery) warn the owner before proceeding
-- `GalleryPage.tsx` remains photo-first for gallery-level work, but its canonical owner route is `/projects/{project_id}/galleries/{gallery_id}`
-- the legacy owner route `/galleries/{gallery_id}` still works and redirects into the owning project when possible
-- `PublicGalleryPage.tsx` now renders either:
-  - a gallery share page with photos, or
-  - a project share page that opens the first listed gallery, keeps a project-scoped hero, renders a horizontal list of gallery names, and keeps a sticky selection bar visible during proofing
-- switching between galleries inside one project share preserves the public page and its window scroll position; the current grid remains visible but non-interactive while the next gallery is loaded and then swaps atomically to the new data
+- The dashboard lists projects only. The project page manages metadata, gallery visibility and order, and project share links.
+- Gallery reorder supports a pointer/keyboard handle and **Move earlier**, **Move later**, and **Make leftmost** menu actions. The grid updates optimistically and restores the previous order if saving fails. The owner sees a warning before hiding, deleting, or reordering galleries when the affected links have in-progress or submitted selections.
+- The canonical gallery management page is `/projects/{project_id}/galleries/{gallery_id}`. The legacy `/galleries/{gallery_id}` page redirects when project metadata is available.
+- Switching galleries within a project share keeps the public page and scroll position. The previous grid stays visible but non-interactive until the next gallery loads.
 
 ### Public gallery sharing and proofing
 
-- The share drawer always offers Copy link, Email, SMS, and QR. Email uses the
-  gallery title as its subject; Email and SMS use the same short share text and
-  canonical gallery URL as the native share payload. SMS opens with
-  `sms:?body=...` so the encoded message is parsed as the `body` query field.
-- `Share via device` appears only when `navigator.share` is callable. A
-  successful share closes the drawer, user cancellation (`AbortError`) is
-  silent, and other failures keep the drawer open with an accessible inline
-  status while all fallback actions remain available.
-- Share and low-vision controls stay hidden while the hero dominates the
-  viewport so the cover remains unobstructed. They appear as one consistently
-  sized control group once no more than 25% of the hero remains visible, and
-  hide again when returning above that threshold. The group fades in smoothly
-  and retreats more quickly; reduced-motion preferences disable this transition.
-- Share URLs are rebuilt canonically rather than copied from the current
-  location. Gallery shares use `/share/{share_id}` and project galleries use
-  `/share/{share_id}/galleries/{gallery_id}`; query parameters, password state,
-  and favorites resume tokens are never included.
-- The sticky selection bar is shared by gallery and project shares. It appears
-  only when selection is enabled, a session exists, the hero has left the
-  viewport, and the user is not in favorites view. It remains visible for zero
-  selections, shows limited or unlimited counts and clamped progress, opens
-  favorites for every session state, and offers `Finish selection` only while
-  the session is `in_progress`.
+- The share drawer offers Copy link, Email, SMS, and QR. **Share via device** appears only when `navigator.share` is callable. Success closes the drawer, cancellation is silent, and other failures leave the fallback actions available with an inline status.
+- Shared URLs are rebuilt from the route: `/share/{share_id}` for direct gallery links and `/share/{share_id}/galleries/{gallery_id}` for project gallery tabs. They omit query parameters, password state, and favorites resume tokens. Email and SMS carry the same share text and canonical URL as device sharing; SMS encodes the message as `sms:?body=...`.
+- The share and readability toolbar becomes visible once no more than 25% of the hero remains visible. Reduced motion disables the transition. The sticky selection bar uses the same threshold; it appears outside Favorites when selection is enabled and a session exists, including at zero selections. **Finish selection** is offered only while `in_progress`.
 
-See [RFC 009 — Public gallery experience](rfcs/rfc-009-public-gallery-experience.md)
-for the complete interaction and validation contract.
+See [public gallery interaction tests](../frontend/src/__tests__/pages/PublicGalleryPage.test.tsx) for navigation and controls, and [share drawer logic](../frontend/src/hooks/usePublicGalleryShare.ts) for device sharing.
 
 ## Selection and favorites
 
-- Selection stays **sharelink-scoped**
-- A gallery share link still runs selection only inside that gallery
-- A project share link can now run **one shared selection flow across all listed galleries** in the project
-- `direct_only` galleries stay excluded from project selection
-- Project selection owner detail groups selected photos by gallery and CSV/plain-text exports include **gallery context** for each selected photo
+- A selection session belongs to a share link, not a gallery tab. A direct gallery link selects within one gallery; a project link can run one session across all currently listed galleries. Project selection excludes `direct_only` galleries.
+- Owner selection detail and exports retain gallery context. The project files CSV includes a `gallery_name` column, and the plain-text Lightroom/Capture One export prefixes each filename with its gallery name. See [selection sessions and client favorites](sharelink-detail.md#selection-sessions).
 
-## Backward compatibility
+## Migration history
 
-- Existing standalone galleries are backfilled into projects with one gallery each
-- Existing gallery share links are preserved as `scope_type = "gallery"`
-- Gallery-scoped selection/favorites remains unchanged
-- Project shares can now expose selection flows without creating per-gallery proofing links
+Revision [`f1a2b3c4d5e6`](../src/viewport/alembic/versions/2026_04_18_f1a2b3c4d5e6_add_projects_and_scope_based_share_links.py) introduced projects and share scopes, preserving existing links as gallery-scoped. Its successor [`8d9e7f6a5b4c`](../src/viewport/alembic/versions/2026_04_19_8d9e7f6a5b4c_backfill_orphan_galleries_into_projects.py) moved each non-deleted standalone gallery into a one-gallery project.
 
-## Migration notes
-
-The migration chain for this feature is:
-
-- parent revision: `9c4a7e2b1d3f`
-- project/gallery/share-scope revision: `f1a2b3c4d5e6`
-
-If a local development database still points at an old deleted revision, re-align it before running checks:
-
-```bash
-alembic stamp --purge 9c4a7e2b1d3f
-alembic upgrade head
-alembic check
-```
-
-Use this only for local history repair, never for shared environments.
+These revisions describe how existing data was converted; follow the [current setup](../README.md#2-start-storage-and-migrate-the-database) to migrate a local database.
