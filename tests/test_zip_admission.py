@@ -205,6 +205,10 @@ async def test_real_valkey_expiry_and_renewal(valkey_workers: tuple[str, list[Re
         with pytest.raises(ZipAdmissionError) as expired:
             await b.acquire(identity, ticket)
         assert expired.value.status_code == 409
+        with pytest.raises(ZipAdmissionError) as rebound:
+            await b.preflight(owner("other"), ticket)
+        assert rebound.value.status_code == 409
+        await (await b.acquire(identity, await _reserve(b, identity))).release()
         lease = await a.acquire(identity)
         renewed_before = await observer.pttl(key)
         async with asyncio.timeout(3):
@@ -345,6 +349,10 @@ async def test_local_handoff_refreshes_once_and_expired_uuid_cannot_restart() ->
     with pytest.raises(ZipAdmissionError) as expired:
         await ledger.preflight(identity, ticket)
     assert expired.value.status_code == 409
+    with pytest.raises(ZipAdmissionError) as rebound:
+        await ledger.preflight(public("other"), ticket)
+    assert rebound.value.status_code == 409
+    await (await ledger.acquire(identity, await _reserve(ledger, identity))).release()
 
 
 @pytest.mark.parametrize("full", [False, True], ids=["promote", "reject"])
@@ -397,7 +405,6 @@ async def test_rate_attempts_share_valkey_window(workers: list[RedisService]) ->
 @_ledger_modes
 async def test_unknown_cancel_flood_does_not_block_issued_tickets(admission: ZipAdmission, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("viewport.services.zip_admission._MAX_UNKNOWN_CANCELS", 2)
-    monkeypatch.setattr("viewport.services.zip_admission._MAX_ISSUED_TICKETS", 2)
     identity = owner("a")
     reserved = uuid4()
     await admission.preflight(identity, reserved)
@@ -413,6 +420,120 @@ async def test_unknown_cancel_flood_does_not_block_issued_tickets(admission: Zip
     fresh = uuid4()
     await admission.preflight(identity, fresh)
     await admission.preflight(identity, fresh, cancel=True)
+
+
+@_ledger_modes
+async def test_queue_churn_uses_only_its_principals_queue_credit(admission: ZipAdmission, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("viewport.services.zip_admission._QUEUE_ISSUE_LIMIT", 2)
+    identity = public("churn")
+    held = await admission.acquire(identity)
+    sibling = public("different-visitor", ip=identity.download_principal())
+    sibling_hold = await admission.acquire(sibling)
+    cancelled, waiting = uuid4(), uuid4()
+    try:
+        for ticket in (cancelled, waiting):
+            with pytest.raises(ZipAdmissionError) as queued:
+                await admission.preflight(identity, ticket)
+            assert queued.value.waiting
+            if ticket == cancelled:
+                await admission.preflight(identity, ticket, cancel=True)
+        with pytest.raises(ZipAdmissionError) as throttled:
+            await admission.preflight(sibling, uuid4())
+        assert throttled.value.status_code == 429 and not throttled.value.waiting
+        assert "Too many ZIP requests" in throttled.value.detail
+        for caller in (owner("private"), public("unrelated")):
+            await (await admission.acquire(caller, await _reserve(admission, caller))).release()
+    finally:
+        await sibling_hold.release()
+        await held.release()
+    await admission.preflight(identity, waiting)
+    await (await admission.acquire(identity, waiting)).release()
+    await (await admission.acquire(identity, await _reserve(admission, identity))).release()
+    # Rebinding a closed UUID to a different owner, IP, or ZIP target cannot revive it.
+    for ticket in (cancelled, waiting):
+        for caller in (owner("other-owner"), public("other-ip"), replace(identity, fingerprint="another-target")):
+            with pytest.raises(ZipAdmissionError) as replay:
+                await admission.preflight(caller, ticket)
+            assert replay.value.status_code == 409
+
+
+async def _reserve(admission: ZipAdmission, identity: ZipIdentity) -> UUID:
+    ticket = uuid4()
+    await admission.preflight(identity, ticket)
+    return ticket
+
+
+async def test_local_closed_queue_bank_does_not_block_immediate_reservations(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("viewport.services.zip_admission._LOCAL_HISTORY_LIMIT", 2)
+    admission = ZipAdmission()
+    identity = public("churn")
+    hold = await admission.acquire(identity)
+    try:
+        for _ in range(2):
+            ticket = uuid4()
+            with pytest.raises(ZipAdmissionError) as queued:
+                await admission.preflight(identity, ticket)
+            assert queued.value.waiting
+            await admission.preflight(identity, ticket, cancel=True)
+        with pytest.raises(ZipAdmissionError) as full:
+            await admission.preflight(identity, uuid4())
+        assert full.value.status_code == 503 and not full.value.waiting
+        for caller in (owner("private"), public("unrelated")):
+            await (await admission.acquire(caller, await _reserve(admission, caller))).release()
+    finally:
+        await hold.release()
+
+
+@_ledger_modes
+async def test_many_callers_closed_queue_history_does_not_block_new_reservations(admission: ZipAdmission) -> None:
+    for caller in (public(str(index)) for index in range(5)):
+        hold = await admission.acquire(caller)
+        try:
+            # Each IP stays below its real preflight and cancellation request budgets.
+            for _ in range(103):
+                ticket = uuid4()
+                with pytest.raises(ZipAdmissionError) as queued:
+                    await admission.preflight(caller, ticket)
+                assert queued.value.waiting
+                await admission.preflight(caller, ticket, cancel=True)
+        finally:
+            await hold.release()
+    for caller in (owner("private"), public("unrelated")):
+        await (await admission.acquire(caller, await _reserve(admission, caller))).release()
+
+
+async def test_duplicate_known_cancel_extends_local_history_after_expiry() -> None:
+    now = [0.0]
+    admission = ZipAdmission(clock=lambda: now[0])
+    identity = owner("a")
+    ticket = await _reserve(admission, identity)
+    now[0] = 100
+    await admission.preflight(identity, ticket, cancel=True)
+    now[0] = 121
+    await (await admission.acquire(identity, await _reserve(admission, identity))).release()
+    with pytest.raises(ZipAdmissionError) as replay:
+        await admission.preflight(identity, ticket)
+    assert replay.value.status_code == 409
+    now[0] = 220
+    await admission.preflight(identity, ticket)
+
+
+async def test_duplicate_known_cancel_extends_shared_history(valkey_workers: tuple[str, list[RedisService]]) -> None:
+    url, workers = valkey_workers
+    key = f"test:zip:{{{uuid4().hex}}}"
+    first, other = [ZipAdmission(worker, namespace=key) for worker in workers[:2]]
+    identity = owner("a")
+    ticket = await _reserve(first, identity)
+    await (await first.acquire(identity, ticket)).release()
+    await first.preflight(identity, ticket, cancel=True)
+    async with Redis.from_url(url) as observer:
+        marker = f"{key}:issued:{ticket.hex}"
+        assert await observer.pexpire(marker, 100_000)
+        await other.preflight(identity, ticket, cancel=True)
+        assert await observer.pttl(marker) > 100_000
+    with pytest.raises(ZipAdmissionError) as replay:
+        await other.preflight(owner("different"), ticket)
+    assert replay.value.status_code == 409
 
 
 async def test_repeated_early_cancel_renews_local_tombstone() -> None:
@@ -523,6 +644,34 @@ async def test_invalid_tickets_win_over_local_capacity_without_consuming_valid_t
     finally:
         await hold.release()
     await (await issuer.acquire(identity, valid)).release()
+
+
+@pytest.mark.parametrize("locally_full", [False, True], ids=["shared-acquire", "local-cap-validate"])
+@pytest.mark.parametrize("issued", [False, True], ids=["early-cancelled", "redeemed"])
+async def test_other_worker_remembers_replay_during_confirmed_outage(workers: list[RedisService], monkeypatch: pytest.MonkeyPatch, *, locally_full: bool, issued: bool) -> None:
+    key = f"test:zip:{{{uuid4().hex}}}"
+    issuer, other = [ZipAdmission(worker, namespace=key) for worker in workers[:2]]
+    identity = public("a")
+    ticket = uuid4()
+    if issued:
+        await issuer.preflight(identity, ticket)
+        await (await issuer.acquire(identity, ticket)).release()
+    else:
+        await issuer.preflight(identity, ticket, cancel=True)
+    hold = await other.acquire(identity) if locally_full else None
+    try:
+        with pytest.raises(ZipAdmissionError) as replay:
+            await other.acquire(identity, ticket)
+        assert replay.value.status_code == 409
+    finally:
+        if hold is not None:
+            await hold.release()
+
+    monkeypatch.setattr(workers[1], "zip_admission_transition", AsyncMock(side_effect=ZipAdmissionUnavailableError(confirmed_outage=True)))
+    with pytest.raises(ZipAdmissionError) as unavailable:
+        await other.preflight(owner("different"), ticket)
+    assert unavailable.value.status_code == 503
+    assert await other.preflight(identity, uuid4())
 
 
 @pytest.mark.parametrize("cancel", [False, True], ids=["ambiguous", "cancelled"])

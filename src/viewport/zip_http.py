@@ -9,13 +9,14 @@ from uuid import UUID
 import anyio
 from fastapi import Depends, HTTPException, Query, Request, Response
 from pydantic import UUID4, TypeAdapter
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from viewport.dependencies import get_zip_admission
 from viewport.repositories.downloads import DownloadScope
 from viewport.schemas.download import DownloadQuality
 from viewport.services.auth_rate_limiter import get_auth_rate_limit_settings, hash_rate_limit_identity, resolve_client_ip
 from viewport.services.zip_admission import ZipAdmission, ZipAdmissionError, ZipIdentity
-from viewport.zip_metrics import ZIP_GATE, measure_zip_preparation
+from viewport.zip_metrics import ZIP_GATE, ZipOutcome, measure_zip_preparation
 from viewport.zip_stream import ZipPermit, check_local_zip_capacity
 
 ZipWaitId = Annotated[UUID4 | None, Query()]
@@ -51,17 +52,24 @@ def _fingerprint(namespace: str, *parts: object) -> str:
 
 
 @asynccontextmanager
-async def prepare_admitted_zip(admission: ZipPermit, identity: ZipIdentity, wait_id: UUID | None) -> AsyncIterator[None]:
+async def prepare_admitted_zip(admission: ZipPermit, identity: ZipIdentity, wait_id: UUID | None, db: AsyncSession) -> AsyncIterator[None]:
     await admission.acquire(identity, wait_id)
     timeout = None
     try:
         with measure_zip_preparation(identity.scope), anyio.fail_after(_PREPARATION_TIMEOUT) as timeout:
             yield
     except BaseException as exc:
-        if isinstance(exc, TimeoutError) and timeout is not None and timeout.cancelled_caught:
-            await admission.close("prepare_timeout")
+        timed_out = isinstance(exc, TimeoutError) and timeout is not None and timeout.cancelled_caught
+        outcome: ZipOutcome = "prepare_timeout" if timed_out else "cancelled" if isinstance(exc, anyio.get_cancelled_exc_class()) else "prepare_error"
+        try:
+            if db.in_transaction():
+                # Roll back failed manifest/analytics SQL before releasing the Redis lease.
+                with anyio.CancelScope(shield=True):
+                    await db.rollback()
+        finally:
+            await admission.close(outcome)
+        if timed_out:
             raise HTTPException(504, "Timed out preparing ZIP download", headers={"Cache-Control": "no-store"}) from exc
-        await admission.close("cancelled" if isinstance(exc, anyio.get_cancelled_exc_class()) else "prepare_error")
         raise
 
 

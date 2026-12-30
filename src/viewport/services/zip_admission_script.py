@@ -5,10 +5,14 @@ local op, id, token = ARGV[1], ARGV[2], ARGV[3]
 local groups = cjson.decode(ARGV[4])
 local fingerprint = ARGV[5]
 local lease_ms, reserve_ms, idle_ms, max_wait_ms = tonumber(ARGV[6]), tonumber(ARGV[7]), tonumber(ARGV[8]), tonumber(ARGV[9])
-local max_issued, max_unknown = tonumber(ARGV[10]), tonumber(ARGV[11])
+local queue_limit, max_unknown = tonumber(ARGV[10]), tonumber(ARGV[11])
 local download_limit, download_window = tonumber(ARGV[12]), tonumber(ARGV[13])
-local issued, unknown, rate = KEYS[2], KEYS[3], KEYS[4]
+local issued, unknown, rate, abort, queue_rate = KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6]
 local probe_binding = ARGV[14]
+local abort_ms = tonumber(ARGV[15])
+local marker_ttl = math.max(max_wait_ms, 2 * reserve_ms)
+local guarded_token = abort ~= KEYS[1]
+if op == 'acquire' and guarded_token and redis.call('EXISTS', abort) == 1 then return 'invalid' end
 local time = redis.call('TIME')
 local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
 local raw = redis.call('GET', KEYS[1])
@@ -46,30 +50,27 @@ end
 local keys = {}
 for _, group in ipairs(groups) do table.insert(keys, group.key) end
 local identity = table.concat(keys, '/') .. '/' .. fingerprint
--- Pending waiters and reservations already own a marker slot, so cancel/redeem cannot
--- fail just because the bounded marker set filled after admission.
-local function has_marker(key)
-    local expires = redis.call('ZSCORE', key, id)
+-- Issued history follows the UUID, not the presented caller or target. It has
+-- its own TTL and never counts against the active ledger or another caller.
+local function mark_issued()
+    redis.call('SET', issued, '1', 'PX', marker_ttl)
+end
+local function has_unknown_marker()
+    local expires = redis.call('ZSCORE', unknown, id)
     return expires and tonumber(expires) > now
 end
-local function marker_room(key, maximum)
-    redis.call('ZREMRANGEBYSCORE', key, '-inf', now)
-    return redis.call('ZCARD', key) < maximum
-end
-local function mark_ticket(key, ttl)
-    redis.call('ZADD', key, now + ttl, id)
-    redis.call('PEXPIRE', key, math.max(max_wait_ms, 2 * reserve_ms))
-end
-local function rate_retry(consume)
-    -- Same integer/expiry key used by direct downloads. Never debit a poll,
-    -- an existing reservation, or a reservation denied for another reason.
-    if tonumber(redis.call('GET', rate) or '0') >= download_limit then
-        return math.max(1, redis.call('TTL', rate))
+local function rate_retry(key, limit, consume)
+    if tonumber(redis.call('GET', key) or '0') >= limit then
+        return math.max(1, redis.call('TTL', key))
     end
     if not consume then return nil end
-    local count = redis.call('INCR', rate)
-    if count == 1 or redis.call('TTL', rate) < 0 then redis.call('EXPIRE', rate, download_window) end
+    local count = redis.call('INCR', key)
+    if count == 1 or redis.call('TTL', key) < 0 then redis.call('EXPIRE', key, download_window) end
     return nil
+end
+if op == 'release' and not lease then
+    if guarded_token then redis.call('SET', abort, '1', 'PX', abort_ms) end
+    return 'invalid'
 end
 local function run()
     if op == 'renew' or op == 'release' then
@@ -86,14 +87,17 @@ local function run()
     if op == 'probe' then
         return reservation and active[reservation].probe_binding == probe_binding and 'ok' or 'invalid'
     end
-    if reservation and active[reservation].identity ~= identity or position and waiting[position].identity ~= identity then return 'invalid' end
-    if op == 'validate' then return reservation and 'ok' or 'invalid' end
+    if reservation and active[reservation].identity ~= identity or position and waiting[position].identity ~= identity then return 'invalid_issued' end
+    local known = reservation or position or id ~= '' and redis.call('EXISTS', issued) == 1
     if op == 'cancel' then
-        local known = reservation or position or has_marker(issued)
-        if known then mark_ticket(issued, max_wait_ms)
+        if known then mark_issued()
         else
-            if not has_marker(unknown) and not marker_room(unknown, max_unknown) then return 'busy' end
-            mark_ticket(unknown, max_wait_ms)
+            if not has_unknown_marker() then
+                redis.call('ZREMRANGEBYSCORE', unknown, '-inf', now)
+                if redis.call('ZCARD', unknown) >= max_unknown then return 'busy' end
+            end
+            redis.call('ZADD', unknown, now + marker_ttl, id)
+            redis.call('PEXPIRE', unknown, marker_ttl)
         end
         if reservation then table.remove(active, reservation) end
         if position then table.remove(waiting, position) end
@@ -101,25 +105,26 @@ local function run()
         return known and 'cancelled_issued' or 'cancelled_unknown'
     end
     if id ~= '' and not (reservation or position) then
-        if has_marker(issued) then return 'invalid_issued' end
-        if has_marker(unknown) then return 'invalid_unknown' end
+        if known then return 'invalid_issued' end
+        if has_unknown_marker() then return 'invalid_unknown' end
     end
+    if op == 'validate' then return reservation and 'ok' or known and 'invalid_issued' or 'invalid' end
     if reservation then
         local item = active[reservation]
         if op == 'preflight' then
             if not item.refreshed then
                 item.refreshed, item.expires = true, now + reserve_ms
             elseif item.expires - now < math.floor(reserve_ms / 2) then
-                return 'invalid'
+                return 'invalid_issued'
             else return 'ok' end
         else
             item.id, item.token, item.expires = '', token, now + lease_ms
-            mark_ticket(issued, max_wait_ms)
+            mark_issued()
         end
         dirty = true
         return 'ok'
     end
-    if op == 'acquire' and id ~= '' then return 'invalid' end
+    if op == 'acquire' and id ~= '' then return known and 'invalid_issued' or 'invalid' end
     -- Simulate claims of earlier eligible waiters. Saturated groups do not
     -- block unrelated waiters (including owners using the public reserve).
     for i, item in ipairs(waiting) do
@@ -129,7 +134,7 @@ local function run()
     local result = blocked(count, groups, 'active_cap')
     if result then
         if op ~= 'preflight' or id == '' then return result end
-        local retry = rate_retry(false)
+        local retry = rate_retry(rate, download_limit, false)
         if retry then
             if position then table.remove(waiting, position); dirty = true end
             return 'rate_' .. retry
@@ -140,8 +145,9 @@ local function run()
         else
             local full = blocked(queued, groups, 'queue_cap')
             if full then return full end
-            if not marker_room(issued, max_issued) then return 'busy' end
-            mark_ticket(issued, max_wait_ms)
+            local exhausted = rate_retry(queue_rate, queue_limit, true)
+            if exhausted then return 'rate_' .. exhausted end
+            mark_issued()
             table.insert(waiting, {id=id, identity=identity, groups=groups, expires=now + idle_ms, deadline=now + max_wait_ms})
         end
         dirty = true
@@ -149,14 +155,13 @@ local function run()
     end
     if op == 'preflight' and id == '' then return 'ok' end
     if id ~= '' then
-        if not position and not marker_room(issued, max_issued) then return 'busy' end
         if position then
             table.remove(waiting, position)
             dirty = true
         end
-        local retry = rate_retry(true)
+        local retry = rate_retry(rate, download_limit, true)
         if retry then return 'rate_' .. retry end
-        mark_ticket(issued, math.max(max_wait_ms, 2 * reserve_ms))
+        mark_issued()
     end
     local ttl = op == 'acquire' and lease_ms or reserve_ms
     table.insert(active, {id=id, token=token, identity=identity, groups=groups, expires=now + ttl, probe_binding=probe_binding})

@@ -4,7 +4,7 @@ import asyncio
 import json
 import math
 import time
-from collections import Counter
+from collections import Counter, OrderedDict
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -19,7 +19,10 @@ from viewport.services.redis_service import RedisService, ZipAdmissionUnavailabl
 _KEY = "viewport:zip:{admission-v2}"
 _RETRY_SECONDS = "3"
 MAX_ACTIVE_ZIPS = 8
-_MAX_ISSUED_TICKETS = 512
+_QUEUE_ISSUE_LIMIT = 120
+_LOCAL_HISTORY_LIMIT = 16_384
+_SHARED_OBSERVATION_LIMIT = 512
+_ACQUIRE_ABORT_MS = 5000
 _MAX_UNKNOWN_CANCELS = 512
 _DOWNLOAD_LIMIT = 30
 _DOWNLOAD_WINDOW = 60
@@ -37,7 +40,7 @@ class _Limits:
     max_wait_ms: int = 120_000
 
     def script_args(self) -> tuple[str, ...]:
-        values = (self.lease_ms, self.reservation_ms, self.idle_wait_ms, self.max_wait_ms, _MAX_ISSUED_TICKETS, _MAX_UNKNOWN_CANCELS, _DOWNLOAD_LIMIT, _DOWNLOAD_WINDOW)
+        values = (self.lease_ms, self.reservation_ms, self.idle_wait_ms, self.max_wait_ms, _QUEUE_ISSUE_LIMIT, _MAX_UNKNOWN_CANCELS, _DOWNLOAD_LIMIT, _DOWNLOAD_WINDOW)
         return tuple(map(str, values))
 
 
@@ -179,6 +182,24 @@ class _LocalRates:
         return None
 
 
+class _TicketHistory:
+    """Fixed-TTL markers in chronological order; prune only expired entries."""
+
+    def __init__(self) -> None:
+        self.expires: OrderedDict[str, int] = OrderedDict()
+
+    def prune(self, now: int) -> None:
+        while self.expires:
+            ticket = next(iter(self.expires))
+            if self.expires[ticket] > now:
+                return
+            del self.expires[ticket]
+
+    def mark(self, ticket: str, expires: int) -> None:
+        self.expires.pop(ticket, None)
+        self.expires[ticket] = expires
+
+
 class _LocalLedger:
     """Process-local cap mirror and single-worker fallback; never awaits while mutating."""
 
@@ -189,8 +210,8 @@ class _LocalLedger:
         self.active: dict[str, _Hold] = {}
         self.reservations: dict[str, _Reservation] = {}
         self.waiting: dict[str, _Wait] = {}
-        self.issued: dict[str, int] = {}
-        self.unknown_cancels: dict[str, int] = {}
+        self.history = {(scope, queue): _TicketHistory() for scope in ("owner", "share") for queue in (False, True)}
+        self.unknown_cancels = _TicketHistory()
 
     def step(self, op: Op, identity: ZipIdentity | None = None, ticket: str = "", token: str = "") -> str:
         limits = self.limits
@@ -198,9 +219,8 @@ class _LocalLedger:
         for holds in (self.active, self.reservations, self.waiting):
             for identifier in [key for key, value in holds.items() if value.expires <= now]:
                 del holds[identifier]
-        for markers in (self.issued, self.unknown_cancels):
-            for identifier in [key for key, expires in markers.items() if expires <= now]:
-                del markers[identifier]
+        for history in (*self.history.values(), self.unknown_cancels):
+            history.prune(now)
         if op in ("renew", "release"):
             hold = self.active.get(token)
             if hold is None:
@@ -215,32 +235,41 @@ class _LocalLedger:
         reserved = self.reservations.get(ticket)
         queued = self.waiting.get(ticket)
         if any(item and (item.groups != groups or item.fingerprint != identity.fingerprint) for item in (reserved, queued)):
-            return "invalid"
+            return "invalid_issued"
+        bank = next((history for history in self.history.values() if ticket in history.expires), None) if ticket else None
+        unknown = ticket in self.unknown_cancels.expires
+        marker_expiry = now + max(limits.max_wait_ms, 2 * limits.reservation_ms)
         if op == "validate":
-            return "ok" if reserved else "invalid"
+            return "ok" if reserved else "invalid_issued" if bank else "invalid_unknown" if unknown else "invalid"
         if op == "cancel":
-            markers, maximum = (self.issued, _MAX_ISSUED_TICKETS) if reserved or queued or ticket in self.issued else (self.unknown_cancels, _MAX_UNKNOWN_CANCELS)
-            if ticket not in markers and len(markers) >= maximum:
-                return "busy"
+            if bank is not None:
+                bank.mark(ticket, marker_expiry)
+            else:
+                if not unknown and len(self.unknown_cancels.expires) >= _MAX_UNKNOWN_CANCELS:
+                    return "busy"
+                self.unknown_cancels.mark(ticket, marker_expiry)
             self.reservations.pop(ticket, None)
             self.waiting.pop(ticket, None)
-            markers[ticket] = now + limits.max_wait_ms
             return "ok"
-        if not (reserved or queued) and (ticket in self.issued or ticket in self.unknown_cancels):
-            return "invalid"
+        if not (reserved or queued):
+            if bank is not None:
+                return "invalid_issued"
+            if unknown:
+                return "invalid_unknown"
         if reserved:
             if op == "acquire":
-                self.issued[ticket] = now + limits.max_wait_ms
+                assert bank is not None
+                bank.mark(ticket, marker_expiry)
                 self.active[token] = _Hold(groups, now + limits.lease_ms)
                 del self.reservations[ticket]
             elif not reserved.refreshed:
                 reserved.refreshed = True
                 reserved.expires = now + limits.reservation_ms
             elif reserved.expires - now < limits.reservation_ms // 2:
-                return "invalid"
+                return "invalid_issued"
             return "ok"
         if op == "acquire" and ticket:
-            return "invalid"
+            return "invalid_issued" if bank else "invalid"
         counts = Counter(group.key for holds in (self.active, self.reservations) for hold in holds.values() for group in hold.groups)
         for identifier, item in self.waiting.items():
             if identifier == ticket:
@@ -262,21 +291,27 @@ class _LocalLedger:
                 queue_counts = Counter(group.key for item in self.waiting.values() for group in item.groups)
                 if (full := _blocked(queue_counts, groups, queue=True)) is not None:
                     return full.rejection
-                if len(self.issued) >= _MAX_ISSUED_TICKETS:
+                bank = self.history[identity.scope, True]
+                if len(bank.expires) >= _LOCAL_HISTORY_LIMIT:
                     return "busy"
-                self.issued[ticket] = now + limits.max_wait_ms
+                retry = self.rates.charge(f"{rate_key}:queue", _QUEUE_ISSUE_LIMIT, _DOWNLOAD_WINDOW)
+                if retry is not None:
+                    return f"{_RATE_PREFIX}{retry}"
+                bank.mark(ticket, marker_expiry)
                 self.waiting[ticket] = _Wait(groups, now + limits.idle_wait_ms, identity.fingerprint, now + limits.max_wait_ms)
             return "waiting_" + result
         if op == "acquire":
             self.active[token] = _Hold(groups, now + limits.lease_ms)
         elif ticket:
-            if not queued and len(self.issued) >= _MAX_ISSUED_TICKETS:
-                return "busy"
+            if bank is None:
+                bank = self.history[identity.scope, False]
+                if len(bank.expires) >= _LOCAL_HISTORY_LIMIT:
+                    return "busy"
             self.waiting.pop(ticket, None)
             retry = self.rates.charge(rate_key, _DOWNLOAD_LIMIT, _DOWNLOAD_WINDOW)
             if retry is not None:
                 return f"{_RATE_PREFIX}{retry}"
-            self.issued[ticket] = now + max(limits.max_wait_ms, 2 * limits.reservation_ms)
+            bank.mark(ticket, marker_expiry)
             self.reservations[ticket] = _Reservation(groups, now + limits.reservation_ms, identity.fingerprint, _identity_probe_binding(identity))
         return "ok"
 
@@ -314,12 +349,9 @@ class ZipLease:
         return self._service._renew_confirmed(self._token, started)
 
     async def release(self) -> None:
-        try:
-            if self._redis is not None and self._shared_claim:
-                await self._service._shared(self._redis, "release", token=self._token)
-        except ZipAdmissionUnavailableError:
-            pass  # The shared hold expires even if the connection is gone.
-        finally:
+        if self._redis is not None and self._shared_claim:
+            await self._service._release_shared(self._redis, self._token)
+        else:
             self._service._local.step("release", token=self._token)
 
 
@@ -331,10 +363,9 @@ class ZipAdmission:
         self._limits = limits
         self._rates = _LocalRates(clock)
         self._local = _LocalLedger(limits, clock, self._rates)
-        self._shared_tickets: dict[str, float] = {}
-        self._shared_unknown_cancels: dict[str, float] = {}
-        self._untracked_ticket_until = 0.0
-        self._untracked_cancel_until = 0.0
+        self._shared_tickets = _TicketHistory()
+        self._shared_unknown_cancels = _TicketHistory()
+        self._untracked_until = 0
 
     def _local_holds(self, token: str) -> bool:
         hold = self._local.active.get(token)
@@ -349,37 +380,34 @@ class ZipAdmission:
     def _remember_ticket(self, ticket: str, *, unknown_cancel: bool = False) -> None:
         if not ticket:
             return
-        now = self._clock()
-        ttl = max(self._limits.max_wait_ms, 2 * self._limits.reservation_ms) / 1000
-        markers = self._shared_unknown_cancels if unknown_cancel else self._shared_tickets
-        maximum = _MAX_UNKNOWN_CANCELS if unknown_cancel else _MAX_ISSUED_TICKETS
-        if len(markers) >= maximum and ticket not in markers:
-            for key in [key for key, expires in markers.items() if expires <= now]:
-                del markers[key]
-            if len(markers) >= maximum:
-                # Never let local outage bookkeeping reject valid shared work.
-                # On overflow, suppress ticketed local advice until markers could expire.
-                if unknown_cancel:
-                    self._untracked_cancel_until = now + ttl
-                else:
-                    self._untracked_ticket_until = now + ttl
-                return
-        markers[ticket] = now + ttl
+        now = int(self._clock() * 1000)
+        expires = now + max(self._limits.max_wait_ms, 2 * self._limits.reservation_ms)
+        history = self._shared_unknown_cancels if unknown_cancel else self._shared_tickets
+        maximum = _MAX_UNKNOWN_CANCELS if unknown_cancel else _SHARED_OBSERVATION_LIMIT
+        history.prune(now)
+        if ticket not in history.expires and len(history.expires) >= maximum:
+            # Overflow only suppresses ticketed outage advice; shared work continues.
+            self._untracked_until = expires
+            return
+        history.mark(ticket, expires)
 
     def _known_ticket(self, ticket: str) -> bool:
-        now = self._clock()
-        expires = max(self._untracked_ticket_until, self._untracked_cancel_until, self._shared_tickets.get(ticket, 0), self._shared_unknown_cancels.get(ticket, 0))
+        now = int(self._clock() * 1000)
+        expires = max(self._untracked_until, self._shared_tickets.expires.get(ticket, 0), self._shared_unknown_cancels.expires.get(ticket, 0))
         return bool(ticket) and expires > now
 
     async def _shared(self, redis: RedisService, op: Op, identity: ZipIdentity | None = None, ticket: str = "", token: str = "", *, probe_binding: str = "") -> str:
         groups = json.dumps([{"key": group.key, "active_cap": group.active_cap, "queue_cap": group.queue_cap, "busy": group.busy} for group in identity.groups()]) if identity is not None else "[]"
         fingerprint = (identity.fingerprint or "") if identity is not None else ""
-        rate_key = self._key
+        rate_key = queue_rate = self._key
         if op == "preflight" and ticket and identity is not None:
             rate_key = f"{self._key}:rate:{_download_key(identity.scope, identity.download_principal())}"
+            queue_rate = f"{rate_key}:queue"
             probe_binding = _identity_probe_binding(identity)
-        keys = (self._key, f"{self._key}:closed", f"{self._key}:early-cancel", rate_key)
-        return await redis.zip_admission_transition(keys, op, ticket, token, groups, fingerprint, *self._limits.script_args(), probe_binding)
+        marker = f"{self._key}:issued:{ticket}" if ticket else self._key
+        abort = f"{self._key}:aborted:{token}" if op in ("acquire", "release") and token else self._key
+        keys = (self._key, marker, f"{self._key}:early-cancel", rate_key, abort, queue_rate)
+        return await redis.zip_admission_transition(keys, op, ticket, token, groups, fingerprint, *self._limits.script_args(), probe_binding, str(_ACQUIRE_ABORT_MS))
 
     async def preflight(self, identity: ZipIdentity, wait_id: UUID | None = None, *, cancel: bool = False) -> bool:
         """Return True only for confirmed-outage local advisory (no reservation)."""
@@ -438,6 +466,8 @@ class ZipAdmission:
             result = self._local.step("validate", identity, ticket) if redis is None else await self._shared(redis, "validate", identity, ticket)
         except ZipAdmissionUnavailableError:
             raise ZipAdmissionError("busy") from None
+        if redis is not None and result in ("ok", "invalid_issued", "invalid_unknown"):
+            self._remember_ticket(ticket, unknown_cancel=result == "invalid_unknown")
         if result != "ok":
             raise ZipAdmissionError(result)
 
@@ -459,21 +489,23 @@ class ZipAdmission:
                 return ZipLease(self, token, identity, redis)
             if not exc.confirmed_outage:
                 self._remember_ticket(ticket)
-                await self._clean_uncertain_acquire(redis, token)
+                await self._release_shared(redis, token)
             else:
                 self._local.step("release", token=token)
             raise ZipAdmissionError("busy") from None
         except BaseException:
             self._remember_ticket(ticket)
-            await self._clean_uncertain_acquire(redis, token)
+            await self._release_shared(redis, token)
             raise
         if result != "ok":
             self._local.step("release", token=token)
+            if result in ("invalid_issued", "invalid_unknown"):
+                self._remember_ticket(ticket, unknown_cancel=result == "invalid_unknown")
             raise ZipAdmissionError(result)
         self._remember_ticket(ticket)
         return ZipLease(self, token, identity, redis, _shared_claim=True)
 
-    async def _clean_uncertain_acquire(self, redis: RedisService, token: str) -> None:
+    async def _release_shared(self, redis: RedisService, token: str) -> None:
         try:
             # A possibly committed lease still expires in Valkey if release fails.
             with anyio.move_on_after(_CLEANUP_TIMEOUT, shield=True), suppress(ZipAdmissionUnavailableError):

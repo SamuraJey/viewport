@@ -639,7 +639,7 @@ async def download_project_gallery_photos_zip(
     with _public_download_errors():
         scope = _public_download_scope(sharelink, gallery_id=gallery_id)
         identity = bind_zip_request(_public_zip_identity(client, sharelink), zip_wait_id, scope, quality, include_videos, public_target=(share_id, gallery_id))
-        async with prepare_admitted_zip(admission, identity, zip_wait_id):
+        async with prepare_admitted_zip(admission, identity, zip_wait_id, downloads.db):
             archive = await downloads.entries(scope, quality=quality, include_videos=include_videos)
             safe_name = sanitize_zip_entry_name(archive.gallery_name or f"gallery_{gallery_id}", fallback=f"gallery_{gallery_id}")
             suffix = "_publication" if quality == DownloadQuality.PUBLICATION else ""
@@ -715,7 +715,7 @@ async def download_all_photos_zip(
     with _public_download_errors():
         scope = _public_download_scope(sharelink)
         identity = bind_zip_request(_public_zip_identity(client, sharelink), zip_wait_id, scope, quality, include_videos, public_target=(share_id, None))
-        async with prepare_admitted_zip(admission, identity, zip_wait_id):
+        async with prepare_admitted_zip(admission, identity, zip_wait_id, downloads.db):
             archive = await downloads.entries(scope, quality=quality, include_videos=include_videos)
             prefix = "project" if sharelink.scope_type == ShareScopeType.PROJECT.value else "gallery"
             suffix = "_publication" if quality == DownloadQuality.PUBLICATION else ""

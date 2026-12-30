@@ -167,7 +167,7 @@ async def test_permit_records_one_terminal_outcome_when_preparation_does_not_str
 
     async def prepare() -> None:
         try:
-            async with prepare_admitted_zip(permit, response.identity, None):
+            async with prepare_admitted_zip(permit, response.identity, None, MagicMock(in_transaction=lambda: False)):
                 preparing.set()
                 if cancelled:
                     await asyncio.Future()

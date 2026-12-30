@@ -28,6 +28,11 @@ SQLAlchemy checks out a connection when database work begins and returns it to
 the pool when the transaction commits or rolls back. `BaseRepository._finish_read()`
 ends read-only transactions promptly, and write methods commit their changes.
 
+ZIP requests release the connection after each authentication or preflight read,
+before the next Redis call. If preparation fails, the request rolls back any
+open manifest or analytics transaction before releasing its ZIP permit. The
+request session remains available for subsequent database work.
+
 For this reason, a long request-session duration is not evidence of a long
 connection checkout. Viewport exposes pool-level metrics based on SQLAlchemy's
 `checkout` and `checkin` events:

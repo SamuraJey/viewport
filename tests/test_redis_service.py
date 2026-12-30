@@ -246,6 +246,65 @@ async def test_ambiguous_zip_acquire_releases_token_during_redis_cooldown(valkey
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cancelled", [False, True], ids=["transport-timeout", "request-cancelled"])
+async def test_cleanup_blocks_late_zip_acquire_on_another_connection(valkey_container: str, monkeypatch: pytest.MonkeyPatch, cancelled: bool) -> None:
+    settings = RedisSettings(redis_url=valkey_container)
+    service = await RedisService.create(settings)
+    other_service = await RedisService.create(settings)
+    ledger = f"zip-admission:test:{{{uuid4().hex}}}"
+    admission = ZipAdmission(service, namespace=ledger)
+    other_admission = ZipAdmission(other_service, namespace=ledger)
+    identity = ZipIdentity("owner", "target-owner")
+    ticket = uuid4()
+    send = Redis._send_command_parse_response
+    delayed_command: tuple[object, ...] | None = None
+    acquire_delayed = asyncio.Event()
+
+    async def delay_acquire(client: Redis, connection: AbstractConnection, command: str, *args: object, **kwargs: object) -> object:
+        nonlocal delayed_command
+        if command == "EVALSHA" and ledger in args and "acquire" in args and ticket.hex in args and delayed_command is None:
+            # Hold the complete command outside the socket to force server execution after cleanup.
+            delayed_command = args
+            if cancelled:
+                acquire_delayed.set()
+                await asyncio.Future()
+            raise RedisTimeoutError("acquire response timed out")
+        return await send(client, connection, command, *args, **kwargs)
+
+    try:
+        other_lease = await other_admission.acquire(ZipIdentity("owner", "unrelated-owner"))
+        assert not await admission.preflight(identity, ticket)
+        with monkeypatch.context() as patcher:
+            patcher.setattr(Redis, "_send_command_parse_response", delay_acquire)
+            if cancelled:
+                async with asyncio.TaskGroup() as group:
+                    acquire = group.create_task(admission.acquire(identity, ticket))
+                    async with asyncio.timeout(1):
+                        await acquire_delayed.wait()
+                    acquire.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await acquire
+            else:
+                with pytest.raises(ZipAdmissionError) as rejection:
+                    await admission.acquire(identity, ticket)
+                assert rejection.value.status_code == 503
+
+        assert delayed_command is not None
+        async with Redis.from_url(valkey_container, decode_responses=True) as observer:
+            before = await observer.get(ledger)
+            assert await observer.execute_command(*delayed_command) == "invalid"
+            assert await observer.get(ledger) == before
+        # The old token cannot consume its reservation; a new token still can.
+        replacement_lease = await other_admission.acquire(identity, ticket)
+        assert await other_lease.renew()
+        await replacement_lease.release()
+        await other_lease.release()
+    finally:
+        await service.close()
+        await other_service.close()
+
+
+@pytest.mark.asyncio
 async def test_zip_rate_lua_error_keeps_real_shared_client_available(valkey_container: str) -> None:
     service = await RedisService.create(RedisSettings(redis_url=valkey_container))
     key = f"zip-rate:test:{uuid4()}"
