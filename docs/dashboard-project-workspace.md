@@ -12,6 +12,7 @@ sort_by=manual_order&order=asc
 
 Each project response includes:
 
+- `cover_photo_thumbnail_url` for the single cover, independent of the recent previews
 - `manual_order`
 - `active_share_link_count`
 - `latest_share_link_id`
@@ -50,6 +51,6 @@ Presence is best-effort. If Redis is unavailable at startup or disconnects later
 
 ## Card behavior
 
-Project cards use the saved focal point for the 16:9 cover, expose three metric columns (photos, storage, active links), and reveal up to four preview thumbnails plus quick actions on hover or keyboard focus. The always-visible context menu supports copying the latest link, opening or renaming the project, adding a gallery, creating a share link, opening settings, and deleting the project through the shared confirmation dialog. After a share link is created, the dashboard refreshes even if clipboard access fails and reports the copy problem separately from link creation.
+For current card layout, keyboard actions and responsive behavior see [dashboard UX](frontend/dashboard-ux.md) and [collection cards](frontend/collection-cards.md). Keep link creation success separate from clipboard failure: refresh the dashboard even if copying the new link fails.
 
 The empty dashboard uses an illustrated first-project state. Light and dark themes use the existing semantic tokens; the live viewer indicator is absolutely positioned so polling updates do not shift card layout. On touch devices, tapping the cover opens the project and the always-visible `⋮` button exposes actions; a mobile preview drawer is intentionally deferred from this rollout.

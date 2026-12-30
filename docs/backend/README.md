@@ -1,92 +1,28 @@
 # Backend Documentation
 
-This folder contains comprehensive documentation for the Viewport backend application built with FastAPI and Python 3.13.
+Start the FastAPI backend and its local services using the [root setup guide](../../README.md#local-development). Runtime and dependency versions live in [pyproject.toml](../../pyproject.toml).
 
-## Contents
+## Application boundaries
 
-### 📋 [Project Structure](./structure.md)
-Overview of the backend source code organization, module responsibilities, and design patterns.
+- [App entry point](../../src/viewport/main.py): mounts routers, initializes shared S3 and Redis services in lifespan, and configures CORS, metrics, and SQLAdmin.
+- [API routers](../../src/viewport/api/) and [Pydantic schemas](../../src/viewport/schemas/): define the HTTP contract. Shared providers in [dependencies.py](../../src/viewport/dependencies.py) inject repositories and services.
+- [Repositories](../../src/viewport/repositories/) and [models](../../src/viewport/models/): own PostgreSQL queries, transaction boundaries, and SQLAlchemy mappings.
+- [Celery configuration](../../src/viewport/celery_app.py): dispatches background work such as media processing and cleanup. Media bytes live in S3-compatible storage; PostgreSQL holds metadata and accounting.
 
-### 🗄️ [Database Models](./models.md)
-SQLAlchemy ORM models, relationships, and database schema documentation.
+## Database access
 
-### 🔐 [Authentication & Authorization](./auth.md)
-JWT token management, password hashing, user authentication flow, and authorization patterns.
+HTTP handlers await repository methods that use SQLAlchemy `AsyncSession`. Use `Depends(get_db, scope="function")` for HTTP consumers of `get_db` so the dependency closes the session before response streaming. Finish database work before returning a streaming response and pass only plain values to the generator. Celery workers use a separate synchronous pool via `task_db_session()`.
 
-### 💾 [Storage & File Handling](./storage.md)
-S3 integration, file upload validation, image processing, and download generation.
+Use thread-pool offloading for blocking operations such as bcrypt or Celery publication, not for work on the request's database session. For transaction lifetime, checkout metrics, and lifecycle tests, see [database connection lifecycle](../database-connection-lifecycle.md).
 
-### 📦 [Storage Quotas](./quotas.md)
-Quota counters (`storage_quota`, `storage_used`, `storage_reserved`), upload accounting lifecycle, and cleanup/background consistency flows.
+## Task guides
 
-### ⚙️ [Configuration](./configuration.md)
-Environment variables, settings management, and environment-specific configurations.
-
-### 🧪 [Testing](./testing.md)
-Unit tests, integration tests, fixtures, and test coverage guidelines.
-
-### 📊 [Metrics & Monitoring](./monitoring.md)
-Prometheus metrics, logging configuration, and application observability.
-
-### 🐛 [Troubleshooting](./troubleshooting.md)
-Common issues and solutions for backend development and deployment.
-
-## Quick Navigation
-
-- **Getting Started?** → See [Local Setup Guide](../development/local-setup.md)
-- **Building APIs?** → See [API Reference](../api/reference.md)
-- **Need Database Migrations?** → See [Migrations Guide](../development/migrations.md)
-- **Deploying?** → See [Deployment Guide](../deployment/docker.md)
-
-## Tech Stack
-
-- **Framework:** FastAPI 0.116+
-- **Runtime:** Python 3.13
-- **Database:** PostgreSQL with SQLAlchemy
-- **ORM:** SQLAlchemy 2.0+
-- **Authentication:** PyJWT
-- **Password Hashing:** Bcrypt
-- **Storage:** Boto3 (S3)
-- **Task Queue:** Celery with Redis
-- **Image Processing:** Pillow
-- **API Monitoring:** Prometheus FastAPI Instrumentator
-
-## Key Concepts
-
-### Request/Response Validation
-All API endpoints use Pydantic schemas for automatic request validation and response serialization.
-
-### Database Access
-Repository pattern is used for data access, providing a clean abstraction over SQLAlchemy.
-
-### Async Operations
-FastAPI's async support is leveraged for I/O-bound operations like database queries and S3 requests.
-
-### Error Handling
-Consistent error responses with proper HTTP status codes and detailed error messages.
-
-### Security
-JWT-based authentication, CORS configuration, and input validation on all endpoints.
-
-## Development Workflow
-
-1. **Make changes** to backend code
-2. **Run tests** to ensure functionality
-3. **Database changes?** Create Alembic migration
-4. **Start dev server** with `uvicorn --reload`
-5. **Test endpoints** via `/docs` Swagger UI
-
-## Important Files
-
-- `main.py` - Application entry point and FastAPI setup
-- `db.py` - Database connection and session management
-- `auth_utils.py` - JWT and password utilities
-- `s3_utils.py` - S3 file operations
-- `celery_app.py` - Celery broker and scheduler configuration
-- `cache_utils.py` - Redis caching utilities
-- `metrics.py` - Prometheus metrics setup
-- `logger.py` - Application logging configuration
-
----
-
-For questions or issues, refer to the specific documentation files or check [Troubleshooting](./troubleshooting.md).
+| If you are changing… | Read |
+| --- | --- |
+| Routes, request/response contracts | [API documentation](../api/README.md) |
+| ORM models, constraints, or relationships | [Database models](models.md) |
+| Owner or public gallery visibility, ordering, or proofing scope | [Projects and galleries](../projects-and-galleries.md) |
+| Login, registration, refresh, or private admin access | [Authentication and authorization](auth.md) · [Abuse protection](../auth-abuse-protection.md) |
+| Upload state or storage accounting | [Storage quotas](quotas.md) |
+| Tests, media dependencies, or CI images | [Backend CI](../backend-ci.md) |
+| Local metrics or release images | [Local observability](../local-observability.md) · [Release builds](../deployment/release-builds.md) |

@@ -1,221 +1,32 @@
-# Development Guide
+# Development guide
 
-This folder contains guides for setting up development environment, contributing to the project, and best practices.
+## Choose a local setup
 
-## Contents
+- **Browser demo:** Use Node.js 24, then run `npm ci` and `npm run dev` from `frontend/`. Open [localhost:5173](http://localhost:5173) and choose **Open demo dashboard**. No backend services are needed; changes stay in that browser. See [demo data and behavior](../frontend/demo-backend.md).
+- **Full stack:** Follow [Local development](../../README.md#local-development) for the API and worker environment files, RustFS bucket creation, database migration and startup order. Use Python 3.14, uv, just, Node.js 24, Docker Compose and libvips. If you use nvm, run `nvm install && nvm use` from the repository root to select [`.nvmrc`](../../.nvmrc). For backend tests that exercise native media tools on the host, install FFmpeg/FFprobe and ExifTool as well as libvips with AVIF support, or use the [backend test image](../backend-ci.md#reproduce-locally-linux).
 
-### 🚀 [Local Setup Guide](./local-setup.md)
-Step-by-step guide for setting up development environment locally.
+[Development Compose](../../docker-compose.yml) runs PostgreSQL, Valkey (`redis`), RustFS (`s3-service`) and two Celery workers. It does not run the API or Vite. Run `uv run uvicorn viewport.main:app --reload` from the repository root and `npm run dev` from `frontend/` in separate terminals after setup. Open [Viewport](http://localhost:5173), [API docs](http://localhost:8000/docs) or the [RustFS console](http://localhost:9001). The default Vite `/api` proxy targets `http://localhost:8000` and strips `/api`; set `VITE_DEV_SERVER_TARGET` if the backend listens elsewhere.
 
-### 🤝 [Contributing Guide](./contributing.md)
-Guidelines for contributing to the project, code standards, and pull request process.
+## Test and lint
 
-### 🧪 [Testing Guide](./testing.md)
-Unit tests, integration tests, test utilities, and coverage requirements.
+Start with the test file or check that covers your change. Run backend commands from the repository root and frontend commands from `frontend/`.
 
-### 📝 [Database Migrations](./migrations.md)
-Creating and managing database migrations with Alembic.
+| Task | Command |
+| --- | --- |
+| Focused backend unit test | `uv run pytest tests/test_zip_stream.py` |
+| Migration tests (Docker required) | `uv run pytest --require-docker tests/test_migrations.py` |
+| Backend lint and types | `just lint` (Ruff and mypy); `just pretty` applies Ruff fixes and formatting |
+| Full backend tests and coverage | `just test` or `just test-cov`; see the [Justfile](../../Justfile) for local recipe settings |
+| Focused frontend test | `npm run test:run -- src/__tests__/services/galleryService.test.ts` |
+| Frontend checks | `npm run check:imports`, `npm run check:localization`, `npm run lint`, `npm run lint:css` |
+| Frontend production build check | `VITE_API_URL=https://backend.example.test npm run build` |
 
-### 🔄 [Git Workflow](./git-workflow.md)
-Branch naming, commit conventions, and pull request process.
+Testcontainers start their own PostgreSQL, RustFS and Valkey instances as needed; the local Compose stack is not required. Unless `--require-docker` is set, pytest skips Docker-dependent tests when Docker is unavailable. Treat that run as incomplete and rerun the skipped tests with Docker before claiming validation. See [backend CI](../backend-ci.md) for parity and [frontend testing](../frontend-testing.md) for Vitest projects and diagnostics. `npm test` is interactive; use `npm run test:run` for a one-shot run.
 
-### 🛠️ [Common Tasks](./common-tasks.md)
-How to perform common development tasks.
+## Troubleshoot local setup
 
-### 🐛 [Troubleshooting](./troubleshooting.md)
-Troubleshooting common issues during development.
+- **Database migrations target the wrong host:** Alembic reads `sqlalchemy.url` from [`alembic.ini`](../../alembic.ini), not the API's `POSTGRES_*` settings. Check that the two point to the same development database before running `uv run alembic upgrade head`.
+- **Uploads work but processing stalls:** Check `docker compose logs celery_worker celery_video_worker`. Both workers read the local `.env.prod`; container addresses differ from the host API's `.env`. Confirm the `viewport` bucket exists and look at [S3 credential diagnostics](../s3-credentials.md) for signed URL failures.
+- **Need request, queue or storage metrics:** Use the [local Grafana and Prom++ overlay](../local-observability.md). Keep its listeners private; do not use it as a production configuration.
 
-### 📚 [Code Standards](./code-standards.md)
-Python and JavaScript/TypeScript code style guidelines.
-
-## Quick Start
-
-1. **Clone repository**
-   ```bash
-   git clone https://github.com/SamuraJey/viewport.git
-   cd viewport
-   ```
-
-2. **Set up environment**
-   ```bash
-   # Backend
-   python -m venv venv
-   source venv/bin/activate
-   pip install -e ".[dev]"
-
-   # Frontend
-   cd frontend
-   npm install
-   ```
-
-3. **Start development**
-   ```bash
-   # Backend (in main directory)
-   docker-compose up -d  # Start services
-   uvicorn viewport.main:app --reload
-
-   # Frontend (in frontend directory)
-   npm run dev
-   ```
-
-4. **Access application**
-   - Frontend: http://localhost:5173
-   - Backend API: http://localhost:8000
-   - API Docs: http://localhost:8000/docs
-
-## Development Environment
-
-### Required Tools
-- Python 3.13+
-- Node.js 24.x
-- Docker & Docker Compose
-- Git
-- PostgreSQL (or use Docker)
-- Redis (or use Docker)
-- S3-compatible storage (rustfs) or use S3 credentials
-
-Use `nvm install && nvm use` from the repository root to select Node.js 24 from `.nvmrc`. Frontend CI reads the same file, the Docker build defaults to Node.js 24, and `frontend/package.json` declares Node.js `24.x` with matching `@types/node` 24.x.
-
-### Recommended IDE Extensions
-- **VS Code:**
-  - Python (Microsoft)
-  - Pylance
-  - oxc (oxlint)
-  - Prettier
-  - Thunder Client or REST Client (for API testing)
-
-## Project Structure
-
-```
-viewport/
-├── src/viewport/          # Backend source code
-├── frontend/              # Frontend source code
-├── tests/                 # Backend tests
-├── docs/                  # This documentation
-├── docker-compose.yml     # Development services
-└── pyproject.toml         # Python dependencies
-```
-
-## Development Workflow
-
-1. **Create feature branch**
-   ```bash
-   git checkout -b feature/your-feature
-   ```
-
-2. **Make changes**
-   - Backend: Edit files in `src/viewport/`
-   - Frontend: Edit files in `frontend/src/`
-
-3. **Run tests**
-   ```bash
-   pytest                           # Backend
-   cd frontend && npm test          # Frontend
-   ```
-
-4. **Commit changes**
-   ```bash
-   git commit -m "feat: add new feature"
-   ```
-
-5. **Push and create PR**
-   ```bash
-   git push origin feature/your-feature
-   ```
-
-## Common Commands
-
-### Backend
-```bash
-# Install dependencies
-pip install -e ".[dev]"
-
-# Run development server
-uvicorn viewport.main:app --reload
-
-# Run tests
-pytest
-pytest --cov=src/viewport  # With coverage
-
-# Create migration
-alembic revision --autogenerate -m "Add new column"
-
-# Format code
-ruff format src/
-
-# Lint code
-ruff check src/
-```
-
-### Frontend
-```bash
-# Install dependencies
-npm install
-
-# Run development server
-npm run dev
-
-# Run tests
-npm test
-
-# Build for production
-npm run build
-
-# Lint code (oxlint)
-npm run lint
-npm run lint:fix  # auto-fix
-```
-
-## Debugging
-
-### Backend
-```python
-# Add breakpoint
-import pdb
-
-pdb.set_trace()
-
-# Or use debugpy for remote debugging
-import debugpy
-
-debugpy.listen(("0.0.0.0", 5678))
-debugpy.wait_for_client()
-```
-
-### Frontend
-- Use Chrome DevTools (F12)
-- Add `debugger;` statements
-- Use VS Code debugger
-
-## Performance Tips
-
-### Backend
-- Use `--reload` during development (disables in production)
-- Profile with Python's cProfile
-- Monitor with Prometheus metrics
-
-### Frontend
-- Use Vite's built-in optimizations
-- Enable sourcemaps for debugging
-- Monitor bundle size
-
-## Useful Resources
-
-- [FastAPI Documentation](https://fastapi.tiangolo.com/)
-- [React Documentation](https://react.dev/)
-- [SQLAlchemy ORM](https://docs.sqlalchemy.org/)
-- [Zustand Documentation](https://github.com/pmndrs/zustand)
-- [Tailwind CSS](https://tailwindcss.com/)
-- [oxlint](https://oxc.rs/docs/guide/usage/linter)
-- [TypeScript 7](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/)
-
----
-
-For detailed guides on specific topics:
-- [Local Setup](./local-setup.md)
-- [Contributing](./contributing.md)
-- [Testing](./testing.md)
-- [Migrations](./migrations.md)
-- [Git Workflow](./git-workflow.md)
-
-Ready to contribute? Check out the [Contributing Guide](./contributing.md).
+See the [deployment guide](../deployment/README.md) for release images, production configuration and rollout checks.
