@@ -2,8 +2,9 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import asc, delete, desc, func, or_, select, update
+from sqlalchemy import asc, delete, desc, func, or_, select, true, update
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.sql import ColumnElement
 
 from viewport.gallery_constants import PUBLIC_GALLERY_SORT_BY_DEFAULT, PUBLIC_GALLERY_SORT_ORDER_DEFAULT
 from viewport.models.gallery import Gallery, MediaType, Photo, PhotoUploadStatus, ProjectVisibility
@@ -671,16 +672,9 @@ class ProjectRepository(BaseRepository):
         if not project_ids:
             return await self._finish_read({})
 
-        stmt = (
-            select(Gallery.project_id, func.max(Photo.uploaded_at))
-            .select_from(Photo)
-            .join(Photo.gallery)
-            .where(
-                Gallery.project_id.in_(project_ids),
-                Gallery.is_deleted.is_(False),
-            )
-            .group_by(Gallery.project_id)
-        )
+        # The maximum of per-gallery index endpoints is the project-wide maximum.
+        latest_gallery_upload = select(Photo.uploaded_at).where(Photo.gallery_id == Gallery.id).order_by(Photo.uploaded_at.desc()).limit(1).correlate(Gallery).scalar_subquery()
+        stmt = select(Gallery.project_id, func.max(latest_gallery_upload)).where(Gallery.project_id.in_(project_ids), Gallery.is_deleted.is_(False)).group_by(Gallery.project_id)
         activity_by_project = {project_id: activity_at for project_id, activity_at in (await self.db.execute(stmt)).all() if project_id is not None and activity_at is not None}
         return await self._finish_read(activity_by_project)
 
@@ -694,49 +688,37 @@ class ProjectRepository(BaseRepository):
         if not project_ids or limit <= 0:
             return await self._finish_read({})
 
-        filters = [
+        filters: list[ColumnElement[bool]] = [
             Gallery.project_id.in_(project_ids),
             Gallery.is_deleted.is_(False),
-            Photo.thumbnail_object_key.is_not(None),
-            Photo.status == PhotoUploadStatus.SUCCESSFUL,
         ]
         if listed_only:
             filters.append(Gallery.project_visibility == ProjectVisibility.LISTED.value)
 
-        latest_thumbnail_per_gallery = (
-            select(
-                Gallery.project_id.label("project_id"),
-                Gallery.id.label("gallery_id"),
-                Gallery.project_position.label("project_position"),
-                Photo.thumbnail_object_key.label("thumbnail_object_key"),
-                func.row_number()
-                .over(
-                    partition_by=Gallery.id,
-                    order_by=(Photo.uploaded_at.desc(), Photo.id.desc()),
-                )
-                .label("gallery_rank"),
-            )
-            .select_from(Photo)
-            .join(Photo.gallery)
-            .where(*filters)
-            .subquery()
+        # Walk each gallery's upload index only until its newest eligible photo.
+        latest_thumbnail = (
+            select(Photo.thumbnail_object_key)
+            .where(Photo.gallery_id == Gallery.id, Photo.thumbnail_object_key.is_not(None), Photo.status == PhotoUploadStatus.SUCCESSFUL)
+            .order_by(Photo.uploaded_at.desc(), Photo.id.desc())
+            .limit(1)
+            .correlate(Gallery)
+            .lateral()
         )
 
         ranked_thumbnails = (
             select(
-                latest_thumbnail_per_gallery.c.project_id,
-                latest_thumbnail_per_gallery.c.thumbnail_object_key,
+                Gallery.project_id,
+                latest_thumbnail.c.thumbnail_object_key,
                 func.row_number()
                 .over(
-                    partition_by=latest_thumbnail_per_gallery.c.project_id,
-                    order_by=(
-                        latest_thumbnail_per_gallery.c.project_position.asc(),
-                        latest_thumbnail_per_gallery.c.gallery_id.asc(),
-                    ),
+                    partition_by=Gallery.project_id,
+                    order_by=(Gallery.project_position.asc(), Gallery.id.asc()),
                 )
                 .label("project_rank"),
             )
-            .where(latest_thumbnail_per_gallery.c.gallery_rank == 1)
+            .select_from(Gallery)
+            .join(latest_thumbnail, true())
+            .where(*filters)
             .subquery()
         )
         stmt = (

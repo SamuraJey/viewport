@@ -8,7 +8,7 @@ from viewport.filename_utils import split_name_and_ext
 from viewport.models.gallery import MediaType, Photo, PhotoUploadStatus
 from viewport.photo_rotation import get_photo_delivery_key, is_rotation_pending
 from viewport.schemas.download import DownloadEstimateResponse, DownloadQuality
-from viewport.zip_utils import build_zip_fallback_name, make_unique_zip_entry_name, sanitize_zip_entry_name
+from viewport.zip_utils import ZipEntryNameAllocator, build_zip_fallback_name, sanitize_zip_entry_name
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +46,7 @@ def prepare_download_entries(
         raise HTTPException(status_code=409, detail="Publication files are not ready")
 
     entries = []
-    used_names: set[str] = set()
+    name_allocator = ZipEntryNameAllocator()
     for photo in included:
         is_video = photo.media_type == MediaType.VIDEO.value
         publication = quality == DownloadQuality.PUBLICATION and not is_video
@@ -69,7 +69,7 @@ def prepare_download_entries(
             filename = f"{gallery_name} - {filename}"
             fallback = f"{gallery_name} - {fallback}"
         filename = sanitize_zip_entry_name(filename, fallback=fallback)
-        entries.append(DownloadEntry(object_key=key, filename=make_unique_zip_entry_name(filename, used_names), media_type=photo.media_type))
+        entries.append(DownloadEntry(object_key=key, filename=name_allocator.make_unique(filename), media_type=photo.media_type))
     return entries
 
 

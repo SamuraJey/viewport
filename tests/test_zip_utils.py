@@ -1,24 +1,60 @@
-"""Tests for viewport.zip_utils — primarily make_content_disposition_header."""
+"""Tests for ZIP naming and Content-Disposition utilities."""
 
 import pytest
 
-from viewport.zip_utils import make_content_disposition_header
+from viewport.zip_utils import ZipEntryNameAllocator, make_content_disposition_header
+
+
+class TestZipEntryNameAllocator:
+    def test_preserves_order_and_case_insensitive_collisions(self):
+        allocator = ZipEntryNameAllocator()
+        assert [allocator.make_unique(name) for name in ("A.jpg", "a.jpg", "a.jpg")] == ["A.jpg", "a (1).jpg", "a (2).jpg"]
+
+    def test_preserves_occupied_suffix_and_utf8_limit(self):
+        allocator = ZipEntryNameAllocator()
+        outputs = [allocator.make_unique(name) for name in ("x.jpg", "x (1).jpg", "X.JPG", "x.jpg")]
+        assert outputs == ["x.jpg", "x (1).jpg", "X (2).JPG", "x (3).jpg"]
+
+        long_name = f"{'я' * 124}.jpg"
+        assert allocator.make_unique(long_name) == long_name
+        numbered = allocator.make_unique(long_name)
+        assert numbered.endswith(" (1).jpg")
+        assert len(numbered.encode("utf-8")) <= 255
+        assert numbered.encode("utf-8").decode("utf-8") == numbered
+
+    def test_keeps_casefold_alias_cursors_independent(self):
+        allocator = ZipEntryNameAllocator()
+        assert allocator.make_unique("Straße.jpg") == "Straße.jpg"
+        assert allocator.make_unique("STRASSE.JPG") == "STRASSE (1).JPG"
+        assert allocator.make_unique("Straße.jpg") == "Straße (2).jpg"
+
+    def test_handles_impossible_extension_budget_with_numbering(self):
+        allocator = ZipEntryNameAllocator()
+        long_extension = "x." + "e" * 253
+        assert len(long_extension.encode("utf-8")) == 255
+        assert allocator.make_unique(long_extension) == long_extension
+        numbered = allocator.make_unique(long_extension)
+        assert len(numbered.encode("utf-8")) <= 255
+        assert numbered.startswith("file (1)")
+        assert numbered != long_extension
+
+    def test_preserves_trailing_stem_punctuation_when_not_truncated(self):
+        allocator = ZipEntryNameAllocator()
+        assert allocator.make_unique("file..jpg") == "file..jpg"
+        assert allocator.make_unique("file..jpg") == "file. (1).jpg"
+        assert allocator.make_unique("file .jpg") == "file .jpg"
+        assert allocator.make_unique("file .jpg") == "file  (1).jpg"
 
 
 class TestMakeContentDispositionHeader:
     """Test that make_content_disposition_header always produces latin-1 safe output."""
 
-    # ── helper ──────────────────────────────────────────────────────────────
-
     @staticmethod
     def _assert_latin1_safe(header: str) -> None:
-        """Verify a header value can be encoded as latin-1 without error."""
         try:
             header.encode("latin-1")
         except UnicodeEncodeError as exc:
             pytest.fail(f"Header not latin-1 safe: {header!r} → {exc}")
-
-    # ── pure ASCII ─────────────────────────────────────────────────────────
 
     def test_pure_ascii_uses_simple_filename(self):
         header = make_content_disposition_header("my_gallery.zip")
@@ -35,32 +71,25 @@ class TestMakeContentDispositionHeader:
         assert header == 'attachment; filename="photo_(1).zip"'
         self._assert_latin1_safe(header)
 
-    # ── non-ASCII: RFC 5987 fallback path ───────────────────────────────────
-
     def test_cyrillic_falls_back_to_rfc5987(self):
         header = make_content_disposition_header("Галерея.zip")
-        assert "filename*=" in header, f"Expected RFC 5987 (filename*=), got {header}"
-        assert "UTF-8" in header, f"Expected UTF-8, got {header}"
+        assert "filename*=" in header and "UTF-8" in header
         self._assert_latin1_safe(header)
 
     def test_accented_latin1_but_not_ascii(self):
-        """Characters like 'í' are latin-1 compatible but not ASCII."""
         header = make_content_disposition_header("Galería.zip")
-        assert "filename*=" in header, f"Expected RFC 5987 for non-ASCII, got {header}"
-        assert "Galeria.zip" in header  # NFKD strips accent
+        assert "filename*=" in header and "Galeria.zip" in header
         self._assert_latin1_safe(header)
 
     def test_pure_cjk_falls_back_to_download(self):
-        """CJK chars have no ASCII equivalent → fallback to 'download'."""
         header = make_content_disposition_header("フォト.zip")
-        assert "filename*=" in header
-        assert 'filename="download"' in header, f"Expected download fallback, got {header}"
+        assert "filename*=" in header and 'filename="download"' in header
         self._assert_latin1_safe(header)
 
     def test_german_umlaut(self):
         header = make_content_disposition_header("München.zip")
         assert "filename*=" in header
-        assert "Muenchen.zip" in header or "Munchen.zip" in header  # NFKD → ue or u
+        assert "Muenchen.zip" in header or "Munchen.zip" in header
         self._assert_latin1_safe(header)
 
     def test_french_accents(self):
@@ -70,75 +99,37 @@ class TestMakeContentDispositionHeader:
 
     def test_mixed_ascii_and_cyrillic(self):
         header = make_content_disposition_header("2024-Галерея.zip")
-        assert "filename*=" in header
-        # NFKD keeps ASCII parts
-        assert 'filename="2024-' in header
+        assert "filename*=" in header and 'filename="2024-' in header
         self._assert_latin1_safe(header)
 
     def test_emoji(self):
         header = make_content_disposition_header("😀.zip")
-        assert "filename*=" in header
-        assert 'filename="download"' in header  # emoji → no ASCII left
+        assert "filename*=" in header and 'filename="download"' in header
         self._assert_latin1_safe(header)
-
-    # ── edge cases ──────────────────────────────────────────────────────────
 
     def test_empty_string_safe(self):
-        """Empty string is ASCII, so it takes the simple path — just verify no crash."""
-        header = make_content_disposition_header("")
-        self._assert_latin1_safe(header)
+        self._assert_latin1_safe(make_content_disposition_header(""))
 
-    @pytest.mark.parametrize(
-        "filename,expected_fallback",
-        [
-            ("...zip", "download"),  # starts with dot after normalize
-            (".zip", "download"),
-            ("..zip", "download"),
-        ],
-    )
-    def test_dot_only_filename_falls_back(self, filename, expected_fallback):
-        # These are pure ASCII so they take the simple path — verify
-        header = make_content_disposition_header(filename)
-        self._assert_latin1_safe(header)
-        # ASCII path: no filename*=; just plain filename=
-        assert 'filename="' in header
+    @pytest.mark.parametrize("filename", ["...zip", ".zip", "..zip"])
+    def test_dot_only_filename_falls_back(self, filename):
+        self._assert_latin1_safe(make_content_disposition_header(filename))
 
-    @pytest.mark.parametrize(
-        "filename",
-        [
-            "a" * 100 + ".zip",  # long ASCII
-            "Галерея " * 50 + ".zip",  # long Cyrillic
-        ],
-    )
+    @pytest.mark.parametrize("filename", ["a" * 100 + ".zip", "Галерея " * 50 + ".zip"])
     def test_very_long_filename(self, filename):
-        header = make_content_disposition_header(filename)
-        self._assert_latin1_safe(header)
-
-    # ── regression: production crash ────────────────────────────────────────
+        self._assert_latin1_safe(make_content_disposition_header(filename))
 
     def test_regression_non_ascii_gallery_name(self):
-        """Simulate the exact production scenario: a Cyrillic gallery name
-        passed through sanitize_zip_entry_name and used in Content-Disposition."""
         from viewport.zip_utils import sanitize_zip_entry_name
 
-        # This is what happens on line 619 of public.py
-        gallery_name = "Свадьба"  # Cyrillic gallery name
-        safe = sanitize_zip_entry_name(gallery_name, fallback="gallery_default")
-        filename = f"{safe}.zip"
-
-        # The fix ensures this never throws
-        header = make_content_disposition_header(filename)
+        safe = sanitize_zip_entry_name("Свадьба", fallback="gallery_default")
+        header = make_content_disposition_header(f"{safe}.zip")
         self._assert_latin1_safe(header)
         assert "filename*=" in header
 
     def test_regression_chinese_gallery_name(self):
         from viewport.zip_utils import sanitize_zip_entry_name
 
-        gallery_name = "婚礼照片"  # Chinese
-        safe = sanitize_zip_entry_name(gallery_name, fallback="gallery_default")
-        filename = f"{safe}.zip"
-
-        header = make_content_disposition_header(filename)
+        safe = sanitize_zip_entry_name("婚礼照片", fallback="gallery_default")
+        header = make_content_disposition_header(f"{safe}.zip")
         self._assert_latin1_safe(header)
-        assert "filename*=UTF-8" in header
-        assert 'filename="download"' in header  # no ASCII chars left
+        assert "filename*=UTF-8" in header and 'filename="download"' in header

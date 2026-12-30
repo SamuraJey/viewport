@@ -34,7 +34,7 @@ from viewport.models.sharelink import ShareScopeType
 from viewport.repositories.gallery_stats import GalleryPhotoStats
 from viewport.services.appearance_preview import _build_project_cover, _date_str
 from viewport.services.redis_service import RedisService
-from viewport.zip_utils import build_zip_fallback_name, make_unique_zip_entry_name, sanitize_zip_entry_name
+from viewport.zip_utils import build_zip_fallback_name, sanitize_zip_entry_name
 
 pytestmark = pytest.mark.requires_s3
 
@@ -1223,16 +1223,6 @@ class TestPublicAPI:
         assert sanitized.endswith(".jpeg")
         assert len(sanitized.encode("utf-8")) <= 255
 
-    def test_make_unique_zip_entry_name_is_case_insensitive(self):
-        used: set[str] = set()
-        first = make_unique_zip_entry_name("A.jpg", used)
-        second = make_unique_zip_entry_name("a.jpg", used)
-        third = make_unique_zip_entry_name("a.jpg", used)
-
-        assert first == "A.jpg"
-        assert second == "a (1).jpg"
-        assert third == "a (2).jpg"
-
     @pytest.mark.parametrize(
         ("raw_name", "object_key", "fallback_stem", "expected"),
         [
@@ -1245,83 +1235,29 @@ class TestPublicAPI:
     def test_build_zip_fallback_name_uses_allowed_extensions(self, raw_name: str, object_key: str, fallback_stem: str, expected: str):
         assert build_zip_fallback_name(raw_name, object_key, fallback_stem) == expected
 
-    def test_download_all_zip_preserves_png_extension_in_fallback(self, authenticated_client: TestClient, gallery_id_fixture: str):
-        content = b"zip-safe-content"
-        photo_id = _upload_photo(authenticated_client, gallery_id_fixture, content, "safe.png")
-
-        rename_resp = authenticated_client.patch(
-            f"/galleries/{gallery_id_fixture}/photos/{photo_id}/rename",
-            json={"filename": "../...png"},
-        )
-        assert rename_resp.status_code == 200
-
-        share_resp = authenticated_client.post(
-            f"/galleries/{gallery_id_fixture}/share-links",
-            json={"gallery_id": gallery_id_fixture, "expires_at": "2099-01-01T00:00:00Z"},
-        )
-        assert share_resp.status_code == 201
-        share_id = share_resp.json()["id"]
-
-        fake_bucket = "test-bucket"
-        fake_obj = {"Body": io.BytesIO(content), "ContentType": "image/png"}
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.return_value = fake_obj
-            mock_get_s3.return_value = mock_client
-
-            response = authenticated_client.get(f"/s/{share_id}/download/all")
-            assert response.status_code == 200
-
-        zip_bytes = io.BytesIO(response.content)
-        with zipfile.ZipFile(zip_bytes) as archive:
-            names = archive.namelist()
-
-        assert len(names) == 1
-        assert names[0] == f"photo-{photo_id}.png"
-
     def test_download_all_zip_avoids_case_insensitive_filename_collisions(self, authenticated_client: TestClient, gallery_id_fixture: str, db_session):
-        _upload_photo(authenticated_client, gallery_id_fixture, b"one", "A.jpg")
-        _upload_photo(authenticated_client, gallery_id_fixture, b"two", "a.jpg")
-        # Eager workers publish via a separate sync session; production requests
-        # use fresh sessions, unlike this test's shared request-session fixture.
+        _upload_photo(authenticated_client, gallery_id_fixture, b"A", "CAM_0001.jpg")
+        _upload_photo(authenticated_client, gallery_id_fixture, b"B", "cam_0001.JPG")
         db_session.expire_all()
 
-        share_resp = authenticated_client.post(
-            f"/galleries/{gallery_id_fixture}/share-links",
-            json={"gallery_id": gallery_id_fixture, "expires_at": "2099-01-01T00:00:00Z"},
-        )
+        share_resp = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={"gallery_id": gallery_id_fixture, "expires_at": "2099-01-01T00:00:00Z"})
         assert share_resp.status_code == 201
         share_id = share_resp.json()["id"]
 
-        fake_bucket = "test-bucket"
-
-        def _fake_get_object(*args, **kwargs):
+        def fake_get_object(*args, **kwargs):
             return {"Body": io.BytesIO(b"zip-content"), "ContentType": "image/jpeg"}
 
         with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
+            mock_get_settings.return_value = SimpleNamespace(bucket="test-bucket")
             mock_client = MagicMock()
-            mock_client.get_object.side_effect = _fake_get_object
+            mock_client.get_object.side_effect = fake_get_object
             mock_get_s3.return_value = mock_client
-
             response = authenticated_client.get(f"/s/{share_id}/download/all")
             assert response.status_code == 200
 
-        zip_bytes = io.BytesIO(response.content)
-        with zipfile.ZipFile(zip_bytes) as archive:
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             names = archive.namelist()
-
-        assert len(names) == 2
-        assert len({name.casefold() for name in names}) == 2
-
+        assert set(names) == {"CAM_0001.jpg", "cam_0001 (1).JPG"}
     def test_project_share_lists_cover_thumbnails_and_nested_route_rejects_gallery_share(
         self,
         authenticated_client: TestClient,

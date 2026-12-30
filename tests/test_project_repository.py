@@ -653,6 +653,56 @@ async def test_project_repository_batch_enrichment_helpers(repo: ProjectReposito
 
 
 @pytest.mark.asyncio
+async def test_project_preview_and_activity_keep_distinct_photo_eligibility(repo: ProjectRepository, db_session):
+    owner = await _create_user(db_session)
+    project = await repo.create_project(owner.id, "Preview candidates")
+    empty_project = await repo.create_project(owner.id, "Empty")
+    await _create_project_gallery(db_session, owner.id, empty_project.id, name="No photos", position=0)
+    deleted = await _create_project_gallery(db_session, owner.id, project.id, name="Deleted", position=0)
+    blank_preview = await _create_project_gallery(db_session, owner.id, project.id, name="Blank preview", position=1)
+    hidden = await _create_project_gallery(db_session, owner.id, project.id, name="Direct only", position=2, visibility=ProjectVisibility.DIRECT_ONLY)
+    listed = await _create_project_gallery(db_session, owner.id, project.id, name="Listed", position=2)
+    deleted.is_deleted = True
+    timestamp = datetime(2026, 4, 19, 9, 0, tzinfo=UTC)
+    ids = sorted([listed.id, hidden.id])
+
+    def photo(photo_id: int, gallery: Gallery, delta: int, *, status: PhotoUploadStatus = PhotoUploadStatus.SUCCESSFUL, blank_key: bool = False) -> Photo:
+        return Photo(
+            id=uuid.UUID(int=photo_id),
+            gallery_id=gallery.id,
+            display_name=f"{photo_id}.jpg",
+            object_key=f"{photo_id}.jpg",
+            thumbnail_object_key="" if blank_key else f"thumb-{photo_id}",
+            file_size=100,
+            uploaded_at=timestamp + timedelta(hours=delta),
+            status=status,
+        )
+
+    db_session.add_all(
+        [
+            photo(1, listed, 0),
+            photo(2, listed, 0),
+            photo(3, hidden, 1),
+            photo(4, blank_preview, 2, status=PhotoUploadStatus.PROCESSING),
+            photo(5, listed, 3, status=PhotoUploadStatus.FAILED),
+            photo(6, deleted, 4),
+            photo(7, blank_preview, 0),
+            photo(8, blank_preview, 1, blank_key=True),
+        ]
+    )
+    await db_session.commit()
+
+    project_ids = [project.id, empty_project.id]
+    expected = ["thumb-2" if gallery_id == listed.id else "thumb-3" for gallery_id in ids]
+    # An empty key is dropped only after it has used one project preview slot.
+    assert await repo.get_recent_project_thumbnail_keys_by_project_ids(project_ids, limit=1) == {}
+    assert await repo.get_recent_project_thumbnail_keys_by_project_ids(project_ids, limit=2) == {project.id: expected[:1]}
+    assert await repo.get_recent_project_thumbnail_keys_by_project_ids(project_ids, limit=3) == {project.id: expected}
+    assert await repo.get_recent_project_thumbnail_keys_by_project_ids(project_ids, listed_only=True, limit=3) == {project.id: ["thumb-2"]}
+    assert await repo.get_project_last_photo_activity(project_ids) == {project.id: (timestamp + timedelta(hours=3)).replace(tzinfo=None)}
+
+
+@pytest.mark.asyncio
 async def test_delete_project_removes_project_sharelinks_and_cascaded_selection_analytics(repo: ProjectRepository, db_session):
     user = await _create_user(db_session, "project-delete-cascade")
     project, gallery = await repo.create_project_with_initial_gallery(user.id, "Delete Cascade")
