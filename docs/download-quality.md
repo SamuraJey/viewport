@@ -28,6 +28,8 @@ During a confirmed Valkey outage, ZIP limits apply per API worker, not across th
 
 There are eight active ZIP slots, at most six public. Private downloads are limited to two per owner. Public downloads are limited to one per visitor, three per client IP, one per IP and share, two per share, and three across all shares of the content owner. Requests denied admission do not increment download analytics. Frequency limits also apply to ZIP estimates, HEAD, and downloads; a rate limit returns `429` with `Retry-After` but no waiting marker.
 
+The download budget is 30 per minute per private owner or public client IP. An explicit wait ID spends one download when it reserves a slot, not when it is polled again, redeemed, cancelled or replayed. Ticketed attempts have a separate rate limit, but a live reservation can still be redeemed when that limit is exhausted. Direct downloads without a wait ID, including after a local advisory, spend the download budget on the actual request.
+
 Public ZIPs use a cookie-free visitor estimate based on the client IP and browser user agent. Different people behind the same NAT using the same browser can share a visitor slot, and the separate one-per-IP-and-share limit applies even if their browsers differ. No new tracking cookie is set. If one of these limits is reached, wait for the active ZIP to finish and retry. Public ZIP rate limiting runs before share lookup, so an already rate-limited request can receive `429` even if the share is missing, expired, or locked; otherwise normal authorization errors apply.
 
 ## Publication lifecycle

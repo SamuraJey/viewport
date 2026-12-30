@@ -392,3 +392,221 @@ async def test_rate_attempts_share_valkey_window(workers: list[RedisService]) ->
     results = await asyncio.gather(*(service.rate_limit("same-principal", limit=1, window_seconds=60) for service in services))
     assert sum(result is None for result in results) == 1
     assert all(1 <= result <= 60 for result in results if result is not None)
+
+
+@_ledger_modes
+async def test_unknown_cancel_flood_does_not_block_issued_tickets(admission: ZipAdmission, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("viewport.services.zip_admission._MAX_UNKNOWN_CANCELS", 2)
+    monkeypatch.setattr("viewport.services.zip_admission._MAX_ISSUED_TICKETS", 2)
+    identity = owner("a")
+    reserved = uuid4()
+    await admission.preflight(identity, reserved)
+    early = uuid4()
+    for ticket in (early, uuid4()):
+        await admission.preflight(identity, ticket, cancel=True)
+    with pytest.raises(ZipAdmissionError) as full:
+        await admission.preflight(identity, uuid4(), cancel=True)
+    assert full.value.status_code == 503
+    await admission.preflight(identity, early, cancel=True)
+    await (await admission.acquire(identity, reserved)).release()
+    await admission.preflight(identity, reserved, cancel=True)
+    fresh = uuid4()
+    await admission.preflight(identity, fresh)
+    await admission.preflight(identity, fresh, cancel=True)
+
+
+async def test_repeated_early_cancel_renews_local_tombstone() -> None:
+    now = [0.0]
+    admission = ZipAdmission(clock=lambda: now[0])
+    identity, ticket = owner("a"), uuid4()
+    await admission.preflight(identity, ticket, cancel=True)
+    now[0] = 100
+    await admission.preflight(identity, ticket, cancel=True)
+    now[0] = 121
+    with pytest.raises(ZipAdmissionError) as tombstoned:
+        await admission.preflight(identity, ticket)
+    assert tombstoned.value.status_code == 409
+    now[0] = 220
+    await admission.preflight(identity, ticket)
+
+
+async def test_repeated_early_cancel_renews_shared_tombstone(valkey_workers: tuple[str, list[RedisService]]) -> None:
+    url, workers = valkey_workers
+    key = f"test:zip:{{{uuid4().hex}}}"
+    first, other = [ZipAdmission(worker, namespace=key) for worker in workers[:2]]
+    identity, ticket = owner("a"), uuid4()
+    async with Redis.from_url(url) as observer:
+        await first.preflight(identity, ticket, cancel=True)
+        marker = f"{key}:early-cancel"
+        score = await observer.zscore(marker, ticket.hex)
+        assert score is not None
+        await observer.zadd(marker, {ticket.hex: score - 10_000})
+        await other.preflight(identity, ticket, cancel=True)
+        refreshed = await observer.zscore(marker, ticket.hex)
+        assert refreshed is not None and refreshed >= score
+
+
+@_ledger_modes
+async def test_download_budget_debits_only_successful_reservation_once(admission: ZipAdmission) -> None:
+    identity = public("a")
+    principal = identity.download_principal()
+    for _ in range(29):
+        assert await admission.download_rate_limit("share", principal) is None
+    hold = await admission.acquire(identity)
+    ticket = uuid4()
+    try:
+        for _ in range(2):
+            with pytest.raises(ZipAdmissionError) as queued:
+                await admission.preflight(identity, ticket)
+            assert queued.value.waiting
+    finally:
+        await hold.release()
+    await admission.preflight(identity, ticket)
+    await admission.preflight(identity, ticket)
+    await admission.validate_ticket(identity, ticket)
+    await (await admission.acquire(identity, ticket)).release()
+    retry = await admission.download_rate_limit("share", principal)
+    assert retry is not None and 1 <= retry <= 60
+    with pytest.raises(ZipAdmissionError) as denied:
+        await admission.preflight(public("another-share", ip=principal), uuid4())
+    assert denied.value.status_code == 429 and not denied.value.waiting
+    assert 1 <= int(denied.value.headers["Retry-After"]) <= 60
+    assert await admission.download_rate_limit("share", "another-ip") is None
+
+
+@pytest.mark.parametrize("full", [False, True], ids=["slot-free", "slot-held"])
+async def test_cross_worker_rate_denial_dequeues_waiter(workers: list[RedisService], full: bool) -> None:
+    key = f"test:zip:{{{uuid4().hex}}}"
+    first, other = [ZipAdmission(worker, namespace=key) for worker in workers[:2]]
+    identity, ticket = public("a"), uuid4()
+    hold: ZipLease | None = await first.acquire(identity)
+    try:
+        with pytest.raises(ZipAdmissionError) as waiting:
+            await other.preflight(identity, ticket)
+        assert waiting.value.waiting
+        for _ in range(30):
+            assert await first.download_rate_limit("share", identity.download_principal()) is None
+        if not full:
+            await hold.release()
+            hold = None
+        with pytest.raises(ZipAdmissionError) as denied:
+            await other.preflight(identity, ticket)
+        assert denied.value.status_code == 429 and not denied.value.waiting
+    finally:
+        if hold is not None:
+            await hold.release()
+    with pytest.raises(ZipAdmissionError) as invalid:
+        await first.validate_ticket(identity, ticket)
+    assert invalid.value.status_code == 409
+    await (await first.acquire(identity)).release()
+
+
+async def test_invalid_tickets_win_over_local_capacity_without_consuming_valid_ticket(workers: list[RedisService], monkeypatch: pytest.MonkeyPatch) -> None:
+    key = f"test:zip:{{{uuid4().hex}}}"
+    busy, issuer = [ZipAdmission(worker, namespace=key) for worker in workers[:2]]
+    identity = public("a")
+    replay, valid = uuid4(), uuid4()
+    await issuer.preflight(identity, replay)
+    await (await issuer.acquire(identity, replay)).release()
+    with monkeypatch.context() as outage:
+        outage.setattr(workers[0], "zip_admission_transition", AsyncMock(side_effect=ZipAdmissionUnavailableError(confirmed_outage=True)))
+        hold = await busy.acquire(identity)
+    await issuer.preflight(identity, valid)
+    try:
+        for claimed_identity, ticket in ((identity, replay), (identity, uuid4()), (replace(identity, fingerprint="different"), valid)):
+            with pytest.raises(ZipAdmissionError) as invalid:
+                await busy.acquire(claimed_identity, ticket)
+            assert invalid.value.status_code == 409
+        with pytest.raises(ZipAdmissionError) as full:
+            await busy.acquire(identity, valid)
+        assert full.value.status_code == 429
+    finally:
+        await hold.release()
+    await (await issuer.acquire(identity, valid)).release()
+
+
+@pytest.mark.parametrize("cancel", [False, True], ids=["ambiguous", "cancelled"])
+async def test_uncertain_acquire_releases_shared_claim_and_local_mirror(workers: list[RedisService], monkeypatch: pytest.MonkeyPatch, cancel: bool) -> None:
+    key = f"test:zip:{{{uuid4().hex}}}"
+    first, other = [ZipAdmission(worker, namespace=key) for worker in workers[:2]]
+    identity, ticket = public("a"), uuid4()
+    await first.preflight(identity, ticket)
+    committed = asyncio.Event()
+    transition = workers[0].zip_admission_transition
+
+    async def lose_reply(keys: tuple[str, ...], *args: str) -> str:
+        result = await transition(keys, *args)
+        if args[0] == "acquire":
+            committed.set()
+            if cancel:
+                await asyncio.Future()
+            raise ZipAdmissionUnavailableError()
+        return result
+
+    with monkeypatch.context() as broken:
+        broken.setattr(workers[0], "zip_admission_transition", lose_reply)
+        task = asyncio.create_task(first.acquire(identity, ticket))
+        try:
+            async with asyncio.timeout(2):
+                await committed.wait()
+                if cancel:
+                    task.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await task
+                else:
+                    with pytest.raises(ZipAdmissionError) as ambiguous:
+                        await task
+                    assert ambiguous.value.status_code == 503
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    # If either mirror kept the token, the same visitor would hit its one slot.
+    await (await other.acquire(identity)).release()
+    await (await first.acquire(identity)).release()
+
+
+async def test_download_budget_outage_is_advisory_only_and_other_failures_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    redis = RedisService(None, None, available=False)
+    admission = ZipAdmission(redis)
+    identity = owner("a")
+    strict = AsyncMock(side_effect=ZipAdmissionUnavailableError())
+    monkeypatch.setattr(redis, "zip_admission_fixed_window", strict)
+    with pytest.raises(ZipAdmissionError) as ambiguous:
+        await admission.download_rate_limit("owner", identity.owner_id)
+    assert ambiguous.value.status_code == 503
+    strict.side_effect = ZipAdmissionUnavailableError(confirmed_outage=True)
+    for _ in range(30):
+        assert await admission.preflight(identity, uuid4())
+        assert await admission.download_rate_limit("owner", identity.owner_id) is None
+    assert await admission.download_rate_limit("owner", identity.owner_id) is not None
+
+
+@_ledger_modes
+async def test_early_handoff_probe_matches_wire_identity_and_never_consumes(admission: ZipAdmission) -> None:
+    identity = replace(public("a"), fingerprint="request-target", wire_fingerprint="wire-target")
+    ticket = uuid4()
+    principal = identity.download_principal()
+    await admission.preflight(identity, ticket)
+    for ip, visitor, wire in (("other-ip", identity.visitor_id, "wire-target"), (principal, "other-visitor", "wire-target"), (principal, identity.visitor_id, "wrong")):
+        assert not await admission.has_live_reservation(ticket, "share", ip, visitor_id=visitor, wire_fingerprint=wire)
+    for _ in range(2):
+        assert await admission.has_live_reservation(ticket, "share", principal, visitor_id=identity.visitor_id, wire_fingerprint="wire-target")
+    await (await admission.acquire(identity, ticket)).release()
+    assert not await admission.has_live_reservation(ticket, "share", principal, visitor_id=identity.visitor_id, wire_fingerprint="wire-target")
+
+
+async def test_shared_workers_cannot_both_reserve_final_download_credit(workers: list[RedisService]) -> None:
+    key = f"test:zip:{{{uuid4().hex}}}"
+    first, other = [ZipAdmission(worker, namespace=key) for worker in workers[:2]]
+    identity = owner("a")
+    for _ in range(29):
+        assert await first.download_rate_limit("owner", identity.owner_id) is None
+    tickets = (uuid4(), uuid4())
+    results = await asyncio.gather(first.preflight(identity, tickets[0]), other.preflight(identity, tickets[1]), return_exceptions=True)
+    assert results.count(False) == 1
+    error = next(result for result in results if isinstance(result, ZipAdmissionError))
+    assert error.status_code == 429 and not error.waiting
+    await (await other.acquire(identity, tickets[results.index(False)])).release()
+    with pytest.raises(ZipAdmissionError) as denied:
+        await first.validate_ticket(identity, tickets[results.index(error)])
+    assert denied.value.status_code == 409

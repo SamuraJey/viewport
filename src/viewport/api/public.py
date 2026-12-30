@@ -638,7 +638,7 @@ async def download_project_gallery_photos_zip(
 ) -> Response:
     with _public_download_errors():
         scope = _public_download_scope(sharelink, gallery_id=gallery_id)
-        identity = bind_zip_request(_public_zip_identity(client, sharelink), zip_wait_id, scope, quality, include_videos)
+        identity = bind_zip_request(_public_zip_identity(client, sharelink), zip_wait_id, scope, quality, include_videos, public_target=(share_id, gallery_id))
         async with prepare_admitted_zip(admission, identity, zip_wait_id):
             archive = await downloads.entries(scope, quality=quality, include_videos=include_videos)
             safe_name = sanitize_zip_entry_name(archive.gallery_name or f"gallery_{gallery_id}", fallback=f"gallery_{gallery_id}")
@@ -691,7 +691,7 @@ async def _check_public_zip(
         scope = _public_download_scope(sharelink, gallery_id=gallery_id)
         await zip_preflight(
             service,
-            bind_zip_request(_public_zip_identity(client, sharelink), wait_id, scope, quality, include_videos),
+            bind_zip_request(_public_zip_identity(client, sharelink), wait_id, scope, quality, include_videos, public_target=(sharelink.id, gallery_id)),
             wait_id,
             cancel=cancel,
             response=response,
@@ -714,7 +714,7 @@ async def download_all_photos_zip(
 ) -> Response:
     with _public_download_errors():
         scope = _public_download_scope(sharelink)
-        identity = bind_zip_request(_public_zip_identity(client, sharelink), zip_wait_id, scope, quality, include_videos)
+        identity = bind_zip_request(_public_zip_identity(client, sharelink), zip_wait_id, scope, quality, include_videos, public_target=(share_id, None))
         async with prepare_admitted_zip(admission, identity, zip_wait_id):
             archive = await downloads.entries(scope, quality=quality, include_videos=include_videos)
             prefix = "project" if sharelink.scope_type == ShareScopeType.PROJECT.value else "gallery"

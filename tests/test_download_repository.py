@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from viewport.models.gallery import Gallery, Photo, PhotoUploadStatus, ProjectVisibility
 from viewport.models.project import Project
 from viewport.models.user import User
+from viewport.photo_rotation import get_photo_delivery_key
 from viewport.repositories.downloads import DownloadRepository, DownloadScope
 from viewport.schemas.download import DownloadQuality
 
@@ -27,10 +28,10 @@ async def _gallery(db: AsyncSession, owner_id: UUID, project_id: UUID, name: str
     return gallery_id
 
 
-def _photo(db: AsyncSession, gallery_id: UUID, name: str, **kwargs) -> UUID:
-    photo_id = uuid4()
-    db.add(Photo(id=photo_id, gallery_id=gallery_id, display_name=name, object_key=f"{gallery_id}/{name}", thumbnail_object_key="", file_size=10, **kwargs))
-    return photo_id
+def _photo(db: AsyncSession, gallery_id: UUID, name: str, **kwargs) -> Photo:
+    photo = Photo(id=uuid4(), gallery_id=gallery_id, display_name=name, object_key=f"{gallery_id}/{name}", thumbnail_object_key="", file_size=10, **kwargs)
+    db.add(photo)
+    return photo
 
 
 async def test_selected_authorization_precedes_rotation_and_filtering(db_session: AsyncSession) -> None:
@@ -48,15 +49,15 @@ async def test_selected_authorization_precedes_rotation_and_filtering(db_session
     def scope(*photo_ids: UUID) -> DownloadScope:
         return DownloadScope(gallery_id=gallery, owner_id=owner_id, selected_ids=photo_ids)
 
-    selection = scope(first, unfinished, second, first)
+    selection = scope(first.id, unfinished.id, second.id, first.id)
     estimate = await repo.estimate(selection, include_videos=False)
     assert (estimate.image_count, estimate.original_size_bytes, estimate.publication_size_bytes) == (2, 20, 5)
     archive = await repo.entries(selection, quality=DownloadQuality.PUBLICATION, include_videos=False)
     assert [(entry.filename, entry.object_key) for entry in archive.entries] == [("z_publication.jpg", "pub-z"), ("a_publication.jpg", "pub-a")]
 
     for selected, status, message in (
-        (scope(pending, foreign_unfinished), 404, "One or more selected photos were not found"),
-        (scope(pending), 409, "Photo rotations are still saving"),
+        (scope(pending.id, foreign_unfinished.id), 404, "One or more selected photos were not found"),
+        (scope(pending.id), 409, "Photo rotations are still saving"),
     ):
         for call in (repo.estimate(selected, include_videos=False), repo.entries(selected, quality=DownloadQuality.PUBLICATION, include_videos=False)):
             with pytest.raises(HTTPException) as exc:
@@ -90,7 +91,9 @@ async def test_public_project_uses_listed_gallery_order_and_published_delivery(d
     }
     archive = await repo.entries(project_scope, quality=DownloadQuality.ORIGINAL, include_videos=True)
     assert [(entry.filename, entry.object_key) for entry in archive.entries] == [
-        ("earlier - a.mp4", f"{earlier}/a.mp4"), ("earlier - z.jpg", "published-z"), ("later - b.jpg", f"{later}/b.jpg"),
+        ("earlier - a.mp4", f"{earlier}/a.mp4"),
+        ("earlier - z.jpg", "published-z"),
+        ("later - b.jpg", f"{later}/b.jpg"),
     ]
     await repo.check(project_scope, quality=DownloadQuality.ORIGINAL, include_videos=False)
     with pytest.raises(HTTPException) as unavailable:
@@ -110,3 +113,29 @@ async def test_public_project_uses_listed_gallery_order_and_published_delivery(d
     archive = await repo.entries(gallery_scope, quality=DownloadQuality.PUBLICATION, include_videos=True)
     assert archive.gallery_name == "earlier"
     assert [entry.filename for entry in archive.entries] == ["a.mp4", "z_publication.jpg"]
+
+
+async def test_original_download_sql_delivery_key_matches_shared_policy(db_session: AsyncSession) -> None:
+    owner_id, project_id = await _project(db_session)
+    gallery_id = await _gallery(db_session, owner_id, project_id, "delivery")
+    cases = ("rotated.jpg", "", None)
+    expected_by_filename = {}
+    for index, rotated_key in enumerate(cases):
+        filename = f"{index}.jpg"
+        photo = _photo(
+            db_session,
+            gallery_id,
+            filename,
+            rotated_object_key=rotated_key,
+            status=PhotoUploadStatus.SUCCESSFUL,
+        )
+        expected_by_filename[filename] = get_photo_delivery_key(photo)
+    await db_session.commit()
+
+    archive = await DownloadRepository(db_session).entries(
+        DownloadScope(gallery_id=gallery_id, owner_id=owner_id),
+        quality=DownloadQuality.ORIGINAL,
+        include_videos=False,
+    )
+    actual = {entry.filename: entry.object_key for entry in archive.entries}
+    assert actual == expected_by_filename

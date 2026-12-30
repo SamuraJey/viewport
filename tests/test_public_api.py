@@ -850,6 +850,11 @@ class TestPublicAPI:
         assert zip_head_resp.content == b""
 
     def test_public_zip_wait_id_is_single_use_and_does_not_count_denials(self, authenticated_client: TestClient, gallery_id_fixture: str) -> None:
+        from prometheus_client import REGISTRY
+
+        from viewport.services.zip_admission import MAX_ACTIVE_ZIPS, ZipAdmission, ZipIdentity
+        from viewport.zip_stream import ZipPermit
+
         upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"queued", "queued.jpg")
         share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={})
         assert share.status_code == 201
@@ -862,15 +867,69 @@ class TestPublicAPI:
 
         wait = {"zip_wait_id": str(uuid4())}
         assert authenticated_client.head(path, params=wait).status_code == 204
+
+        async def occupy_process() -> list[ZipPermit]:
+            service = ZipAdmission()
+            permits = []
+            for _ in range(MAX_ACTIVE_ZIPS):
+                permit = ZipPermit(service)
+                await permit.acquire(ZipIdentity("owner", uuid4().hex))
+                permits.append(permit)
+            return permits
+
+        async def release_process(permits: list[ZipPermit]) -> None:
+            for permit in permits:
+                await permit.close()
+
+        portal = authenticated_client.portal
+        assert portal is not None
+
+        def invalid_outcomes() -> float:
+            return REGISTRY.get_sample_value("viewport_zip_outcomes_total", {"scope": "share", "outcome": "invalid_wait"}) or 0
+
+        invalid = invalid_outcomes()
+        permits = portal.call(occupy_process)
+        try:
+            assert authenticated_client.get(path, params={"zip_wait_id": str(uuid4())}).status_code == 409
+            assert authenticated_client.get(path, params=wait).status_code == 503
+            assert invalid_outcomes() == invalid + 1
+        finally:
+            portal.call(release_process, permits)
+
         with mock_zip_s3(b"queued") as get_object:
             download = authenticated_client.get(path, params=wait)
             assert download.status_code == 200
-            assert authenticated_client.get(path, params=wait).status_code == 409
+            permits = portal.call(occupy_process)
+            try:
+                assert authenticated_client.get(path, params=wait).status_code == 409
+                assert invalid_outcomes() == invalid + 2
+            finally:
+                portal.call(release_process, permits)
         get_object.assert_awaited_once()
         with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
             assert archive.read("queued.jpg") == b"queued"
         links = authenticated_client.get(f"/galleries/{gallery_id_fixture}/share-links").json()
         assert links[0]["zip_downloads"] == 1
+
+    def test_public_zip_reservations_prepay_same_download_budget_as_direct(self, authenticated_client: TestClient, gallery_id_fixture: str) -> None:
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"queued", "queued.jpg")
+        share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={})
+        assert share.status_code == 201
+        path = f"/s/{share.json()['id']}/download/all"
+        with mock_zip_s3(b"queued"):
+            assert authenticated_client.get(path).status_code == 200
+            for _ in range(29):
+                wait = {"zip_wait_id": str(uuid4())}
+                assert authenticated_client.head(path, params=wait).status_code == 204
+                assert authenticated_client.head(path, params=wait).status_code == 204
+                assert authenticated_client.get(path, params=wait).status_code == 200
+            # A replay or bogus ID is not charged against the exhausted download budget.
+            assert authenticated_client.get(path, params=wait).status_code == 409
+            assert authenticated_client.get(path, params={"zip_wait_id": str(uuid4())}).status_code == 409
+        for rejected in (authenticated_client.get(path), authenticated_client.head(path, params={"zip_wait_id": str(uuid4())})):
+            assert rejected.status_code == 429
+            assert int(rejected.headers["Retry-After"]) > 0
+            assert "X-Zip-Queue" not in rejected.headers
 
     def test_public_zip_cancel_budget_is_separate_from_zip_preflight(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
         from viewport.dependencies import get_zip_admission
@@ -893,6 +952,39 @@ class TestPublicAPI:
         assert int(limited.headers["Retry-After"]) > 0
         assert "X-Zip-Queue" not in limited.headers
         assert authenticated_client.head(path).status_code == 204
+
+    def test_public_zip_bogus_ticket_attempts_have_separate_budget(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport.dependencies import get_zip_admission
+        from viewport.repositories.sharelink_repository import ShareLinkRepository
+
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"direct", "direct.jpg")
+        share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={})
+        assert share.status_code == 201
+        path = f"/s/{share.json()['id']}/download/all"
+        service = authenticated_client.app.dependency_overrides[get_zip_admission]()
+        rate_limit = service.rate_limit
+
+        async def short_attempt_limit(key: str, *, limit: int, window_seconds: int) -> int | None:
+            return await rate_limit(key, limit=1 if ":ticket_attempt:" in key else limit, window_seconds=window_seconds)
+
+        monkeypatch.setattr(service, "rate_limit", short_attempt_limit)
+        wait = {"zip_wait_id": str(uuid4())}
+        assert authenticated_client.head(path, params=wait).status_code == 204
+        assert authenticated_client.get(path, params={"zip_wait_id": str(uuid4())}).status_code == 409
+        limited = authenticated_client.get(path, params={"zip_wait_id": str(uuid4())})
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+        assert "X-Zip-Queue" not in limited.headers
+        with monkeypatch.context() as patching:
+            lookup = AsyncMock(side_effect=AssertionError("blocked attempt reached share lookup"))
+            patching.setattr(ShareLinkRepository, "get_sharelink_for_public_access", lookup)
+            assert authenticated_client.get(path, params={**wait, "include_videos": "false"}).status_code == 429
+            assert authenticated_client.get(f"/s/{uuid4()}/download/all", params=wait).status_code == 429
+            lookup.assert_not_awaited()
+        with mock_zip_s3(b"direct"):
+            assert authenticated_client.get(path, params=wait).status_code == 200
+            assert authenticated_client.get(path, params=wait).status_code == 429
+            assert authenticated_client.get(path).status_code == 200
 
     def test_public_zip_rate_limit_precedes_share_lookup(self, authenticated_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
         from viewport.dependencies import get_zip_admission

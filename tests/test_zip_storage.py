@@ -32,33 +32,35 @@ async def _endpoint(handler: Callable[[web.Request], Awaitable[web.StreamRespons
 async def test_trickling_read_deadline_resumes_from_last_delivered_byte(monkeypatch: pytest.MonkeyPatch) -> None:
     prefix, suffix = b"a" * 1024, b"b" * 128
     size = len(prefix) + len(suffix)
+    first_byte_sent = asyncio.Event()
     release = asyncio.Event()
     saw_range: list[tuple[str | None, str | None, str | None]] = []
-    sent = 0
 
     async def serve(request: web.Request) -> web.StreamResponse:
-        nonlocal sent
         headers = {"ETag": '"same"', "x-amz-version-id": "v1"}
         if request.headers.get("Range") is not None:
             saw_range.append((request.headers.get("Range"), request.headers.get("If-Match"), request.query.get("versionId")))
             headers["Content-Range"] = f"bytes {len(prefix)}-{size - 1}/{size}"
+            release.set()
             return web.Response(status=206, headers=headers, body=suffix)
         headers["Content-Length"] = str(size)
         response = web.StreamResponse(headers=headers)
         await response.prepare(request)
         await response.write(prefix)
         try:
-            while not release.is_set() and sent < len(suffix):
-                await response.write(b"b")
-                sent += 1
+            for byte in suffix:
+                if release.is_set():
+                    break
+                await response.write(bytes((byte,)))
+                first_byte_sent.set()
                 await asyncio.sleep(0.01)
         except ConnectionResetError:
             pass
         return response
 
+    app = FastAPI()
     monkeypatch.setattr(zip_storage, "_READ_SIZE", len(prefix))
     monkeypatch.setattr(zip_storage, "_READ_TIMEOUT", 0.12)
-    app = FastAPI()
     async with _endpoint(serve, monkeypatch):
         try:
             async with zip_s3_lifespan(app):
@@ -66,6 +68,7 @@ async def test_trickling_read_deadline_resumes_from_last_delivered_byte(monkeypa
                 obj = await ZipObject.open(client, "bucket", "slow")
                 try:
                     assert await obj.read() == prefix
+                    await asyncio.wait_for(first_byte_sent.wait(), timeout=1)
                     async with asyncio.timeout(1):
                         assert await obj.read() == suffix
                         assert await obj.read() == b""
@@ -73,8 +76,6 @@ async def test_trickling_read_deadline_resumes_from_last_delivered_byte(monkeypa
                     obj.close()
         finally:
             release.set()
-
-    assert 1 < sent < len(suffix)
     assert saw_range == [(f"bytes={len(prefix)}-", '"same"', "v1")]
 
 

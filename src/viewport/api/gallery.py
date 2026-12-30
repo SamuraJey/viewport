@@ -459,7 +459,7 @@ async def download_gallery_zip(
 ) -> Response:
     scope = DownloadScope(gallery_id=gallery_id, owner_id=current_user.id)
     identity = bind_zip_request(owner_zip_identity(current_user.id), zip_wait_id, scope, quality, include_videos)
-    await rate_owner_zip_download(admission.service, identity)
+    await rate_owner_zip_download(admission.service, identity, zip_wait_id)
     async with prepare_admitted_zip(admission, identity, zip_wait_id):
         archive = await repo.entries(scope, quality=quality, include_videos=include_videos)
     suffix = "_publication" if quality == DownloadQuality.PUBLICATION else ""
@@ -474,19 +474,17 @@ async def download_gallery_zip(
 @router.post("/{gallery_id}/download/selected")
 async def download_selected_photos_zip(
     gallery_id: uuid.UUID,
-    request: Request,
     quality: DownloadQuality = DownloadQuality.ORIGINAL,
     include_videos: bool = True,
     zip_wait_id: ZipWaitId = None,
+    parsed_request: DownloadSelectedPhotosRequest = Depends(_parse_selected_photos_request),
     admission: ZipPermit = Depends(zip_request_permit, scope="request"),
     repo: DownloadRepository = Depends(get_download_repository),
     current_user: User = Depends(get_current_user_for_download),
 ) -> Response:
-    identity = owner_zip_identity(current_user.id)
-    await rate_owner_zip_download(admission.service, identity)
-    parsed_request = await _parse_selected_photos_request(request)
     scope = DownloadScope(gallery_id=gallery_id, owner_id=current_user.id, selected_ids=parsed_request.photo_ids)
-    identity = bind_zip_request(identity, zip_wait_id, scope, quality, include_videos)
+    identity = bind_zip_request(owner_zip_identity(current_user.id), zip_wait_id, scope, quality, include_videos)
+    await rate_owner_zip_download(admission.service, identity, zip_wait_id)
     async with prepare_admitted_zip(admission, identity, zip_wait_id):
         archive = await repo.entries(scope, quality=quality, include_videos=include_videos)
     suffix = "_publication" if quality == DownloadQuality.PUBLICATION else ""

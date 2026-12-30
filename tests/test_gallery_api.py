@@ -605,8 +605,55 @@ class TestGalleryAPI:
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             assert archive.read("queued.jpg") == b"queued"
 
+    def test_selected_zip_waits_for_bearer_body_before_opening_auth_db(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        import asyncio
+        import json
+
+        from httpx2 import ASGITransport, AsyncClient
+
+        from viewport.models.db import get_db
+
+        photo = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"selected", "selected.jpg")
+        app = authenticated_client.app
+        original_get_db = app.dependency_overrides[get_db]
+        path = f"/galleries/{gallery_id_fixture}/download/selected"
+        headers = {"Authorization": authenticated_client.headers["Authorization"], "Content-Type": "application/json"}
+
+        async def request_while_body_is_held() -> None:
+            body_requested, release_body, opened_db = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+            async def get_observed_db():
+                opened_db.set()
+                async for session in original_get_db():
+                    yield session
+
+            async def held_body():
+                body_requested.set()
+                await release_body.wait()
+                yield json.dumps({"photo_ids": [photo]}).encode()
+
+            monkeypatch.setitem(app.dependency_overrides, get_db, get_observed_db)
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+                request = asyncio.create_task(client.post(path, headers=headers, content=held_body()))
+                try:
+                    async with asyncio.timeout(2):
+                        await body_requested.wait()
+                        assert not opened_db.is_set()
+                finally:
+                    release_body.set()
+                    response = await request
+            assert opened_db.is_set()
+            assert response.status_code == 200, response.text
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                assert archive.read("selected.jpg") == b"selected"
+
+        with mock_zip_s3(b"selected"):
+            assert authenticated_client.portal is not None
+            authenticated_client.portal.call(request_while_body_is_held)
+
     def test_zip_preparation_timeout_releases_permit_before_streaming(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
         import anyio
+        from prometheus_client import REGISTRY
 
         from viewport import zip_http
         from viewport.repositories.downloads import DownloadRepository
@@ -615,8 +662,18 @@ class TestGalleryAPI:
         path = f"/galleries/{gallery_id_fixture}/download/all"
         stopped = 0
 
+        def metric(name: str, **labels: str) -> float:
+            return REGISTRY.get_sample_value(f"viewport_zip_{name}", {"scope": "owner", **labels}) or 0
+
+        active, streaming = metric("active"), metric("streaming")
+        attempts = metric("attempts_total")
+        timeouts = metric("outcomes_total", outcome="prepare_timeout")
+        cancelled = metric("outcomes_total", outcome="cancelled")
+
         async def blocked(*_args, **_kwargs):
             nonlocal stopped
+            assert metric("active") == active + 1
+            assert metric("streaming") == streaming
             try:
                 await anyio.sleep_forever()
             finally:
@@ -630,11 +687,17 @@ class TestGalleryAPI:
                     timed_out = authenticated_client.post(path)
                     assert timed_out.status_code == 504
                     assert timed_out.json()["detail"] == "Timed out preparing ZIP download"
+                    assert metric("active") == active
+                assert metric("attempts_total") == attempts + 2
+                assert metric("outcomes_total", outcome="prepare_timeout") == timeouts + 2
+                assert metric("outcomes_total", outcome="cancelled") == cancelled
                 opened.assert_not_awaited()
                 assert stopped == 2
             assert authenticated_client.post(path).status_code == 200
 
-    def test_selected_zip_reservation_binds_order_and_options(self, authenticated_client: TestClient, gallery_id_fixture: str) -> None:
+    def test_selected_zip_reservation_binds_order_and_options(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport.dependencies import get_zip_admission
+
         a = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"a", "a.jpg")
         b = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"b", "b.jpg")
         path = f"/galleries/{gallery_id_fixture}/download/selected"
@@ -651,6 +714,15 @@ class TestGalleryAPI:
         assert authenticated_client.post(path, params=params, json=wrong_order).status_code == 409
         assert authenticated_client.post(path, params={**params, "quality": "publication"}, json=chosen).status_code == 409
         assert authenticated_client.post(path, params={**params, "include_videos": "false"}, json=chosen).status_code == 409
+
+        service = authenticated_client.app.dependency_overrides[get_zip_admission]()
+        rate_limit = service.rate_limit
+
+        async def exhausted_attempts(key: str, *, limit: int, window_seconds: int) -> int | None:
+            return await rate_limit(key, limit=1 if ":ticket_attempt:" in key else limit, window_seconds=window_seconds)
+
+        monkeypatch.setattr(service, "rate_limit", exhausted_attempts)
+        assert authenticated_client.post(path, params=params, json=wrong_order).status_code == 429
         with mock_zip_s3(b"photo"):
             response = authenticated_client.post(path, params=params, json=chosen)
         assert response.status_code == 200

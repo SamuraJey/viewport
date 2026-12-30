@@ -15,7 +15,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from viewport.s3_utils import get_s3_settings
 from viewport.services.zip_admission import ZipAdmission, ZipAdmissionError, ZipGroup, ZipIdentity, ZipLease
-from viewport.zip_metrics import ZIP_ACTIVE, ZIP_ATTEMPTS, ZIP_BYTES, ZIP_DURATION, ZIP_FILES, ZIP_OUTCOMES, ZipOutcome
+from viewport.zip_metrics import ZIP_ACTIVE, ZIP_ATTEMPTS, ZIP_BYTES, ZIP_DURATION, ZIP_FILES, ZIP_OUTCOMES, ZIP_STREAMING, ZipOutcome, ZipScope
 from viewport.zip_storage import ZipObject, ZipS3Client, get_zip_s3_client
 
 if TYPE_CHECKING:
@@ -56,24 +56,35 @@ class ZipPermit:
         self.service = service
         self._keys: tuple[str, ...] = ()
         self.lease: ZipLease | None = None
+        self._scope: ZipScope | None = None
+        self._slot_started = 0.0
         self._acquired_at = 0.0
 
     async def acquire(self, identity: ZipIdentity, wait_id: UUID | None = None) -> None:
+        self._scope = identity.scope
         ZIP_ATTEMPTS.labels(identity.scope).inc()
         groups = identity.groups()
         try:
-            with _admission_lock:
-                _check_process_limits(groups)
-                self._keys = tuple(group.key for group in groups)
-                for key in self._keys:
-                    _active[key] = _active.get(key, 0) + 1
-            self._acquired_at = time.monotonic()
+            try:
+                with _admission_lock:
+                    _check_process_limits(groups)
+                    self._keys = tuple(group.key for group in groups)
+                    for key in self._keys:
+                        _active[key] = _active.get(key, 0) + 1
+                    self._slot_started = self._acquired_at = time.monotonic()
+                    ZIP_ACTIVE.labels(identity.scope).inc()
+            except _AdmissionError:
+                # A capped worker must still reject stale tickets without redeeming a valid one.
+                if wait_id is not None:
+                    await self.service.validate_ticket(identity, wait_id)
+                raise
             self.lease = await self.service.acquire(identity, wait_id)
+        except (_AdmissionError, ZipAdmissionError) as exc:
+            outcome: ZipOutcome = "subject_busy" if exc.status_code == 429 else "process_busy" if exc.status_code == 503 else "invalid_wait"
+            await self.close(outcome)
+            raise
         except BaseException as exc:
-            if isinstance(exc, (_AdmissionError, ZipAdmissionError)):
-                outcome = "subject_busy" if exc.status_code == 429 else "process_busy" if exc.status_code == 503 else "invalid_wait"
-                ZIP_OUTCOMES.labels(identity.scope, outcome).inc()
-            await self.close()
+            await self.close("cancelled" if isinstance(exc, anyio.get_cancelled_exc_class()) else "error")
             raise
 
     def renewal_delay(self) -> float:
@@ -88,7 +99,10 @@ class ZipPermit:
         self._acquired_at = now
         return True
 
-    async def close(self) -> None:
+    async def close(self, outcome: ZipOutcome = "cancelled") -> None:
+        scope, self._scope = self._scope, None
+        if scope is None:
+            return
         keys, self._keys = self._keys, ()
         if keys:
             with _admission_lock:
@@ -97,6 +111,9 @@ class ZipPermit:
                         del _active[key]
                     else:
                         _active[key] -= 1
+                ZIP_ACTIVE.labels(scope).dec()
+            ZIP_DURATION.labels(scope, outcome).observe(time.monotonic() - self._slot_started)
+        ZIP_OUTCOMES.labels(scope, outcome).inc()
         lease, self.lease = self.lease, None
         if lease is not None:
             with anyio.move_on_after(2, shield=True):
@@ -235,13 +252,14 @@ class ZipResponse(Response):
         try:
             active = await ZipObject.open(client, bucket, first.object_key)
         except TimeoutError as exc:
-            raise HTTPException(504, "Timed out opening ZIP download storage") from exc
+            raise HTTPException(504, "Timed out opening ZIP download storage", headers={"Cache-Control": "no-store"}) from exc
         except Exception as exc:
-            raise HTTPException(502, "Could not open ZIP download storage") from exc
+            raise HTTPException(502, "Could not open ZIP download storage", headers={"Cache-Control": "no-store"}) from exc
 
         prefetch: _Prefetch | None = None
         try:
             await transfer.send(send, {"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
+            ZIP_STREAMING.labels(self.identity.scope).inc()
             archive = zipstream.ZipStream(compress_type=zipstream.ZIP_STORED, sized=False)
             coalescer = _Coalescer()
             # One CPU job per archive at a time. Keep it out of Starlette's shared limiter.
@@ -303,8 +321,7 @@ class ZipResponse(Response):
         zip_scope = self.identity.scope
         lease = self.admission.lease
         assert lease is not None
-        gauge = ZIP_ACTIVE.labels(zip_scope)
-        gauge.inc()
+        streaming = ZIP_STREAMING.labels(zip_scope)
         started = time.monotonic()
         transfer = _Transfer(last_progress=started)
         outcome: ZipOutcome = "error"
@@ -359,17 +376,19 @@ class ZipResponse(Response):
                     tasks.cancel_scope.cancel()
             if error is not None:
                 if isinstance(error, _ZipProgressError) and not transfer.started:
-                    raise HTTPException(504, str(error)) from error
+                    raise HTTPException(504, str(error), headers={"Cache-Control": "no-store"}) from error
                 raise error
+        except anyio.get_cancelled_exc_class():
+            outcome = "completed" if transfer.final_body_sent else "cancelled"
+            raise
         finally:
             if transfer.disconnected:
                 outcome = "disconnect"
-            await self.admission.close()
-            gauge.dec()
+            if transfer.started:
+                streaming.dec()
+            await self.admission.close(outcome)
             ZIP_BYTES.labels(zip_scope).inc(transfer.bytes_sent)
             ZIP_FILES.labels(zip_scope).inc(transfer.files_written)
-            ZIP_OUTCOMES.labels(zip_scope, outcome).inc()
-            ZIP_DURATION.labels(zip_scope, outcome).observe(time.monotonic() - started)
 
         if outcome == "completed" and self.background is not None:
             await self.background()

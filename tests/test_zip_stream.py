@@ -16,6 +16,7 @@ from starlette.types import Message
 from viewport import zip_stream
 from viewport.downloads import DownloadEntry
 from viewport.services.zip_admission import ZipIdentity
+from viewport.zip_http import prepare_admitted_zip
 from viewport.zip_storage import ZipStorageError
 from viewport.zip_stream import ZipPermit, ZipResponse, build_zip_response, check_local_zip_capacity
 
@@ -74,11 +75,15 @@ async def test_stream_opens_first_before_headers_and_emits_archive_in_order(clie
     client.get_object.side_effect = [{"Body": first}, {"Body": second}]
     response = _response("z", "a")
     messages = []
+    streaming = _metric("streaming", scope="owner")
 
     async def sent(message: Message) -> None:
         if message["type"] == "http.response.start":
             client.get_object.assert_awaited_once_with(Bucket="bucket", Key="z")
             first.read.assert_not_awaited()
+            assert _metric("streaming", scope="owner") == streaming
+        else:
+            assert _metric("streaming", scope="owner") == streaming + 1
 
     before = _metric("outcomes_total", scope="owner", outcome="completed")
     await _drive(response, messages, on_send=sent)
@@ -89,6 +94,7 @@ async def test_stream_opens_first_before_headers_and_emits_archive_in_order(clie
     for body in (first, second):
         body.close.assert_called_once_with()
     assert _metric("outcomes_total", scope="owner", outcome="completed") == before + 1
+    assert _metric("streaming", scope="owner") == streaming
 
 
 @pytest.mark.asyncio
@@ -136,15 +142,54 @@ async def test_late_disconnect_preserves_outcome_of_final_send(client: SimpleNam
 
 
 @pytest.mark.asyncio
-async def test_first_get_failure_has_no_success_headers_and_releases_slot(client: SimpleNamespace) -> None:
-    client.get_object.side_effect = OSError("storage offline")
+@pytest.mark.parametrize(("failure", "status_code"), [(OSError("storage offline"), 502), (TimeoutError(), 504)])
+async def test_first_get_failure_has_no_success_headers_and_releases_slot(client: SimpleNamespace, failure: Exception, status_code: int) -> None:
+    client.get_object.side_effect = failure
     subject = uuid4()
     messages = []
     for _ in range(3):
         with pytest.raises(HTTPException) as raised:
             await _drive(_response("first", subject_id=subject), messages)
-        assert raised.value.status_code == 502
+        assert raised.value.status_code == status_code
+        assert raised.value.headers == {"Cache-Control": "no-store"}
     assert messages == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_permit_records_one_terminal_outcome_when_preparation_does_not_stream(cancelled: bool) -> None:
+    response = _response("file")
+    permit = response.admission
+    preparing = asyncio.Event()
+    fallback = _metric("outcomes_total", scope="owner", outcome="cancelled")
+    failures = _metric("outcomes_total", scope="owner", outcome="prepare_error")
+    active = _metric("active", scope="owner")
+
+    async def prepare() -> None:
+        try:
+            async with prepare_admitted_zip(permit, response.identity, None):
+                preparing.set()
+                if cancelled:
+                    await asyncio.Future()
+                raise HTTPException(409, "Publication files are not ready")
+        finally:
+            await permit.close()
+
+    if cancelled:
+        task = asyncio.create_task(prepare())
+        async with asyncio.timeout(2):
+            await preparing.wait()
+            assert _metric("active", scope="owner") == active + 1
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    else:
+        with pytest.raises(HTTPException) as failure:
+            await prepare()
+        assert failure.value.status_code == 409
+    assert _metric("active", scope="owner") == active
+    assert _metric("outcomes_total", scope="owner", outcome="prepare_error") == failures + (not cancelled)
+    assert _metric("outcomes_total", scope="owner", outcome="cancelled") == fallback + cancelled
 
 
 @pytest.mark.asyncio

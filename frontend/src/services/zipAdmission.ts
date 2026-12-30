@@ -18,6 +18,21 @@ const waitForRetry = (ms: number, signal: AbortSignal): Promise<void> =>
     signal.addEventListener('abort', finish, { once: true });
   });
 
+// Axios can be waiting on shared authentication even after its request signal aborts.
+const awaitPreflight = async (request: Promise<boolean>, signal: AbortSignal): Promise<boolean> => {
+  let rejectOnAbort!: (reason: unknown) => void;
+  // The app targets ES2022, so Promise.withResolvers is not available here.
+  const aborted = new Promise<never>((_, reject) => { rejectOnAbort = reject; });
+  const abort = () => rejectOnAbort(signal.reason);
+  signal.addEventListener('abort', abort, { once: true });
+  if (signal.aborted) abort();
+  try {
+    return await Promise.race([request, aborted]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+};
+
 export const withZipAdmission = async (
   wait: ZipWait,
   preflight: Preflight,
@@ -34,16 +49,20 @@ export const withZipAdmission = async (
   wait.signal.addEventListener('abort', cancel, { once: true });
   let started = false;
   let reservedOrQueued = false;
+  let outcomeUnknown = false;
   try {
     for (;;) {
       if (performance.now() >= deadline) controller.abort(timeoutError);
       signal.throwIfAborted();
       let local: boolean;
       try {
-        local = await preflight(id, false, signal);
+        outcomeUnknown = true;
+        local = await awaitPreflight(preflight(id, false, signal), signal);
+        outcomeUnknown = false;
       } catch (error) {
         signal.throwIfAborted();
         const response = error instanceof AxiosError ? error.response : undefined;
+        outcomeUnknown = !response;
         if (!response || (response.status !== 429 && response.status !== 503)) throw error;
         const seconds = Number(response.headers['retry-after']);
         const queued = response.headers['x-zip-queue'] === 'waiting';
@@ -70,7 +89,7 @@ export const withZipAdmission = async (
   } finally {
     clearTimeout(timeout);
     wait.signal.removeEventListener('abort', cancel);
-    if (!started && (reservedOrQueued || signal.aborted)) {
+    if (!started && (reservedOrQueued || outcomeUnknown)) {
       void preflight(id, true).catch(() => { /* Backend expiry handles lost cancels. */ });
     }
   }

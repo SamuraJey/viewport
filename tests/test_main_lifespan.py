@@ -152,3 +152,33 @@ async def test_lifespan_reuses_and_closes_dedicated_zip_s3_client(main_module: o
     assert body.close.call_count == 2
     normal_s3.close.assert_awaited_once()
     redis.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("zip_close_error", [RuntimeError("ZIP close failed"), TimeoutError("ZIP close timed out")])
+async def test_zip_shutdown_failure_does_not_skip_ordinary_service_cleanup(main_module: object, zip_close_error: Exception) -> None:
+    app = FastAPI()
+    normal_s3 = MagicMock(configure_bucket_cors=AsyncMock(), close=AsyncMock())
+    redis = MagicMock(is_available=True, close=AsyncMock())
+
+    @asynccontextmanager
+    async def failing_zip_lifespan(_app):
+        yield
+        raise zip_close_error
+
+    with (
+        patch.object(main_module, "AsyncS3Client", return_value=normal_s3),
+        patch.object(main_module, "get_s3_client_instance", return_value=normal_s3),
+        patch.object(main_module.RedisService, "create", new=AsyncMock(return_value=redis)),
+        patch.object(main_module, "set_s3_client_instance"),
+        patch.object(main_module, "set_redis_service"),
+        patch.object(main_module, "set_presigned_cache_service"),
+        patch.object(main_module, "zip_s3_lifespan", failing_zip_lifespan),
+        patch.object(main_module, "logger"),
+        pytest.raises(type(zip_close_error), match=str(zip_close_error)),
+    ):
+        async with main_module.lifespan(app):
+            pass
+
+    normal_s3.close.assert_awaited_once()
+    redis.close.assert_awaited_once()

@@ -14,6 +14,8 @@ import { MemoryRouter } from 'react-router';
 import { changeLocale } from '../../i18n';
 import { ApiError } from '../../lib/errorHandling';
 import { shareLinkService } from '../../services/shareLinkService';
+import { AxiosError, AxiosHeaders } from 'axios';
+import { publicApi } from '../../lib/api';
 import type { PublicPhoto, SelectionConfig, SelectionSession } from '../../types';
 const { mockOpenLightbox, mockCloseLightbox, mockLightboxOptions } = vi.hoisted(() => ({
   mockOpenLightbox: vi.fn(),
@@ -895,6 +897,36 @@ describe('PublicGalleryPage', () => {
       { quality: 'original', includeVideos: true },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
+  });
+
+  it('leaves the active ZIP queue when navigating to another gallery on the same share', async () => {
+    const user = userEvent.setup();
+    mockRouteParams = { shareId: 'abc123', galleryId: 'gallery-2' };
+    vi.mocked(shareLinkService.getSharedGallery).mockResolvedValue(mockProjectGallery);
+    const actual = await vi.importActual<{ shareLinkService: typeof shareLinkService }>('../../services/shareLinkService');
+    vi.mocked(shareLinkService.downloadSharedProjectGalleryZip).mockImplementationOnce(actual.shareLinkService.downloadSharedProjectGalleryZip);
+    const waiting = new AxiosError('Busy', undefined, undefined, undefined, {
+      status: 503, headers: AxiosHeaders.from({ 'x-zip-queue': 'waiting', 'retry-after': '15' }),
+    } as never);
+    const head = vi.spyOn(publicApi, 'head').mockRejectedValueOnce(waiting).mockResolvedValueOnce({ status: 204, headers: {} } as never);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click');
+    const { rerender } = render(wrapper());
+    await user.click(await screen.findByRole('button', { name: /download gallery/i }));
+    const dialog = await screen.findByRole('dialog', { name: 'Download files' });
+    const download = within(dialog).getByRole('button', { name: 'Download' });
+    await waitFor(() => expect(download).toBeEnabled());
+    await user.click(download);
+    expect(await within(dialog).findByText('Your ZIP is in line.')).toBeInTheDocument();
+    expect(head).toHaveBeenCalledTimes(1);
+
+    mockRouteParams = { shareId: 'abc123', galleryId: 'gallery-1' };
+    rerender(wrapper());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(head).toHaveBeenCalledTimes(2));
+    const [[preflight], [cancel]] = head.mock.calls;
+    expect(preflight).toContain('/s/abc123/galleries/gallery-2/download/all?');
+    expect(cancel).toBe(`${preflight}&zip_cancel=true`);
+    expect(click).not.toHaveBeenCalled();
   });
 
   it('prompts for password again when a ZIP download loses share access', async () => {

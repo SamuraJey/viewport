@@ -318,6 +318,18 @@ describe('shareLinkService', () => {
     expect(wait.onWaiting).not.toHaveBeenCalled();
   });
 
+  it('cancels the first ZIP preflight when a transport failure leaves its outcome unknown', async () => {
+    const lostResponse = new AxiosError('Network Error', 'ERR_NETWORK');
+    const head = vi.mocked(publicApi.head);
+    head.mockRejectedValueOnce(lostResponse).mockResolvedValueOnce({ status: 204, headers: {} } as never);
+    await expect(shareLinkService.downloadSharedGalleryZip('share123', {
+      quality: 'original', includeVideos: true,
+    }, { signal: new AbortController().signal, onWaiting: vi.fn() })).rejects.toBe(lostResponse);
+    expect(head).toHaveBeenCalledTimes(2);
+    const [[preflight], [cancel]] = head.mock.calls;
+    expect(cancel).toBe(`${preflight}&zip_cancel=true`);
+  });
+
   it('does not navigate when public access preflight fails', async () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     vi.mocked(publicApi.head).mockRejectedValueOnce(new Error('ShareLink password required'));

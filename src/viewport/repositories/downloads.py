@@ -9,7 +9,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from viewport.downloads import DownloadEntry, DownloadSource, build_download_entries
 from viewport.models.gallery import Gallery, MediaType, Photo, PhotoUploadStatus, ProjectVisibility
-from viewport.photo_rotation import ROTATION_PENDING_STATUSES
+from viewport.photo_rotation import ROTATION_PENDING_STATUSES, photo_delivery_key_expression
 from viewport.repositories.base_repository import BaseRepository
 from viewport.schemas.download import DownloadEstimateResponse, DownloadQuality
 
@@ -142,7 +142,7 @@ class DownloadRepository(BaseRepository):
         if quality == DownloadQuality.PUBLICATION:
             key = case((is_video, Photo.object_key), else_=Photo.publication_object_key)
         else:
-            key = case((is_video, Photo.object_key), else_=func.coalesce(func.nullif(Photo.rotated_object_key, ""), Photo.object_key))
+            key = case((is_video, Photo.object_key), else_=photo_delivery_key_expression(Photo))
         cols = [Photo.id, Photo.display_name, key.label("delivery_key"), Photo.media_type]
         if scope.owner_id is not None:
             cols.append(Photo.rotation_status)

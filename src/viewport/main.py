@@ -80,25 +80,23 @@ async def lifespan(app: FastAPI):
     finally:
         del app.state.zip_admission
 
-    # Shutdown
-    logger.info("Shutting down application...")
+        # A ZIP client close can fail or time out; ordinary services still need cleanup.
+        logger.info("Shutting down application...")
 
-    # Close S3 client
-    try:
-        s3_client = get_s3_client_instance()
-        await s3_client.close()
-        logger.info("S3 client closed successfully")
-    except Exception as e:
-        logger.error("Error during S3 client shutdown: %s", e)
+        try:
+            s3_client = get_s3_client_instance()
+            await s3_client.close()
+            logger.info("S3 client closed successfully")
+        except Exception as e:
+            logger.error("Error during S3 client shutdown: %s", e)
 
-    # Close Redis service
-    try:
-        if redis_service is not None:
-            await redis_service.close()
-            set_redis_service(None)
-            set_presigned_cache_service(None)
-    except Exception as e:
-        logger.error("Error during Redis service shutdown: %s", e)
+        try:
+            if redis_service is not None:
+                await redis_service.close()
+                set_redis_service(None)
+                set_presigned_cache_service(None)
+        except Exception as e:
+            logger.error("Error during Redis service shutdown: %s", e)
 
 
 # Create FastAPI app with lifespan
