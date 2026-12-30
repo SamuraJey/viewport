@@ -2,6 +2,8 @@
 
 Downloads offer **Full size** (the default) and **For publishing**. Archive downloads include videos by default; the checkbox controls whether videos are included in either quality. Preferences reset each time the dialog opens. Single videos download directly at original quality.
 
+ZIP entries with duplicate names are numbered to stay distinct without case sensitivity; numbering is kept within the 255-byte UTF-8 filename limit.
+
 Full size uses the currently published full-resolution image, including saved lossless rotations; it does not necessarily mean byte-identical to the upload. For publishing uses a separate JPEG, at most 2048 pixels on its long side, without enlarging small images: Q85, progressive, optimized coding, sRGB ICC, no EXIF/GPS/XMP/IPTC or embedded thumbnail. Transparency is composited onto white. The 1000-pixel AVIF remains an interface preview, not a download substitute. Videos always retain their original bytes and filename.
 
 ## Estimates and availability

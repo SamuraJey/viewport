@@ -84,22 +84,40 @@ def build_zip_fallback_name(filename: str, object_key: str, fallback_stem: str) 
     return f"{fallback_stem}.jpg"
 
 
-def make_unique_zip_entry_name(filename: str, used_names: set[str]) -> str:
-    candidate = filename
-    stem, suffix = split_name_and_ext(filename)
-    counter = 1
+class ZipEntryNameAllocator:
+    """Assign collision-free archive names in insertion order."""
 
-    while candidate.casefold() in used_names:
-        suffix_part = f" ({counter})"
-        stem_budget = _MAX_ZIP_ENTRY_NAME_BYTES - len(suffix.encode("utf-8"))
-        candidate_stem = truncate_utf8(f"{stem}{suffix_part}", stem_budget).rstrip(" .")
-        if not candidate_stem:
-            candidate_stem = "file"
-        candidate = f"{candidate_stem}{suffix}"
-        counter += 1
+    def __init__(self) -> None:
+        self._used_names: set[str] = set()
+        self._next_suffixes: dict[str, int] = {}
 
-    used_names.add(candidate.casefold())
-    return candidate
+    def make_unique(self, filename: str) -> str:
+        candidate_key = filename.casefold()
+        if candidate_key not in self._used_names:
+            self._used_names.add(candidate_key)
+            return filename
+
+        # Exact spelling keeps suffix cursors independent for casefold aliases.
+        stem, suffix = split_name_and_ext(filename)
+        counter = self._next_suffixes.get(filename, 1)
+        suffix_bytes = len(suffix.encode("utf-8"))
+        while True:
+            suffix_part = f" ({counter})"
+            stem_budget = _MAX_ZIP_ENTRY_NAME_BYTES - suffix_bytes - len(suffix_part)
+            if stem_budget >= 0:
+                if len(stem.encode("utf-8")) <= stem_budget:
+                    candidate_stem = stem
+                else:
+                    candidate_stem = truncate_utf8(stem, stem_budget).rstrip(" .")
+                candidate = f"{candidate_stem}{suffix_part}{suffix}"
+            else:
+                candidate = truncate_utf8(f"file{suffix_part}{suffix}", _MAX_ZIP_ENTRY_NAME_BYTES)
+            candidate_key = candidate.casefold()
+            counter += 1
+            if candidate_key not in self._used_names:
+                self._used_names.add(candidate_key)
+                self._next_suffixes[filename] = counter
+                return candidate
 
 
 def make_content_disposition_header(filename: str) -> str:

@@ -642,36 +642,37 @@ class GalleryRepository(BaseRepository):
             )
             cover_thumbnail_by_photo_id = {photo_id: thumbnail_key for photo_id, thumbnail_key in (await self.db.execute(cover_stmt)).all() if thumbnail_key}
 
-        ranked_thumbnails = (
-            select(
-                Photo.gallery_id.label("gallery_id"),
-                Photo.thumbnail_object_key.label("thumbnail_object_key"),
-                func.row_number()
-                .over(
-                    partition_by=Photo.gallery_id,
-                    order_by=(Photo.uploaded_at.desc(), Photo.id.desc()),
-                )
-                .label("rank"),
-            )
-            .join(Photo.gallery)
-            .where(
-                Photo.gallery_id.in_(gallery_ids),
-                Gallery.is_deleted.is_(False),
-                Photo.thumbnail_object_key.is_not(None),
-                Photo.status == PhotoUploadStatus.SUCCESSFUL,
-            )
-            .subquery()
-        )
-        recent_stmt = (
-            select(ranked_thumbnails.c.gallery_id, ranked_thumbnails.c.thumbnail_object_key)
-            .where(ranked_thumbnails.c.rank <= recent_limit)
-            .order_by(ranked_thumbnails.c.gallery_id, ranked_thumbnails.c.rank)
-        )
         recent_thumbnail_keys_by_gallery: dict[uuid.UUID, list[str]] = {}
-        for gallery_id, thumbnail_key in (await self.db.execute(recent_stmt)).all():
-            if not thumbnail_key:
-                continue
-            recent_thumbnail_keys_by_gallery.setdefault(gallery_id, []).append(thumbnail_key)
+        if recent_limit > 0:
+            ranked_thumbnails = (
+                select(
+                    Photo.gallery_id.label("gallery_id"),
+                    Photo.thumbnail_object_key.label("thumbnail_object_key"),
+                    func.row_number()
+                    .over(
+                        partition_by=Photo.gallery_id,
+                        order_by=(Photo.uploaded_at.desc(), Photo.id.desc()),
+                    )
+                    .label("rank"),
+                )
+                .join(Photo.gallery)
+                .where(
+                    Photo.gallery_id.in_(gallery_ids),
+                    Gallery.is_deleted.is_(False),
+                    Photo.thumbnail_object_key.is_not(None),
+                    Photo.status == PhotoUploadStatus.SUCCESSFUL,
+                )
+                .subquery()
+            )
+            recent_stmt = (
+                select(ranked_thumbnails.c.gallery_id, ranked_thumbnails.c.thumbnail_object_key)
+                .where(ranked_thumbnails.c.rank <= recent_limit)
+                .order_by(ranked_thumbnails.c.gallery_id, ranked_thumbnails.c.rank)
+            )
+            for gallery_id, thumbnail_key in (await self.db.execute(recent_stmt)).all():
+                if not thumbnail_key:
+                    continue
+                recent_thumbnail_keys_by_gallery.setdefault(gallery_id, []).append(thumbnail_key)
 
         return await self._finish_read(
             (
