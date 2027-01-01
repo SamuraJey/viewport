@@ -1,12 +1,14 @@
 import asyncio
 import contextlib
+from collections.abc import Iterator
+from functools import partial
 from uuid import UUID, uuid4
 
 from anyio import CancelScope
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import RedirectResponse
 
-from viewport.dependencies import get_gallery_repository, get_project_repository, get_redis, get_sharelink_repository
+from viewport.dependencies import get_download_repository, get_gallery_repository, get_project_repository, get_redis, get_sharelink_repository, get_zip_admission
 from viewport.dependencies import get_s3_client as get_async_s3_client
 from viewport.downloads import DownloadEntry, build_download_estimate, prepare_download_entries
 from viewport.filename_utils import build_content_disposition
@@ -15,6 +17,7 @@ from viewport.models.gallery import Gallery, Photo, PhotoUploadStatus
 from viewport.models.project import Project
 from viewport.models.sharelink import ShareLink, ShareScopeType
 from viewport.photo_rotation import get_photo_delivery_key
+from viewport.repositories.downloads import DownloadRepository, DownloadScope
 from viewport.repositories.gallery_repository import GalleryRepository
 from viewport.repositories.project_repository import ProjectRepository
 from viewport.repositories.sharelink_repository import ShareLinkRepository
@@ -37,8 +40,21 @@ from viewport.services import appearance_preview
 from viewport.services.auth_rate_limiter import get_auth_rate_limit_settings, resolve_client_ip
 from viewport.services.project_presence import record_project_presence
 from viewport.services.redis_service import RedisService
+from viewport.services.zip_admission import ZipAdmission, ZipIdentity
 from viewport.sharelink_access import PUBLIC_CACHE_CONTROL_HEADERS, get_available_public_sharelink, get_public_request_base_url, get_valid_public_sharelink, unlock_sharelink_password
-from viewport.zip_stream import stream_zip
+from viewport.zip_http import (
+    PublicZipClient,
+    ZipCancel,
+    ZipWaitId,
+    bind_zip_request,
+    prepare_admitted_zip,
+    public_zip_download_client,
+    public_zip_preflight_client,
+    rate_public_zip_estimate,
+    zip_preflight,
+    zip_request_permit,
+)
+from viewport.zip_stream import ZipPermit, build_zip_response
 from viewport.zip_utils import make_content_disposition_header, sanitize_zip_entry_name
 
 router = APIRouter(prefix="/s", tags=["public"])
@@ -288,20 +304,6 @@ async def _build_public_project_response(
     )
 
 
-async def _load_project_zip_entries(
-    project_id: UUID,
-    *,
-    project_repo: ProjectRepository,
-    repo: ShareLinkRepository,
-) -> list[tuple[str, list[Photo]]]:
-    galleries = await project_repo.get_visible_project_folders(project_id)
-    if not galleries:
-        return []
-
-    photos_by_gallery = await repo.get_photos_by_visible_project(project_id, status=PhotoUploadStatus.SUCCESSFUL)
-    return [(gallery.name, photos_by_gallery.get(gallery.id, [])) for gallery in galleries]
-
-
 def _ensure_gallery_share_scope(sharelink: ShareLink) -> None:
     if sharelink.scope_type != ShareScopeType.GALLERY.value:
         raise HTTPException(status_code=404, detail="Gallery share not found", headers=PUBLIC_CACHE_CONTROL_HEADERS)
@@ -512,42 +514,39 @@ async def get_public_photos_by_ids(
     return result
 
 
-async def _load_public_download_scope(sharelink: ShareLink, *, repo: ShareLinkRepository, project_repo: ProjectRepository) -> tuple[list[Photo], dict[UUID, str] | None]:
-    if sharelink.scope_type == ShareScopeType.PROJECT.value:
-        if sharelink.project_id is None:
-            raise HTTPException(status_code=404, detail="Project not found", headers=PUBLIC_CACHE_CONTROL_HEADERS)
-        groups = await _load_project_zip_entries(sharelink.project_id, project_repo=project_repo, repo=repo)
-        photos = [photo for _, gallery_photos in groups for photo in gallery_photos]
-        names = {photo.gallery_id: name for name, gallery_photos in groups for photo in gallery_photos}
-        return photos, names
-    gallery_id = _require_gallery_share_id(sharelink)
-    photos = await repo.get_photos_by_gallery_id(gallery_id, status=PhotoUploadStatus.SUCCESSFUL, require_display_ready=False)
-    return sorted(photos, key=lambda photo: (photo.display_name or "").lower()), None
-
-
-async def _load_public_project_gallery_download_scope(gallery_id: UUID, *, sharelink: ShareLink, repo: ShareLinkRepository, project_repo: ProjectRepository) -> tuple[Gallery, list[Photo]]:
-    if sharelink.scope_type != ShareScopeType.PROJECT.value or sharelink.project_id is None:
+def _public_download_scope(sharelink: ShareLink, *, gallery_id: UUID | None = None) -> DownloadScope:
+    if sharelink.scope_type == ShareScopeType.PROJECT.value and sharelink.project_id is not None:
+        return DownloadScope(project_id=sharelink.project_id, gallery_id=gallery_id)
+    if gallery_id is not None:
         raise HTTPException(status_code=404, detail="Project share not found", headers=PUBLIC_CACHE_CONTROL_HEADERS)
-    gallery = await project_repo.get_visible_project_gallery_by_id(sharelink.project_id, gallery_id)
-    if gallery is None:
-        raise HTTPException(status_code=404, detail="Gallery not found", headers=PUBLIC_CACHE_CONTROL_HEADERS)
-    return gallery, await repo.get_photos_by_gallery_id(gallery.id, status=PhotoUploadStatus.SUCCESSFUL, require_display_ready=False)
+    if sharelink.scope_type == ShareScopeType.PROJECT.value:
+        raise HTTPException(status_code=404, detail="Project not found", headers=PUBLIC_CACHE_CONTROL_HEADERS)
+    return DownloadScope(gallery_id=_require_gallery_share_id(sharelink))
 
 
-def _prepare_public_download_entries(photos: list[Photo], *, quality: DownloadQuality, include_videos: bool, gallery_names: dict[UUID, str] | None = None) -> list[DownloadEntry]:
+@contextlib.contextmanager
+def _public_download_errors() -> Iterator[None]:
     try:
-        return prepare_download_entries(photos, quality=quality, include_videos=include_videos, block_pending_rotations=False, gallery_names=gallery_names)
+        yield
     except HTTPException as exc:
         exc.headers = {**(exc.headers or {}), **PUBLIC_CACHE_CONTROL_HEADERS}
         raise
 
 
-def _build_public_zip_response(entries: list[DownloadEntry], archive_name: str) -> StreamingResponse:
-    return StreamingResponse(
-        stream_zip(entries),
-        media_type="application/zip",
-        headers={"Content-Disposition": make_content_disposition_header(archive_name), **PUBLIC_CACHE_CONTROL_HEADERS},
-    )
+def _prepare_public_download_entries(photos: list[Photo], *, quality: DownloadQuality) -> list[DownloadEntry]:
+    with _public_download_errors():
+        return prepare_download_entries(photos, quality=quality, include_videos=True, block_pending_rotations=False)
+
+
+def _public_zip_identity(client: PublicZipClient, sharelink: ShareLink) -> ZipIdentity:
+    target = sharelink.project if sharelink.scope_type == ShareScopeType.PROJECT.value else sharelink.gallery
+    if target is None:
+        raise HTTPException(404, "ShareLink not found", headers=PUBLIC_CACHE_CONTROL_HEADERS)
+    return client.identity(target.owner_id, sharelink.id)
+
+
+def _build_public_zip_response(entries: list[DownloadEntry], identity: ZipIdentity, admission: ZipPermit, archive_name: str) -> Response:
+    return build_zip_response(entries, identity=identity, admission=admission, headers={"Content-Disposition": make_content_disposition_header(archive_name), **PUBLIC_CACHE_CONTROL_HEADERS})
 
 
 @router.get("/{share_id}/photos/{photo_id}/download/estimate", response_model=DownloadEstimateResponse)
@@ -571,7 +570,7 @@ async def check_public_photo_download(
     sharelink: ShareLink = Depends(get_valid_sharelink),
 ) -> Response:
     photo = await _get_downloadable_public_photo(sharelink=sharelink, photo_id=photo_id, repo=repo)
-    _prepare_public_download_entries([photo], quality=quality, include_videos=True)
+    _prepare_public_download_entries([photo], quality=quality)
     return Response(status_code=204, headers=PUBLIC_CACHE_CONTROL_HEADERS)
 
 
@@ -585,7 +584,7 @@ async def download_public_photo(
     s3_client: AsyncS3Client = Depends(get_async_s3_client),
 ) -> RedirectResponse:
     photo = await _get_downloadable_public_photo(sharelink=sharelink, photo_id=photo_id, repo=repo)
-    entry = _prepare_public_download_entries([photo], quality=quality, include_videos=True)[0]
+    entry = _prepare_public_download_entries([photo], quality=quality)[0]
     download_url = await s3_client.generate_presigned_url_async(
         entry.object_key,
         expires_in=7200,
@@ -596,18 +595,17 @@ async def download_public_photo(
     return RedirectResponse(download_url, status_code=303, headers=PUBLIC_CACHE_CONTROL_HEADERS)
 
 
-@router.get("/{share_id}/galleries/{gallery_id}/download/all/estimate", response_model=DownloadEstimateResponse)
+@router.get("/{share_id}/galleries/{gallery_id}/download/all/estimate", response_model=DownloadEstimateResponse, dependencies=[Depends(rate_public_zip_estimate)])
 async def estimate_public_project_gallery_download(
     gallery_id: UUID,
     response: Response,
     include_videos: bool = True,
-    repo: ShareLinkRepository = Depends(get_sharelink_repository),
-    project_repo: ProjectRepository = Depends(get_project_repository),
+    downloads: DownloadRepository = Depends(get_download_repository),
     sharelink: ShareLink = Depends(get_valid_sharelink),
 ) -> DownloadEstimateResponse:
     response.headers.update(PUBLIC_CACHE_CONTROL_HEADERS)
-    _, photos = await _load_public_project_gallery_download_scope(gallery_id, sharelink=sharelink, repo=repo, project_repo=project_repo)
-    return build_download_estimate(photos, include_videos=include_videos, block_pending_rotations=False)
+    with _public_download_errors():
+        return await downloads.estimate(_public_download_scope(sharelink, gallery_id=gallery_id), include_videos=include_videos)
 
 
 @router.head("/{share_id}/galleries/{gallery_id}/download/all")
@@ -615,13 +613,14 @@ async def check_project_gallery_photos_zip(
     gallery_id: UUID,
     quality: DownloadQuality = DownloadQuality.ORIGINAL,
     include_videos: bool = True,
-    repo: ShareLinkRepository = Depends(get_sharelink_repository),
-    project_repo: ProjectRepository = Depends(get_project_repository),
+    zip_wait_id: ZipWaitId = None,
+    zip_cancel: ZipCancel = False,
+    client: PublicZipClient = Depends(public_zip_preflight_client),
+    service: ZipAdmission = Depends(get_zip_admission),
+    downloads: DownloadRepository = Depends(get_download_repository),
     sharelink: ShareLink = Depends(get_valid_sharelink),
 ) -> Response:
-    _, photos = await _load_public_project_gallery_download_scope(gallery_id, sharelink=sharelink, repo=repo, project_repo=project_repo)
-    _prepare_public_download_entries(photos, quality=quality, include_videos=include_videos)
-    return Response(status_code=204, headers=PUBLIC_CACHE_CONTROL_HEADERS)
+    return await _check_public_zip(service, client, sharelink, downloads, quality, include_videos, zip_wait_id, zip_cancel, gallery_id=gallery_id)
 
 
 @router.get("/{share_id}/galleries/{gallery_id}/download/all")
@@ -630,43 +629,75 @@ async def download_project_gallery_photos_zip(
     gallery_id: UUID,
     quality: DownloadQuality = DownloadQuality.ORIGINAL,
     include_videos: bool = True,
+    zip_wait_id: ZipWaitId = None,
+    client: PublicZipClient = Depends(public_zip_download_client),
+    admission: ZipPermit = Depends(zip_request_permit, scope="request"),
     repo: ShareLinkRepository = Depends(get_sharelink_repository),
-    project_repo: ProjectRepository = Depends(get_project_repository),
+    downloads: DownloadRepository = Depends(get_download_repository),
     sharelink: ShareLink = Depends(get_valid_sharelink),
-) -> StreamingResponse:
-    gallery, photos = await _load_public_project_gallery_download_scope(gallery_id, sharelink=sharelink, repo=repo, project_repo=project_repo)
-    entries = _prepare_public_download_entries(photos, quality=quality, include_videos=include_videos)
-    safe_name = sanitize_zip_entry_name(gallery.name or f"gallery_{gallery_id}", fallback=f"gallery_{gallery_id}")
-    suffix = "_publication" if quality == DownloadQuality.PUBLICATION else ""
-    await repo.record_zip_download(share_id)
-    logger.log_event("download_project_gallery_zip", share_id=str(sharelink.id), extra={"gallery_id": str(gallery.id), "photo_count": len(entries)})
-    return _build_public_zip_response(entries, f"{safe_name}{suffix}.zip")
+) -> Response:
+    with _public_download_errors():
+        scope = _public_download_scope(sharelink, gallery_id=gallery_id)
+        identity = bind_zip_request(_public_zip_identity(client, sharelink), zip_wait_id, scope, quality, include_videos, public_target=(share_id, gallery_id))
+        async with prepare_admitted_zip(admission, identity, zip_wait_id, downloads.db):
+            archive = await downloads.entries(scope, quality=quality, include_videos=include_videos)
+            safe_name = sanitize_zip_entry_name(archive.gallery_name or f"gallery_{gallery_id}", fallback=f"gallery_{gallery_id}")
+            suffix = "_publication" if quality == DownloadQuality.PUBLICATION else ""
+            await repo.record_zip_download(share_id)
+            logger.log_event("download_project_gallery_zip", share_id=str(sharelink.id), extra={"gallery_id": str(gallery_id), "photo_count": len(archive.entries)})
+            return _build_public_zip_response(archive.entries, identity, admission, f"{safe_name}{suffix}.zip")
 
 
-@router.get("/{share_id}/download/all/estimate", response_model=DownloadEstimateResponse)
+@router.get("/{share_id}/download/all/estimate", response_model=DownloadEstimateResponse, dependencies=[Depends(rate_public_zip_estimate)])
 async def estimate_public_download(
     response: Response,
     include_videos: bool = True,
-    repo: ShareLinkRepository = Depends(get_sharelink_repository),
-    project_repo: ProjectRepository = Depends(get_project_repository),
+    downloads: DownloadRepository = Depends(get_download_repository),
     sharelink: ShareLink = Depends(get_valid_sharelink),
 ) -> DownloadEstimateResponse:
     response.headers.update(PUBLIC_CACHE_CONTROL_HEADERS)
-    photos, _ = await _load_public_download_scope(sharelink, repo=repo, project_repo=project_repo)
-    return build_download_estimate(photos, include_videos=include_videos, block_pending_rotations=False)
+    with _public_download_errors():
+        return await downloads.estimate(_public_download_scope(sharelink), include_videos=include_videos)
 
 
 @router.head("/{share_id}/download/all")
 async def check_download_all_photos_zip(
     quality: DownloadQuality = DownloadQuality.ORIGINAL,
     include_videos: bool = True,
-    repo: ShareLinkRepository = Depends(get_sharelink_repository),
-    project_repo: ProjectRepository = Depends(get_project_repository),
+    zip_wait_id: ZipWaitId = None,
+    zip_cancel: ZipCancel = False,
+    client: PublicZipClient = Depends(public_zip_preflight_client),
+    service: ZipAdmission = Depends(get_zip_admission),
+    downloads: DownloadRepository = Depends(get_download_repository),
     sharelink: ShareLink = Depends(get_valid_sharelink),
 ) -> Response:
-    photos, names = await _load_public_download_scope(sharelink, repo=repo, project_repo=project_repo)
-    _prepare_public_download_entries(photos, quality=quality, include_videos=include_videos, gallery_names=names)
-    return Response(status_code=204, headers=PUBLIC_CACHE_CONTROL_HEADERS)
+    return await _check_public_zip(service, client, sharelink, downloads, quality, include_videos, zip_wait_id, zip_cancel)
+
+
+async def _check_public_zip(
+    service: ZipAdmission,
+    client: PublicZipClient,
+    sharelink: ShareLink,
+    downloads: DownloadRepository,
+    quality: DownloadQuality,
+    include_videos: bool,
+    wait_id: UUID | None,
+    cancel: bool,
+    *,
+    gallery_id: UUID | None = None,
+) -> Response:
+    response = Response(status_code=204, headers=PUBLIC_CACHE_CONTROL_HEADERS)
+    with _public_download_errors():
+        scope = _public_download_scope(sharelink, gallery_id=gallery_id)
+        await zip_preflight(
+            service,
+            bind_zip_request(_public_zip_identity(client, sharelink), wait_id, scope, quality, include_videos, public_target=(sharelink.id, gallery_id)),
+            wait_id,
+            cancel=cancel,
+            response=response,
+            validate=partial(downloads.check, scope, quality=quality, include_videos=include_videos),
+        )
+    return response
 
 
 @router.get("/{share_id}/download/all")
@@ -674,15 +705,21 @@ async def download_all_photos_zip(
     share_id: UUID,
     quality: DownloadQuality = DownloadQuality.ORIGINAL,
     include_videos: bool = True,
+    zip_wait_id: ZipWaitId = None,
+    client: PublicZipClient = Depends(public_zip_download_client),
+    admission: ZipPermit = Depends(zip_request_permit, scope="request"),
     repo: ShareLinkRepository = Depends(get_sharelink_repository),
-    project_repo: ProjectRepository = Depends(get_project_repository),
+    downloads: DownloadRepository = Depends(get_download_repository),
     sharelink: ShareLink = Depends(get_valid_sharelink),
-) -> StreamingResponse:
-    photos, names = await _load_public_download_scope(sharelink, repo=repo, project_repo=project_repo)
-    entries = _prepare_public_download_entries(photos, quality=quality, include_videos=include_videos, gallery_names=names)
-    prefix = "project" if sharelink.scope_type == ShareScopeType.PROJECT.value else "gallery"
-    suffix = "_publication" if quality == DownloadQuality.PUBLICATION else ""
-    await repo.record_zip_download(share_id)
-    if prefix == "gallery":
-        logger.log_event("download_zip", share_id=str(sharelink.id), extra={"photo_count": len(entries)})
-    return _build_public_zip_response(entries, f"{prefix}_{share_id}{suffix}.zip")
+) -> Response:
+    with _public_download_errors():
+        scope = _public_download_scope(sharelink)
+        identity = bind_zip_request(_public_zip_identity(client, sharelink), zip_wait_id, scope, quality, include_videos, public_target=(share_id, None))
+        async with prepare_admitted_zip(admission, identity, zip_wait_id, downloads.db):
+            archive = await downloads.entries(scope, quality=quality, include_videos=include_videos)
+            prefix = "project" if sharelink.scope_type == ShareScopeType.PROJECT.value else "gallery"
+            suffix = "_publication" if quality == DownloadQuality.PUBLICATION else ""
+            await repo.record_zip_download(share_id)
+            if prefix == "gallery":
+                logger.log_event("download_zip", share_id=str(sharelink.id), extra={"photo_count": len(archive.entries)})
+            return _build_public_zip_response(archive.entries, identity, admission, f"{prefix}_{share_id}{suffix}.zip")

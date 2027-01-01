@@ -1,9 +1,10 @@
 import { api } from '../lib/api';
 import type { PhotoRotationItem, PhotoRotationResponse } from '../types/photo';
-import type { DownloadEstimate, DownloadOptions, PublicationRequestResponse } from '../types/download';
+import type { DownloadEstimate, DownloadOptions, PublicationRequestResponse, ZipWait } from '../types/download';
 import { isDemoModeEnabled } from '../lib/demoMode';
 import { ApiError } from '../lib/errorHandling';
 import { getDemoService } from './demoService';
+import { withZipAdmission } from './zipAdmission';
 import { useAuthStore } from '../stores/authStore';
 import type {
   BatchDeletePhotosRequest,
@@ -273,37 +274,60 @@ const downloadQuery = (options: DownloadOptions, isArchive: boolean): string => 
   return params.toString();
 };
 
+const downloadOwnerZip = async (
+  galleryId: string,
+  options: DownloadOptions,
+  wait: ZipWait,
+  photoIds?: string[],
+): Promise<void> => {
+  const path = `/galleries/${galleryId}/download/${photoIds ? 'selected' : 'all'}`;
+  const selection = photoIds ? { photo_ids: photoIds } : undefined;
+  const query = downloadQuery(options, true);
+  let estimate: DownloadEstimate;
+  const start = (id?: string) => {
+    assertDownloadAvailable(estimate, options);
+    submitBrowserDownload(`${path}?${query}${id ? `&zip_wait_id=${id}` : ''}`, {
+      access_token: getDownloadAccessToken(),
+      ...selection,
+    });
+  };
+
+  await withZipAdmission(wait, async (id, cancel, signal) => {
+    const params = new URLSearchParams(query);
+    params.set('zip_wait_id', id);
+    if (cancel) params.set('zip_cancel', 'true');
+    const config = { params, signal };
+    const response = selection
+      ? await api.post<DownloadEstimate>(`${path}/estimate`, selection, config)
+      : await api.get<DownloadEstimate>(`${path}/estimate`, config);
+    if (!cancel) estimate = response.data;
+    return response.headers['x-zip-queue'] === 'local';
+  }, start);
+};
+
 const downloadGalleryZip = async (
   galleryId: string,
   options: DownloadOptions,
+  wait: ZipWait,
 ): Promise<void> => {
   if (isDemoModeEnabled()) {
     await getDemoService().downloadGalleryZip(galleryId, options);
     return;
   }
-  assertDownloadAvailable(await estimateGalleryDownload(galleryId, options.includeVideos), options);
-  submitBrowserDownload(`/galleries/${galleryId}/download/all?${downloadQuery(options, true)}`, {
-    access_token: getDownloadAccessToken(),
-  });
+  await downloadOwnerZip(galleryId, options, wait);
 };
 
 const downloadSelectedPhotosZip = async (
   galleryId: string,
   photoIds: string[],
   options: DownloadOptions,
+  wait: ZipWait,
 ): Promise<void> => {
   if (isDemoModeEnabled()) {
     await getDemoService().downloadSelectedPhotosZip(galleryId, photoIds, options);
     return;
   }
-  assertDownloadAvailable(
-    await estimateSelectedDownload(galleryId, photoIds, options.includeVideos),
-    options,
-  );
-  submitBrowserDownload(`/galleries/${galleryId}/download/selected?${downloadQuery(options, true)}`, {
-    access_token: getDownloadAccessToken(),
-    photo_ids: photoIds,
-  });
+  await downloadOwnerZip(galleryId, options, wait, photoIds);
 };
 
 const downloadPhoto = async (

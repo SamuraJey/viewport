@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from viewport.models.db import get_db
 from viewport.models.user import User
+from viewport.schemas.photo import DownloadSelectedPhotosRequest
 
 
 class AuthSettings(BaseSettings):
@@ -104,6 +105,46 @@ async def get_current_user_for_download(
     Query-string tokens are intentionally not supported to avoid leaking
     bearer credentials via URLs.
     """
+    return await _get_user_from_token(await _download_access_token(request, credentials), db)
+
+
+async def get_zip_estimate_owner_id(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> uuid.UUID:
+    return await _resolve_zip_owner_id(credentials.credentials if credentials else None, db)
+
+
+async def get_selected_zip_estimate_owner(
+    request: DownloadSelectedPhotosRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> tuple[uuid.UUID, DownloadSelectedPhotosRequest]:
+    # FastAPI validates the body before calling this dependency and running its auth SELECT.
+    return await _resolve_zip_owner_id(credentials.credentials if credentials else None, db), request
+
+
+async def get_zip_owner_id(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> uuid.UUID:
+    return await _resolve_zip_owner_id(await _download_access_token(request, credentials), db)
+
+
+async def _resolve_zip_owner_id(token: str | None, db: AsyncSession) -> uuid.UUID:
+    """End the auth read before returning the ID; keep the request session usable."""
+    try:
+        owner_id = (await _get_user_from_token(token, db)).id
+    except HTTPException:
+        if db.in_transaction():
+            await db.rollback()
+        raise
+    await db.commit()
+    return owner_id
+
+
+async def _download_access_token(request: Request, credentials: HTTPAuthorizationCredentials | None) -> str | None:
     token = credentials.credentials if credentials else None
 
     if not token and request.method not in {"GET", "HEAD"}:
@@ -112,4 +153,4 @@ async def get_current_user_for_download(
         if isinstance(token_value, str):
             token = token_value
 
-    return await _get_user_from_token(token, db)
+    return token

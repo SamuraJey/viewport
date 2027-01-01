@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from redis.asyncio import Redis
 
 from tests.helpers import upload_photo_via_presigned
+from tests.zip_helpers import mock_zip_s3
 from viewport.api.public import (
     PROJECT_VIEW_PENDING_PREFIX,
     PROJECT_VIEW_PENDING_SECONDS,
@@ -21,7 +22,6 @@ from viewport.api.public import (
     _build_public_project_response,
     _ensure_gallery_share_scope,
     _get_downloadable_public_photo,
-    _load_project_zip_entries,
     _record_project_view,
     _require_gallery_share_id,
     download_all_photos_zip,
@@ -34,6 +34,8 @@ from viewport.models.sharelink import ShareScopeType
 from viewport.repositories.gallery_stats import GalleryPhotoStats
 from viewport.services.appearance_preview import _build_project_cover, _date_str
 from viewport.services.redis_service import RedisService
+from viewport.zip_http import PublicZipClient
+from viewport.zip_stream import ZipPermit
 from viewport.zip_utils import build_zip_fallback_name, sanitize_zip_entry_name
 
 pytestmark = pytest.mark.requires_s3
@@ -587,32 +589,6 @@ class TestPublicAPI:
         assert payload.appearance.photo_spacing == "medium"
         assert payload.appearance.color_scheme == "light"
 
-    @pytest.mark.asyncio
-    async def test_load_project_zip_entries_batches_visible_project_photo_lookup(self):
-        project_id = uuid4()
-        first_folder = SimpleNamespace(id=uuid4(), name="First")
-        second_folder = SimpleNamespace(id=uuid4(), name="Second")
-        first_photo = SimpleNamespace(id=uuid4(), display_name="a.jpg")
-        second_photo = SimpleNamespace(id=uuid4(), display_name="b.jpg")
-        project_repo = MagicMock()
-        project_repo.get_visible_project_folders = AsyncMock(return_value=[first_folder, second_folder])
-        repo = MagicMock()
-        repo.get_photos_by_visible_project = AsyncMock(
-            return_value={
-                first_folder.id: [first_photo],
-                second_folder.id: [second_photo],
-            }
-        )
-
-        entries = await _load_project_zip_entries(project_id, project_repo=project_repo, repo=repo)
-
-        assert entries == [("First", [first_photo]), ("Second", [second_photo])]
-        project_repo.get_visible_project_folders.assert_awaited_once_with(project_id)
-        repo.get_photos_by_visible_project.assert_awaited_once_with(
-            project_id,
-            status=PhotoUploadStatus.SUCCESSFUL,
-        )
-
     def test_gallery_scope_helpers_reject_wrong_sharelink_shapes(self):
         with pytest.raises(HTTPException) as scope_exc:
             _ensure_gallery_share_scope(SimpleNamespace(scope_type=ShareScopeType.PROJECT.value))
@@ -749,8 +725,11 @@ class TestPublicAPI:
         with pytest.raises(HTTPException) as exc_info:
             await download_all_photos_zip(
                 share_id=uuid4(),
+                zip_wait_id=None,
+                client=PublicZipClient("ip", "visitor"),
+                admission=ZipPermit(MagicMock()),
                 repo=MagicMock(),
-                project_repo=MagicMock(),
+                downloads=MagicMock(),
                 sharelink=SimpleNamespace(scope_type=ShareScopeType.PROJECT.value, project_id=None),
             )
 
@@ -869,6 +848,207 @@ class TestPublicAPI:
         zip_head_resp = authenticated_client.head(f"/s/{share_id}/download/all")
         assert zip_head_resp.status_code == 204
         assert zip_head_resp.content == b""
+
+    def test_public_zip_wait_id_is_single_use_and_does_not_count_denials(self, authenticated_client: TestClient, gallery_id_fixture: str) -> None:
+        from prometheus_client import REGISTRY
+
+        from viewport.services.zip_admission import MAX_ACTIVE_ZIPS, ZipAdmission, ZipIdentity
+        from viewport.zip_stream import ZipPermit
+
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"queued", "queued.jpg")
+        share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={})
+        assert share.status_code == 201
+        path = f"/s/{share.json()['id']}/download/all"
+        wait = {"zip_wait_id": str(uuid4())}
+        assert authenticated_client.get(path, params=wait).status_code == 409
+        assert authenticated_client.head(path, params=wait).status_code == 204
+        assert authenticated_client.head(path, params={**wait, "zip_cancel": "true"}).status_code == 204
+        assert authenticated_client.get(path, params=wait).status_code == 409
+
+        wait = {"zip_wait_id": str(uuid4())}
+        assert authenticated_client.head(path, params=wait).status_code == 204
+
+        async def occupy_process() -> list[ZipPermit]:
+            service = ZipAdmission()
+            permits = []
+            for _ in range(MAX_ACTIVE_ZIPS):
+                permit = ZipPermit(service)
+                await permit.acquire(ZipIdentity("owner", uuid4().hex))
+                permits.append(permit)
+            return permits
+
+        async def release_process(permits: list[ZipPermit]) -> None:
+            for permit in permits:
+                await permit.close()
+
+        portal = authenticated_client.portal
+        assert portal is not None
+
+        def invalid_outcomes() -> float:
+            return REGISTRY.get_sample_value("viewport_zip_outcomes_total", {"scope": "share", "outcome": "invalid_wait"}) or 0
+
+        invalid = invalid_outcomes()
+        permits = portal.call(occupy_process)
+        try:
+            assert authenticated_client.get(path, params={"zip_wait_id": str(uuid4())}).status_code == 409
+            assert authenticated_client.get(path, params=wait).status_code == 503
+            assert invalid_outcomes() == invalid + 1
+        finally:
+            portal.call(release_process, permits)
+
+        with mock_zip_s3(b"queued") as get_object:
+            download = authenticated_client.get(path, params=wait)
+            assert download.status_code == 200
+            permits = portal.call(occupy_process)
+            try:
+                assert authenticated_client.get(path, params=wait).status_code == 409
+                assert invalid_outcomes() == invalid + 2
+            finally:
+                portal.call(release_process, permits)
+        get_object.assert_awaited_once()
+        with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+            assert archive.read("queued.jpg") == b"queued"
+        links = authenticated_client.get(f"/galleries/{gallery_id_fixture}/share-links").json()
+        assert links[0]["zip_downloads"] == 1
+
+    def test_public_zip_reservations_prepay_same_download_budget_as_direct(self, authenticated_client: TestClient, gallery_id_fixture: str) -> None:
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"queued", "queued.jpg")
+        share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={})
+        assert share.status_code == 201
+        path = f"/s/{share.json()['id']}/download/all"
+        with mock_zip_s3(b"queued"):
+            assert authenticated_client.get(path).status_code == 200
+            for _ in range(29):
+                wait = {"zip_wait_id": str(uuid4())}
+                assert authenticated_client.head(path, params=wait).status_code == 204
+                assert authenticated_client.head(path, params=wait).status_code == 204
+                assert authenticated_client.get(path, params=wait).status_code == 200
+            # A replay or bogus ID is not charged against the exhausted download budget.
+            assert authenticated_client.get(path, params=wait).status_code == 409
+            assert authenticated_client.get(path, params={"zip_wait_id": str(uuid4())}).status_code == 409
+        for rejected in (authenticated_client.get(path), authenticated_client.head(path, params={"zip_wait_id": str(uuid4())})):
+            assert rejected.status_code == 429
+            assert int(rejected.headers["Retry-After"]) > 0
+            assert "X-Zip-Queue" not in rejected.headers
+
+    def test_public_zip_cancel_budget_is_separate_from_zip_preflight(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport.dependencies import get_zip_admission
+
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"queued", "queued.jpg")
+        share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={})
+        assert share.status_code == 201
+        path = f"/s/{share.json()['id']}/download/all"
+        service = authenticated_client.app.dependency_overrides[get_zip_admission]()
+        limit_rate = service.rate_limit
+
+        async def one_per_minute(key: str, *, limit: int, window_seconds: int) -> int | None:
+            return await limit_rate(key, limit=1, window_seconds=window_seconds)
+
+        monkeypatch.setattr(service, "rate_limit", one_per_minute)
+        params = {"zip_wait_id": str(uuid4()), "zip_cancel": "true"}
+        assert authenticated_client.head(path, params=params).status_code == 204
+        limited = authenticated_client.head(path, params=params)
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+        assert "X-Zip-Queue" not in limited.headers
+        assert authenticated_client.head(path).status_code == 204
+
+    def test_public_zip_bogus_ticket_attempts_have_separate_budget(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport.dependencies import get_zip_admission
+        from viewport.repositories.sharelink_repository import ShareLinkRepository
+
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"direct", "direct.jpg")
+        share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={})
+        assert share.status_code == 201
+        path = f"/s/{share.json()['id']}/download/all"
+        service = authenticated_client.app.dependency_overrides[get_zip_admission]()
+        rate_limit = service.rate_limit
+
+        async def short_attempt_limit(key: str, *, limit: int, window_seconds: int) -> int | None:
+            return await rate_limit(key, limit=1 if ":ticket_attempt:" in key else limit, window_seconds=window_seconds)
+
+        monkeypatch.setattr(service, "rate_limit", short_attempt_limit)
+        wait = {"zip_wait_id": str(uuid4())}
+        assert authenticated_client.head(path, params=wait).status_code == 204
+        assert authenticated_client.get(path, params={"zip_wait_id": str(uuid4())}).status_code == 409
+        limited = authenticated_client.get(path, params={"zip_wait_id": str(uuid4())})
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+        assert "X-Zip-Queue" not in limited.headers
+        with monkeypatch.context() as patching:
+            lookup = AsyncMock(side_effect=AssertionError("blocked attempt reached share lookup"))
+            patching.setattr(ShareLinkRepository, "get_sharelink_for_public_access", lookup)
+            assert authenticated_client.get(path, params={**wait, "include_videos": "false"}).status_code == 429
+            assert authenticated_client.get(f"/s/{uuid4()}/download/all", params=wait).status_code == 429
+            lookup.assert_not_awaited()
+        with mock_zip_s3(b"direct"):
+            assert authenticated_client.get(path, params=wait).status_code == 200
+            assert authenticated_client.get(path, params=wait).status_code == 429
+            assert authenticated_client.get(path).status_code == 200
+
+    def test_public_zip_rate_limit_precedes_share_lookup(self, authenticated_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport.dependencies import get_zip_admission
+        from viewport.repositories.sharelink_repository import ShareLinkRepository
+
+        service = authenticated_client.app.dependency_overrides[get_zip_admission]()
+        limit_rate = service.rate_limit
+
+        async def one_per_minute(key: str, *, limit: int, window_seconds: int) -> int | None:
+            return await limit_rate(key, limit=1, window_seconds=window_seconds)
+
+        monkeypatch.setattr(service, "rate_limit", one_per_minute)
+        path = f"/s/{uuid4()}/download/all"
+        params = {"zip_wait_id": str(uuid4())}
+        assert authenticated_client.head(path, params=params).status_code == 404
+        lookup = AsyncMock(side_effect=AssertionError("rate-limited request reached share lookup"))
+        monkeypatch.setattr(ShareLinkRepository, "get_sharelink_for_public_access", lookup)
+        rejected = authenticated_client.head(path, params=params)
+        assert rejected.status_code == 429
+        assert "X-Zip-Queue" not in rejected.headers
+
+    def test_public_zip_invalid_project_child_never_enters_queue(self, authenticated_client: TestClient, gallery_id_fixture: str) -> None:
+        project = authenticated_client.post("/projects", json={"name": "ZIP project"})
+        assert project.status_code == 201
+        project_id = project.json()["id"]
+        share = authenticated_client.post(f"/projects/{project_id}/share-links", json={})
+        assert share.status_code == 201
+        url = f"/s/{share.json()['id']}/galleries/{gallery_id_fixture}/download/all"
+        params = {"zip_wait_id": str(uuid4())}
+        response = authenticated_client.head(url, params=params)
+        assert response.status_code == 404
+        assert "X-Zip-Queue" not in response.headers
+        gallery = authenticated_client.post(f"/projects/{project_id}/galleries", json={"name": "Delivery", "project_visibility": "listed"})
+        assert gallery.status_code == 201
+        gallery_id = gallery.json()["id"]
+        upload_photo_via_presigned(authenticated_client, gallery_id, b"photo", "photo.jpg")
+        valid = f"/s/{share.json()['id']}/galleries/{gallery_id}/download/all"
+        assert authenticated_client.head(valid, params=params).status_code == 204
+
+    def test_public_zip_queue_caps_real_owner_across_shares(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport import zip_http
+
+        monkeypatch.setattr(zip_http, "get_auth_rate_limit_settings", lambda: SimpleNamespace(trusted_proxy_cidrs="127.0.0.1/32"))
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"queued", "queued.jpg")
+        held: list[tuple[str, dict[str, str], dict[str, str]]] = []
+        try:
+            for i in range(4):
+                share = authenticated_client.post(f"/galleries/{gallery_id_fixture}/share-links", json={})
+                assert share.status_code == 201
+                path = f"/s/{share.json()['id']}/download/all"
+                headers = {"X-Forwarded-For": f"192.0.2.{i + 1}"}
+                params = {"zip_wait_id": str(uuid4())}
+                result = authenticated_client.head(path, headers=headers, params=params)
+                held.append((path, headers, params))
+                if i < 3:
+                    assert result.status_code == 204
+                else:
+                    assert result.status_code == 429
+                    assert result.headers["X-Zip-Queue"] == "waiting"
+                    assert authenticated_client.head(path, headers=headers).status_code == 204
+        finally:
+            for path, headers, params in held:
+                cancelled = authenticated_client.head(path, headers=headers, params={**params, "zip_cancel": "true"})
+                assert cancelled.status_code == 204
 
     def test_password_header_rejects_bcrypt_truncation_bypass(
         self,
@@ -1002,19 +1182,7 @@ class TestPublicAPI:
         assert by_ids_resp.status_code == 200
         assert by_ids_resp.json()[0]["photo_id"] == photo_id
 
-        fake_bucket = "test-bucket"
-
-        def _fake_get_object(*args, **kwargs):
-            return {"Body": io.BytesIO(b"zip-content"), "ContentType": "image/jpeg"}
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = _fake_get_object
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3():
             project_zip_resp = authenticated_client.get(f"/s/{share_id}/download/all")
             assert project_zip_resp.status_code == 200
 
@@ -1160,18 +1328,7 @@ class TestPublicAPI:
         assert share_resp.status_code == 201
         share_id = share_resp.json()["id"]
 
-        fake_bucket = "test-bucket"
-        fake_obj = {"Body": io.BytesIO(content), "ContentType": "image/jpeg"}
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.return_value = fake_obj
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3(content):
             response = authenticated_client.get(f"/s/{share_id}/download/all")
             assert response.status_code == 200
 
@@ -1244,20 +1401,14 @@ class TestPublicAPI:
         assert share_resp.status_code == 201
         share_id = share_resp.json()["id"]
 
-        def fake_get_object(*args, **kwargs):
-            return {"Body": io.BytesIO(b"zip-content"), "ContentType": "image/jpeg"}
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_get_settings.return_value = SimpleNamespace(bucket="test-bucket")
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = fake_get_object
-            mock_get_s3.return_value = mock_client
+        with mock_zip_s3():
             response = authenticated_client.get(f"/s/{share_id}/download/all")
             assert response.status_code == 200
 
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             names = archive.namelist()
         assert set(names) == {"CAM_0001.jpg", "cam_0001 (1).JPG"}
+
     def test_project_share_lists_cover_thumbnails_and_nested_route_rejects_gallery_share(
         self,
         authenticated_client: TestClient,
@@ -1351,20 +1502,7 @@ class TestPublicAPI:
         assert project_share_resp.status_code == 201
         project_share_id = project_share_resp.json()["id"]
 
-        fake_bucket = "test-bucket"
-
-        def _fake_get_object(*args, **kwargs):
-            return {"Body": io.BytesIO(b"zip-content"), "ContentType": "image/jpeg"}
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = _fake_get_object
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3():
             project_zip_resp = authenticated_client.get(f"/s/{project_share_id}/download/all")
 
         assert project_zip_resp.status_code == 200

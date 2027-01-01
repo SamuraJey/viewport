@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.helpers import register_and_login, upload_photo_via_presigned
+from tests.zip_helpers import ZipBody, mock_zip_s3
 from viewport.api.gallery import _get_project_name
 from viewport.gallery_constants import GALLERY_NAME_MAX_LENGTH, PHOTO_SEARCH_MAX_LENGTH
 
@@ -548,21 +549,33 @@ class TestGalleryAPI:
         response = client.patch(f"/galleries/{fake_id}", json={"name": "Name"})
         assert response.status_code == 401
 
-    def test_download_whole_gallery_as_zip(self, authenticated_client: TestClient, gallery_id_fixture: str):
+    def test_download_whole_gallery_as_zip(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch):
+        from viewport.models.db import get_db
+
         first_photo_id = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"first-bytes", "first.jpg")
         second_photo_id = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"second-bytes", "second.jpg")
 
-        fake_bucket = "test-bucket"
+        overrides = authenticated_client.app.dependency_overrides
+        original = overrides[get_db]
+        open_sessions = 0
+        closed_session = False
 
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
+        async def track_session():
+            nonlocal open_sessions, closed_session
+            open_sessions += 1
+            try:
+                async for session in original():
+                    yield session
+            finally:
+                open_sessions -= 1
+                closed_session = True
 
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = lambda Bucket, Key: {"Body": io.BytesIO(f"payload-{Key}".encode())}
-            mock_get_s3.return_value = mock_client
+        def payload(key: str) -> bytes:
+            assert closed_session and open_sessions == 0
+            return f"payload-{key}".encode()
 
+        monkeypatch.setitem(overrides, get_db, track_session)
+        with mock_zip_s3(payload):
             response = authenticated_client.post(f"/galleries/{gallery_id_fixture}/download/all")
 
         assert response.status_code == 200
@@ -575,6 +588,181 @@ class TestGalleryAPI:
         assert "first.jpg" in names
         assert "second.jpg" in names
         assert first_photo_id != second_photo_id
+
+    def test_private_zip_preflight_reserves_for_actual_download(self, authenticated_client: TestClient, gallery_id_fixture: str) -> None:
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"queued", "queued.jpg")
+        path = f"/galleries/{gallery_id_fixture}/download/all"
+        params = {"zip_wait_id": str(uuid4())}
+        assert authenticated_client.post(path, params=params).status_code == 409
+        estimate = authenticated_client.get(f"{path}/estimate", params=params)
+        assert estimate.status_code == 200
+        assert estimate.json()["image_count"] == 1
+        with mock_zip_s3(b"queued") as get_object:
+            response = authenticated_client.post(path, params=params)
+            assert response.status_code == 200
+            assert authenticated_client.post(path, params=params).status_code == 409
+        get_object.assert_awaited_once()
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            assert archive.read("queued.jpg") == b"queued"
+
+    def test_selected_zip_waits_for_bearer_body_before_opening_auth_db(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        import asyncio
+        import json
+
+        from httpx2 import ASGITransport, AsyncClient
+
+        from viewport.models.db import get_db
+
+        photo = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"selected", "selected.jpg")
+        app = authenticated_client.app
+        original_get_db = app.dependency_overrides[get_db]
+        path = f"/galleries/{gallery_id_fixture}/download/selected"
+        headers = {"Authorization": authenticated_client.headers["Authorization"], "Content-Type": "application/json"}
+
+        async def request_while_body_is_held() -> None:
+            body_requested, release_body, opened_db = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+            async def get_observed_db():
+                opened_db.set()
+                async for session in original_get_db():
+                    yield session
+
+            async def held_body():
+                body_requested.set()
+                await release_body.wait()
+                yield json.dumps({"photo_ids": [photo]}).encode()
+
+            monkeypatch.setitem(app.dependency_overrides, get_db, get_observed_db)
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+                request = asyncio.create_task(client.post(path, headers=headers, content=held_body()))
+                try:
+                    async with asyncio.timeout(2):
+                        await body_requested.wait()
+                        assert not opened_db.is_set()
+                finally:
+                    release_body.set()
+                    response = await request
+            assert opened_db.is_set()
+            assert response.status_code == 200, response.text
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                assert archive.read("selected.jpg") == b"selected"
+
+        with mock_zip_s3(b"selected"):
+            assert authenticated_client.portal is not None
+            authenticated_client.portal.call(request_while_body_is_held)
+
+    def test_zip_preparation_timeout_releases_permit_before_streaming(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        import anyio
+        from prometheus_client import REGISTRY
+
+        from viewport import zip_http
+        from viewport.repositories.downloads import DownloadRepository
+
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"prepared", "prepared.jpg")
+        path = f"/galleries/{gallery_id_fixture}/download/all"
+        stopped = 0
+
+        def metric(name: str, **labels: str) -> float:
+            return REGISTRY.get_sample_value(f"viewport_zip_{name}", {"scope": "owner", **labels}) or 0
+
+        active, streaming = metric("active"), metric("streaming")
+        attempts = metric("attempts_total")
+        timeouts = metric("outcomes_total", outcome="prepare_timeout")
+        cancelled = metric("outcomes_total", outcome="cancelled")
+
+        async def blocked(*_args, **_kwargs):
+            nonlocal stopped
+            assert metric("active") == active + 1
+            assert metric("streaming") == streaming
+            try:
+                await anyio.sleep_forever()
+            finally:
+                stopped += 1
+
+        with mock_zip_s3(b"prepared") as opened:
+            with monkeypatch.context() as patching:
+                patching.setattr(zip_http, "_PREPARATION_TIMEOUT", 0.02)
+                patching.setattr(DownloadRepository, "entries", blocked)
+                for _ in range(2):
+                    timed_out = authenticated_client.post(path)
+                    assert timed_out.status_code == 504
+                    assert timed_out.json()["detail"] == "Timed out preparing ZIP download"
+                    assert metric("active") == active
+                assert metric("attempts_total") == attempts + 2
+                assert metric("outcomes_total", outcome="prepare_timeout") == timeouts + 2
+                assert metric("outcomes_total", outcome="cancelled") == cancelled
+                opened.assert_not_awaited()
+                assert stopped == 2
+            assert authenticated_client.post(path).status_code == 200
+
+    def test_selected_zip_reservation_binds_order_and_options(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport.dependencies import get_zip_admission
+
+        a = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"a", "a.jpg")
+        b = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"b", "b.jpg")
+        path = f"/galleries/{gallery_id_fixture}/download/selected"
+        params = {"zip_wait_id": str(uuid4())}
+        invalid = authenticated_client.post(f"{path}/estimate", params=params, json={"photo_ids": [str(uuid4())]})
+        assert invalid.status_code == 404
+        assert "X-Zip-Queue" not in invalid.headers
+        assert authenticated_client.post(f"{path}/estimate", params=params, json={"photo_ids": [b, a, b]}).status_code == 200
+        assert authenticated_client.post(path, params=params, json={"photo_ids": []}).status_code == 422
+        wrong_order = {"photo_ids": [a, b]}
+        chosen = {"photo_ids": [b, a]}
+        cancel = {**params, "zip_cancel": "true"}
+        assert authenticated_client.post(f"{path}/estimate", params=cancel, json=wrong_order).status_code == 409
+        assert authenticated_client.post(path, params=params, json=wrong_order).status_code == 409
+        assert authenticated_client.post(path, params={**params, "quality": "publication"}, json=chosen).status_code == 409
+        assert authenticated_client.post(path, params={**params, "include_videos": "false"}, json=chosen).status_code == 409
+
+        service = authenticated_client.app.dependency_overrides[get_zip_admission]()
+        rate_limit = service.rate_limit
+
+        async def exhausted_attempts(key: str, *, limit: int, window_seconds: int) -> int | None:
+            return await rate_limit(key, limit=1 if ":ticket_attempt:" in key else limit, window_seconds=window_seconds)
+
+        monkeypatch.setattr(service, "rate_limit", exhausted_attempts)
+        assert authenticated_client.post(path, params=params, json=wrong_order).status_code == 429
+        with mock_zip_s3(b"photo"):
+            response = authenticated_client.post(path, params=params, json=chosen)
+        assert response.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            assert archive.namelist() == ["b.jpg", "a.jpg"]
+
+    def test_expired_zip_reservation_cannot_be_redeemed(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport.dependencies import get_zip_admission
+        from viewport.services.zip_admission import ZipAdmission
+
+        upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"photo", "expiry.jpg")
+        now = 0.0
+        local = ZipAdmission(clock=lambda: now)
+        monkeypatch.setitem(authenticated_client.app.dependency_overrides, get_zip_admission, lambda: local)
+        path = f"/galleries/{gallery_id_fixture}/download/all"
+        params = {"zip_wait_id": str(uuid4())}
+        assert authenticated_client.get(f"{path}/estimate", params=params).status_code == 200
+        now = 60.0
+        with mock_zip_s3() as opened:
+            assert authenticated_client.post(path, params=params).status_code == 409
+        opened.assert_not_awaited()
+
+    def test_owner_zip_cancel_budget_is_separate_from_estimates(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        from viewport.dependencies import get_zip_admission
+
+        path = f"/galleries/{gallery_id_fixture}/download/all/estimate"
+        service = authenticated_client.app.dependency_overrides[get_zip_admission]()
+        limit_rate = service.rate_limit
+
+        async def one_per_minute(key: str, *, limit: int, window_seconds: int) -> int | None:
+            return await limit_rate(key, limit=1, window_seconds=window_seconds)
+
+        monkeypatch.setattr(service, "rate_limit", one_per_minute)
+        params = {"zip_wait_id": str(uuid4()), "zip_cancel": "true"}
+        assert authenticated_client.get(path, params=params).status_code == 204
+        limited = authenticated_client.get(path, params=params)
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+        assert "X-Zip-Queue" not in limited.headers
+        assert authenticated_client.get(path).status_code == 200
 
     def test_download_single_photo_redirects_to_attachment_presigned_url(self, authenticated_client: TestClient, gallery_id_fixture: str):
         photo_id = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"single-bytes", "single.jpg")
@@ -642,17 +830,7 @@ class TestGalleryAPI:
         upload_photo_via_presigned(client, gallery_id, b"first-bytes", "first.jpg")
         client.headers.pop("Authorization", None)
 
-        fake_bucket = "test-bucket"
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = lambda Bucket, Key: {"Body": io.BytesIO(f"payload-{Key}".encode())}
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3(lambda key: f"payload-{key}".encode()):
             response = client.post(
                 f"/galleries/{gallery_id}/download/all",
                 data={"access_token": auth_token},
@@ -680,22 +858,15 @@ class TestGalleryAPI:
     def test_download_selected_photos_as_zip(self, authenticated_client: TestClient, gallery_id_fixture: str):
         selected_photo_id = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"selected-bytes", "selected.jpg")
         _other_photo_id = upload_photo_via_presigned(authenticated_client, gallery_id_fixture, b"other-bytes", "other.jpg")
+        path = f"/galleries/{gallery_id_fixture}/download/selected"
+        params = {"zip_wait_id": str(uuid4())}
+        selection = {"photo_ids": [selected_photo_id]}
+        preflight = authenticated_client.post(f"{path}/estimate", params=params, json=selection)
+        assert preflight.status_code == 200
+        assert preflight.json()["image_count"] == 1
 
-        fake_bucket = "test-bucket"
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = lambda Bucket, Key: {"Body": io.BytesIO(f"payload-{Key}".encode())}
-            mock_get_s3.return_value = mock_client
-
-            response = authenticated_client.post(
-                f"/galleries/{gallery_id_fixture}/download/selected",
-                json={"photo_ids": [selected_photo_id]},
-            )
+        with mock_zip_s3(lambda key: f"payload-{key}".encode()):
+            response = authenticated_client.post(path, params=params, json=selection)
 
         assert response.status_code == 200
         assert response.headers.get("Content-Type") == "application/zip"
@@ -714,17 +885,7 @@ class TestGalleryAPI:
         upload_photo_via_presigned(client, gallery_id, b"other-bytes", "other.jpg")
         client.headers.pop("Authorization", None)
 
-        fake_bucket = "test-bucket"
-
-        with patch("viewport.zip_stream.get_s3_settings") as mock_get_settings, patch("viewport.zip_stream.get_s3_client") as mock_get_s3:
-            mock_settings = MagicMock()
-            mock_settings.bucket = fake_bucket
-            mock_get_settings.return_value = mock_settings
-
-            mock_client = MagicMock()
-            mock_client.get_object.side_effect = lambda Bucket, Key: {"Body": io.BytesIO(f"payload-{Key}".encode())}
-            mock_get_s3.return_value = mock_client
-
+        with mock_zip_s3(lambda key: f"payload-{key}".encode()):
             response = client.post(
                 f"/galleries/{gallery_id}/download/selected",
                 data={"access_token": auth_token, "photo_ids": [selected_photo_id]},
@@ -1008,15 +1169,13 @@ class TestDownloadQuality:
 
         seed_download_scope(sync_engine, gallery_id_fixture)
 
-        class FailedBody(io.BytesIO):
-            def read(self, _size=-1):
+        class FailedBody(ZipBody):
+            async def read(self, size: int = -1) -> bytes:
                 raise OSError("stream read failed")
 
         body = FailedBody(b"unread")
-        with patch("viewport.zip_stream.get_s3_client") as get_client:
-            get_client.return_value.get_object.return_value = {"Body": body}
-            with pytest.raises(OSError, match="stream read failed"):
-                authenticated_client.post(f"/galleries/{gallery_id_fixture}/download/all")
+        with mock_zip_s3(body=body), pytest.raises(OSError, match="stream read failed"):
+            authenticated_client.post(f"/galleries/{gallery_id_fixture}/download/all")
         assert body.closed
 
     def test_estimates_require_bearer_auth_not_download_form_token(self, client, auth_token):

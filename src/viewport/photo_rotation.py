@@ -2,6 +2,9 @@
 
 from typing import TYPE_CHECKING
 
+from sqlalchemy import func
+from sqlalchemy.sql.elements import ColumnElement
+
 if TYPE_CHECKING:
     from viewport.models.gallery import Photo
 
@@ -26,6 +29,10 @@ def rotate_focal_point(x: float, y: float, angle: int) -> tuple[float, float]:
 
 def get_photo_delivery_key(photo: "Photo") -> str:
     return getattr(photo, "rotated_object_key", None) or photo.object_key
+
+
+def photo_delivery_key_expression(photo: "type[Photo]") -> ColumnElement[str]:
+    return func.coalesce(func.nullif(photo.rotated_object_key, ""), photo.object_key)
 
 
 def is_rotation_pending(photo: "Photo") -> bool:

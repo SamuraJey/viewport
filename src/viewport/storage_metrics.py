@@ -59,7 +59,7 @@ type S3Operation = Literal[
     "abort_multipart_upload",
     "list_multipart_uploads",
 ]
-type RedisOperation = Literal["ping", "get", "set", "mget", "delete", "set_if_absent", "set_if_value", "delete_if_value", "fixed_window_increment", "sadd", "sunion", "pipeline"]
+type RedisOperation = Literal["ping", "get", "set", "mget", "delete", "set_if_absent", "set_if_value", "delete_if_value", "fixed_window_increment", "zip_admission", "sadd", "sunion", "pipeline"]
 
 
 @dataclass(slots=True)

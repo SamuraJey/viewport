@@ -36,7 +36,7 @@ import {
 import { usePhotoLightbox } from '../features/lightbox/usePhotoLightbox';
 import { useModal } from '../hooks/useModal';
 import { DownloadOptionsDialog } from '../components/download/DownloadOptionsDialog';
-import type { DownloadOptions } from '../types/download';
+import type { DownloadOptions, ZipWait } from '../types/download';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { usePublicGallery } from '../hooks/usePublicGallery';
 import { usePublicGalleryGrid } from '../features/public-gallery/usePublicGalleryGrid';
@@ -351,7 +351,7 @@ export const PublicGalleryPage = () => {
     }
   }, [downloadTarget, handleDownloadFailure]);
 
-  const executeDownload = useCallback(async (options: DownloadOptions) => {
+  const executeDownload = useCallback(async (options: DownloadOptions, wait: ZipWait) => {
     if (!downloadTarget || downloadTarget.routeKey !== currentDownloadRoute.current)
       throw new Error('Download target is no longer available');
     setDownloadError(null);
@@ -360,10 +360,11 @@ export const PublicGalleryPage = () => {
         await shareLinkService.downloadSharedPhoto(downloadTarget.shareId, downloadTarget.photoId, options);
       else if (downloadTarget.kind === 'gallery')
         await shareLinkService.downloadSharedProjectGalleryZip(
-          downloadTarget.shareId, downloadTarget.galleryId, options,
+          downloadTarget.shareId, downloadTarget.galleryId, options, wait,
         );
-      else await shareLinkService.downloadSharedGalleryZip(downloadTarget.shareId, options);
+      else await shareLinkService.downloadSharedGalleryZip(downloadTarget.shareId, options, wait);
     } catch (err) {
+      if (wait.signal.aborted) throw err;
       const apiError = handleApiError(err);
       if (downloadTarget.routeKey === currentDownloadRoute.current) handleDownloadFailure(apiError, true);
       throw apiError;
@@ -1226,7 +1227,7 @@ export const PublicGalleryPage = () => {
       />
 
       <DownloadOptionsDialog
-        open={downloadModal.isOpen}
+        open={downloadModal.isOpen && downloadTarget?.routeKey === downloadRouteKey}
         title={downloadTarget?.kind === 'photo' ? t('Download photo') : t('Download files')}
         isArchive={downloadTarget?.kind !== 'photo'}
         onClose={closeDownload}

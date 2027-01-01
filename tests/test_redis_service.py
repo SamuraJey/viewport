@@ -10,9 +10,13 @@ from uuid import uuid4
 
 import pytest
 from redis.asyncio import Redis
-from redis.exceptions import MaxConnectionsError, RedisError
+from redis.asyncio.connection import AbstractConnection
+from redis.exceptions import AuthenticationError, AuthorizationError, BusyLoadingError, MaxClientsReachedError, MaxConnectionsError, NoPermissionError, RedisError, ResponseError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
-from viewport.services.redis_service import FIXED_WINDOW_INCREMENT_SCRIPT, RedisService, RedisSettings, _NoOpPipelineContext
+from viewport.services.redis_service import FIXED_WINDOW_INCREMENT_SCRIPT, RedisService, RedisSettings, ZipAdmissionUnavailableError, _NoOpPipelineContext
+from viewport.services.zip_admission import ZipAdmission, ZipAdmissionError, ZipIdentity
 
 
 @pytest.mark.asyncio
@@ -56,6 +60,297 @@ async def test_exhausted_pool_does_not_mark_redis_unavailable():
     result = await service.fixed_window_increment("auth-counter", 60)
     assert result is not None
     assert result.count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strict_rate", [False, True], ids=["transition-write", "rate-write"])
+@pytest.mark.parametrize(
+    ("probe_failure", "confirmed"),
+    [
+        (RedisTimeoutError("PING timed out"), True),
+        (RedisConnectionError("connection refused"), True),
+        (AuthenticationError("bad credentials"), False),
+        (AuthorizationError("permission denied"), False),
+        (MaxConnectionsError("pool full"), False),
+        (MaxClientsReachedError("server full"), False),
+        (NoPermissionError("PING denied"), False),
+        (BusyLoadingError("server loading"), False),
+    ],
+)
+async def test_probe_classifies_outage_after_ambiguous_zip_write(strict_rate: bool, probe_failure: Exception, confirmed: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = RedisSettings(redis_url="redis://redis.invalid:6379/1")
+    client = MagicMock()
+    single = client.client.return_value.__aenter__.return_value
+    write = AsyncMock(side_effect=RedisTimeoutError("write response timed out"))
+    client.register_script.return_value = write
+    service = RedisService(client, None, settings=settings)
+
+    with pytest.raises(ZipAdmissionUnavailableError) as write_failure:
+        if strict_rate:
+            await service.zip_admission_fixed_window("rate", 60)
+        else:
+            await service.zip_admission_transition(("state", "closed"), "acquire")
+    assert not write_failure.value.confirmed_outage
+    keys, args = (("rate",), (60,)) if strict_rate else (("state", "closed"), ("acquire",))
+    write.assert_awaited_once_with(keys=keys, args=args, client=single)
+    with pytest.raises(ZipAdmissionUnavailableError) as backoff:
+        await service.zip_admission_fixed_window("rate", 60)
+    assert not backoff.value.confirmed_outage
+
+    probe = AsyncMock()
+    probe.ping.side_effect = probe_failure
+    monkeypatch.setattr(service, "_next_reconnect_at", 0.0)
+    with (
+        patch("viewport.services.redis_service.ConnectionPool.from_url"),
+        patch("viewport.services.redis_service.Redis", return_value=probe),
+    ):
+        with pytest.raises(ZipAdmissionUnavailableError) as outage:
+            await service.zip_admission_transition(("state", "closed"), "acquire")
+        assert outage.value.confirmed_outage is confirmed
+    probe.ping.assert_awaited_once()
+    write.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strict_rate", [False, True], ids=["transition", "rate"])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        MaxConnectionsError("pool full"),
+        MaxClientsReachedError("server full"),
+        AuthenticationError("authentication failed"),
+        AuthorizationError("authorization failed"),
+        BusyLoadingError("server loading"),
+        NoPermissionError("EVALSHA denied"),
+        ResponseError("Lua failed"),
+    ],
+)
+async def test_zip_rejects_nontransport_failure_without_disabling_shared_client(strict_rate: bool, failure: Exception) -> None:
+    client = MagicMock()
+    client.get = AsyncMock(return_value="still available")
+    if isinstance(failure, (MaxConnectionsError, MaxClientsReachedError, AuthenticationError, AuthorizationError, BusyLoadingError)):
+        client.client.return_value.__aenter__.side_effect = failure
+    else:
+        client.register_script.return_value = AsyncMock(side_effect=failure)
+    service = RedisService(client, None)
+
+    with pytest.raises(ZipAdmissionUnavailableError) as rejection:
+        if strict_rate:
+            await service.zip_admission_fixed_window("rate", 60)
+        else:
+            await service.zip_admission_transition(("state", "closed"), "acquire")
+    assert not rejection.value.confirmed_outage
+    assert await service.get("other-operation") == "still available"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure", "confirmed"),
+    [
+        (RedisConnectionError("connection refused"), True),
+        (RedisTimeoutError("PING timed out"), True),
+        (MaxConnectionsError("pool full"), False),
+        (MaxClientsReachedError("server full"), False),
+        (AuthenticationError("bad credentials"), False),
+        (AuthorizationError("permission denied"), False),
+        (NoPermissionError("PING denied"), False),
+    ],
+)
+async def test_startup_classifies_only_transport_failure_as_outage(failure: Exception, confirmed: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    probe = AsyncMock()
+    probe.ping.side_effect = failure
+    with (
+        patch("viewport.services.redis_service.ConnectionPool.from_url"),
+        patch("viewport.services.redis_service.Redis", return_value=probe),
+    ):
+        service = await RedisService.create(RedisSettings(redis_url="redis://redis.invalid:6379/1"))
+    monkeypatch.setattr(service, "_next_reconnect_at", float("inf"))  # Observe startup without a follow-up probe.
+
+    with pytest.raises(ZipAdmissionUnavailableError) as rejection:
+        await service.zip_admission_fixed_window("rate", 60)
+    assert rejection.value.confirmed_outage is confirmed
+
+
+@pytest.mark.asyncio
+async def test_zip_rate_write_with_lost_response_is_not_replayed_and_recovers(valkey_container: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    service = await RedisService.create(RedisSettings(redis_url=valkey_container))
+    key = f"zip-rate:test:{uuid4()}"
+    send = Redis._send_command_parse_response
+    response_lost = False
+
+    async def lose_first_increment_response(client: Redis, connection: AbstractConnection, command: str, *args: object, **kwargs: object) -> object:
+        nonlocal response_lost
+        result = await send(client, connection, command, *args, **kwargs)
+        if command == "EVALSHA" and key in args and not response_lost:
+            response_lost = True
+            raise RedisTimeoutError("increment applied but response lost")
+        return result
+
+    try:
+        with monkeypatch.context() as patcher:
+            patcher.setattr(Redis, "_send_command_parse_response", lose_first_increment_response)
+            with pytest.raises(ZipAdmissionUnavailableError) as rejection:
+                await service.zip_admission_fixed_window(key, 60)
+        assert not rejection.value.confirmed_outage
+        assert not service.is_available
+
+        async with Redis.from_url(valkey_container, decode_responses=True) as observer:
+            assert await observer.get(key) == "1"
+
+        monkeypatch.setattr(service, "_next_reconnect_at", 0.0)
+        result = await service.zip_admission_fixed_window(key, 60)
+        assert result.count == 2
+        assert 0 < result.retry_after <= 60
+        assert service.is_available
+    finally:
+        await service.close()
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_zip_acquire_releases_token_during_redis_cooldown(valkey_container: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    service = await RedisService.create(RedisSettings(redis_url=valkey_container))
+    ledger = f"zip-admission:test:{{{uuid4().hex}}}"
+    admission = ZipAdmission(service, namespace=ledger)
+    send = Redis._send_command_parse_response
+    transitions: list[str] = []
+
+    async def lose_acquire_response(client: Redis, connection: AbstractConnection, command: str, *args: object, **kwargs: object) -> object:
+        result = await send(client, connection, command, *args, **kwargs)
+        if command == "EVALSHA" and ledger in args:
+            if "acquire" in args:
+                assert result == "ok"
+                transitions.append("acquire")
+                raise RedisTimeoutError("acquire applied but response lost")
+            if "release" in args:
+                assert result == "ok"
+                transitions.append("release")
+        return result
+
+    try:
+        with monkeypatch.context() as patcher:
+            patcher.setattr(Redis, "_send_command_parse_response", lose_acquire_response)
+            with pytest.raises(ZipAdmissionError) as rejection:
+                await admission.acquire(ZipIdentity("owner", "owner-a"))
+        assert rejection.value.status_code == 503
+        assert transitions == ["acquire", "release"]
+        assert not service.is_available
+        with pytest.raises(ZipAdmissionUnavailableError) as blocked:
+            await service.zip_admission_fixed_window(f"{ledger}:rate", 60)
+        assert not blocked.value.confirmed_outage
+        with pytest.raises(ZipAdmissionUnavailableError):
+            await service.zip_admission_transition((ledger,), "release", "", "")
+        async with Redis.from_url(valkey_container) as observer:
+            assert await observer.get(ledger) is None
+    finally:
+        await service.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancelled", [False, True], ids=["transport-timeout", "request-cancelled"])
+async def test_cleanup_blocks_late_zip_acquire_on_another_connection(valkey_container: str, monkeypatch: pytest.MonkeyPatch, cancelled: bool) -> None:
+    settings = RedisSettings(redis_url=valkey_container)
+    service = await RedisService.create(settings)
+    other_service = await RedisService.create(settings)
+    ledger = f"zip-admission:test:{{{uuid4().hex}}}"
+    admission = ZipAdmission(service, namespace=ledger)
+    other_admission = ZipAdmission(other_service, namespace=ledger)
+    identity = ZipIdentity("owner", "target-owner")
+    ticket = uuid4()
+    send = Redis._send_command_parse_response
+    delayed_command: tuple[object, ...] | None = None
+    acquire_delayed = asyncio.Event()
+
+    async def delay_acquire(client: Redis, connection: AbstractConnection, command: str, *args: object, **kwargs: object) -> object:
+        nonlocal delayed_command
+        if command == "EVALSHA" and ledger in args and "acquire" in args and ticket.hex in args and delayed_command is None:
+            # Hold the complete command outside the socket to force server execution after cleanup.
+            delayed_command = args
+            if cancelled:
+                acquire_delayed.set()
+                await asyncio.Future()
+            raise RedisTimeoutError("acquire response timed out")
+        return await send(client, connection, command, *args, **kwargs)
+
+    try:
+        other_lease = await other_admission.acquire(ZipIdentity("owner", "unrelated-owner"))
+        assert not await admission.preflight(identity, ticket)
+        with monkeypatch.context() as patcher:
+            patcher.setattr(Redis, "_send_command_parse_response", delay_acquire)
+            if cancelled:
+                async with asyncio.TaskGroup() as group:
+                    acquire = group.create_task(admission.acquire(identity, ticket))
+                    async with asyncio.timeout(1):
+                        await acquire_delayed.wait()
+                    acquire.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await acquire
+            else:
+                with pytest.raises(ZipAdmissionError) as rejection:
+                    await admission.acquire(identity, ticket)
+                assert rejection.value.status_code == 503
+
+        assert delayed_command is not None
+        async with Redis.from_url(valkey_container, decode_responses=True) as observer:
+            before = await observer.get(ledger)
+            assert await observer.execute_command(*delayed_command) == "invalid"
+            assert await observer.get(ledger) == before
+        # The old token cannot consume its reservation; a new token still can.
+        replacement_lease = await other_admission.acquire(identity, ticket)
+        assert await other_lease.renew()
+        await replacement_lease.release()
+        await other_lease.release()
+    finally:
+        await service.close()
+        await other_service.close()
+
+
+@pytest.mark.asyncio
+async def test_zip_rate_lua_error_keeps_real_shared_client_available(valkey_container: str) -> None:
+    service = await RedisService.create(RedisSettings(redis_url=valkey_container))
+    key = f"zip-rate:test:{uuid4()}"
+    try:
+        assert await service.set(key, "not a counter", ex=60)
+        with pytest.raises(ZipAdmissionUnavailableError) as rejection:
+            await service.zip_admission_fixed_window(key, 60)
+        assert not rejection.value.confirmed_outage
+        assert await service.get(key) == "not a counter"
+    finally:
+        await service.close()
+
+
+@pytest.mark.asyncio
+async def test_valkey_maxclients_rejects_zip_without_confirming_outage(valkey_container: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = RedisSettings(redis_url=valkey_container)
+    key = f"zip-rate:test:{uuid4()}"
+    async with Redis.from_url(valkey_container, decode_responses=True) as admin, Redis.from_url(valkey_container) as client:
+        maxclients = (await admin.config_get("maxclients"))["maxclients"]
+        runtime = RedisService(client, None)
+        startup = None
+        try:
+            await admin.config_set("maxclients", 1)
+            # admin holds the one slot, and neither of these services has a connected socket.
+            with pytest.raises(ZipAdmissionUnavailableError) as rejected:
+                await runtime.zip_admission_fixed_window(key, 60)
+            assert isinstance(rejected.value.__cause__, MaxClientsReachedError)
+            assert not rejected.value.confirmed_outage
+            assert runtime.is_available
+
+            startup = await RedisService.create(settings)
+            assert not startup.is_available
+            with pytest.raises(ZipAdmissionUnavailableError) as unavailable:
+                await startup.zip_admission_fixed_window(key, 60)
+            assert not unavailable.value.confirmed_outage
+
+            await admin.config_set("maxclients", maxclients)
+            assert (await runtime.zip_admission_fixed_window(key, 60)).count == 1
+            monkeypatch.setattr(startup, "_next_reconnect_at", 0.0)
+            assert (await startup.zip_admission_fixed_window(key, 60)).count == 2
+        finally:
+            try:
+                if startup is not None:
+                    await startup.close()
+            finally:
+                await admin.config_set("maxclients", maxclients)
 
 
 class TestRedisSettings:
@@ -287,17 +582,16 @@ class TestRedisServiceOperations:
         recovered_script.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_fixed_window_increment_returns_none_on_redis_error(self):
+    @pytest.mark.parametrize("error", [RedisError("script failed"), NoPermissionError("EVALSHA denied"), MaxClientsReachedError("server full"), AuthenticationError("bad credentials")])
+    async def test_fixed_window_command_failure_leaves_shared_client_available(self, error: Exception) -> None:
         mock_client = AsyncMock()
-        script = AsyncMock(side_effect=RedisError("script failed"))
+        mock_client.get.return_value = "still available"
+        script = AsyncMock(side_effect=error)
         mock_client.register_script = MagicMock(return_value=script)
         service = RedisService(mock_client, None, available=True)
 
-        with patch("viewport.services.redis_service.time.monotonic", return_value=100.0):
-            assert await service.fixed_window_increment("auth-limit:key", 60) is None
-
-        assert service._available is False
-        assert service._next_reconnect_at == 105.0
+        assert await service.fixed_window_increment("auth-limit:key", 60) is None
+        assert await service.get("other-operation") == "still available"
 
     @pytest.mark.asyncio
     async def test_fixed_window_increment_returns_none_on_invalid_script_result(self):
@@ -325,13 +619,16 @@ class TestRedisServiceOperations:
         with patch.object(RedisService, "create", new=create):
             first = asyncio.create_task(service._reconnect_if_due())
             await create_started.wait()
-            second = asyncio.create_task(service._reconnect_if_due())
+            second = asyncio.create_task(service.zip_admission_fixed_window("rate", 60))
             await asyncio.sleep(0)
             second_finished_before_network = second.done()
             release_create.set()
-            await asyncio.gather(first, second)
+            await first
+            with pytest.raises(ZipAdmissionUnavailableError) as rejection:
+                await second
 
         assert second_finished_before_network is True
+        assert not rejection.value.confirmed_outage
         create.assert_awaited_once_with(settings)
 
     @pytest.mark.asyncio

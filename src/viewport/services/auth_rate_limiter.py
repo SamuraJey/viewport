@@ -1,10 +1,8 @@
 """Shared authentication rate limiting with a bounded local fallback."""
 
-import asyncio
 import hashlib
 import hmac
 import ipaddress
-import math
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -17,6 +15,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from viewport.auth_metrics import AUTH_RATE_LIMIT_DECISIONS
 from viewport.auth_utils import authsettings
+from viewport.services.fixed_window import FallbackWindowStore
 from viewport.services.redis_service import FixedWindowIncrement, RedisService, get_redis_service
 
 type IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
@@ -313,37 +312,6 @@ def hash_rate_limit_identity(kind: str, value: str, *, max_bytes: int = 256) -> 
     return hmac.new(authsettings.jwt_secret_key.encode("utf-8"), digest_input, hashlib.sha256).hexdigest()
 
 
-@dataclass
-class _FallbackEntry:
-    count: int
-    expires_at: float
-
-
-class _FallbackWindowStore:
-    def __init__(self, max_entries: int, *, clock: Callable[[], float] = time.monotonic):
-        self._max_entries = max_entries
-        self._clock = clock
-        self._entries: dict[str, _FallbackEntry] = {}
-        self._lock = asyncio.Lock()
-
-    async def increment(self, key: str, window_seconds: int) -> FixedWindowIncrement | None:
-        now = self._clock()
-        async with self._lock:
-            entry = self._entries.get(key)
-            if entry is not None and entry.expires_at <= now:
-                del self._entries[key]
-                entry = None
-            if entry is None:
-                if len(self._entries) >= self._max_entries:
-                    self._entries = {stored_key: item for stored_key, item in self._entries.items() if item.expires_at > now}
-                if len(self._entries) >= self._max_entries:
-                    return None
-                entry = _FallbackEntry(count=0, expires_at=now + window_seconds)
-                self._entries[key] = entry
-            entry.count += 1
-            return FixedWindowIncrement(entry.count, max(1, math.ceil(entry.expires_at - now)))
-
-
 class AuthRateLimiter:
     """Apply independent IP and account/share budgets before password hashing."""
 
@@ -357,7 +325,7 @@ class AuthRateLimiter:
         self.settings = settings or get_auth_rate_limit_settings()
         self._redis_service_override = redis_service
         self._trusted_proxy_networks = parse_trusted_proxy_cidrs(self.settings.trusted_proxy_cidrs)
-        self._fallback = _FallbackWindowStore(self.settings.fallback_max_entries, clock=clock)
+        self._fallback = FallbackWindowStore(self.settings.fallback_max_entries, clock=clock)
 
     async def decide(
         self,

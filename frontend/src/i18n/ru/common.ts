@@ -17,6 +17,7 @@ export default {
   'Authentication required. Please sign in to continue.': 'Для продолжения войдите в аккаунт.',
   'Bad gateway. The server is temporarily unavailable.': 'Сервер временно недоступен.',
   Cancel: 'Отмена',
+  'Cancel download': 'Отменить скачивание',
   'Cannot decode preview': 'Не удалось открыть предпросмотр',
   'Cannot resize file type: {fileType}': 'Нельзя изменить файл этого типа: {fileType}',
   'Cannot upload empty file': 'Нельзя загрузить пустой файл',
@@ -77,6 +78,8 @@ export default {
   'Invalid request. Please check your input and try again.':
     'Некорректный запрос. Проверьте введённые данные и попробуйте ещё раз.',
   'JPEG · up to 2048 px · sRGB': 'JPEG · до 2048 пикселей · sRGB',
+  'Keep this dialog open. The download will start automatically.':
+    'Не закрывайте это окно. Скачивание начнётся автоматически.',
   Language: 'Язык',
   'Loading download estimate': 'Расчёт объёма скачивания',
   'Loading download estimate…': 'Расчёт объёма скачивания…',
@@ -160,6 +163,8 @@ export default {
     'Страницы не существует или её переместили.',
   'The request took too long to complete.': 'Запрос выполнялся слишком долго.',
   'The requested resource was not found.': 'Запрошенный ресурс не найден.',
+  'The ZIP wait timed out. Try downloading again.':
+    'Время ожидания архива истекло. Попробуйте скачать его ещё раз.',
   Today: 'Сегодня',
   'Too many requests. Please wait a moment and try again.':
     'Слишком много запросов. Подождите немного и попробуйте ещё раз.',
@@ -173,6 +178,7 @@ export default {
   'Upload cancelled': 'Загрузка отменена',
   'Upload failed': 'Не удалось загрузить',
   'Videos are included at their original quality': 'Видео скачиваются в исходном качестве',
+  'Waiting for ZIP…': 'Ожидание архива…',
   Workspace: 'Рабочее пространство',
   'Workspace navigation': 'Навигация по рабочему пространству',
   Year: 'Год',
@@ -180,6 +186,11 @@ export default {
   "You don't have permission to perform this action.": 'У вас нет разрешения на это действие.',
   "You're currently offline. Some features may not work properly.":
     'Нет подключения к сети. Некоторые функции могут быть недоступны.',
+  'Your ZIP could not start. Try downloading again.':
+    'Не удалось начать скачивание архива. Попробуйте скачать его ещё раз.',
+  'Your ZIP is in line.': 'Архив в очереди.',
   'Your storage': 'Хранилище',
   'Your studio': 'Ваша студия',
+  'ZIP downloads are busy. Please wait and try again.':
+    'Сервис скачивания архивов занят. Подождите и попробуйте ещё раз.',
 };

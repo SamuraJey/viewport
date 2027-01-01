@@ -13,11 +13,12 @@ All services are initialized during application startup via the lifespan context
 import logging
 from collections.abc import AsyncGenerator
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from viewport.models.db import get_db
 from viewport.repositories.appearance_repository import AppearanceRepository
+from viewport.repositories.downloads import DownloadRepository
 from viewport.repositories.gallery_repository import GalleryRepository
 from viewport.repositories.project_repository import ProjectRepository
 from viewport.repositories.selection_repository import SelectionRepository
@@ -26,6 +27,7 @@ from viewport.repositories.user_repository import UserRepository
 from viewport.s3_service import AsyncS3Client
 from viewport.services.presigned_cache import PresignedUrlCacheService, get_presigned_cache_service
 from viewport.services.redis_service import RedisService, get_redis_service
+from viewport.services.zip_admission import ZipAdmission
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,15 @@ _s3_client_instance: AsyncS3Client | None = None
 
 def get_appearance_repository(db: AsyncSession = Depends(get_db, scope="function")) -> AppearanceRepository:
     return AppearanceRepository(db)
+
+
+def get_download_repository(db: AsyncSession = Depends(get_db, scope="function")) -> DownloadRepository:
+    return DownloadRepository(db)
+
+
+async def get_zip_admission(request: Request) -> ZipAdmission:
+    admission: ZipAdmission = request.app.state.zip_admission
+    return admission
 
 
 def get_gallery_repository(db: AsyncSession = Depends(get_db, scope="function")) -> GalleryRepository:

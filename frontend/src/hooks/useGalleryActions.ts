@@ -6,12 +6,13 @@ import { shareLinkService } from '../services/shareLinkService';
 import { useConfirmation } from '../features/confirmation/useConfirmation';
 import { useErrorHandler } from './useErrorHandler';
 import { useModal } from './useModal';
+import { isDemoModeEnabled } from '../lib/demoMode';
 import { apiErrorFeedback, handleApiError, localizeError, type ErrorFeedback } from '../lib/errorHandling';
 import { toast } from 'sonner';
 import { OwnerGalleryPageCache } from '../features/gallery-management/ownerGalleryPageCache';
 import type { AppearanceDraft } from '../types/appearance';
 import type { PhotoRotationResponse } from '../types/photo';
-import type { DownloadOptions } from '../types/download';
+import type { DownloadOptions, ZipWait } from '../types/download';
 import type {
   GalleryDetail,
   GalleryPhotoSortBy,
@@ -363,15 +364,16 @@ export const useGalleryActions = ({
     }, 400);
   }, []);
 
-  const handleDownloadGallery = useCallback(async (options: DownloadOptions) => {
+  const handleDownloadGallery = useCallback(async (options: DownloadOptions, wait: ZipWait) => {
     setIsDownloadingZip(true);
     clearError();
     setActionInfo('');
 
     try {
-      await photoService.downloadGalleryZip(galleryId, options);
+      await photoService.downloadGalleryZip(galleryId, options, wait);
       toast.success(t('Download started'));
     } catch (err) {
+      if (!isDemoModeEnabled()) throw err; // The chooser owns feedback for queued downloads.
       handleError(err, { redirect: false });
       toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
       throw err;
@@ -431,7 +433,7 @@ export const useGalleryActions = ({
     requestPublicationConfirmRef.current = handleRequestPublicationConfirm;
   }, [handleRequestPublicationConfirm]);
 
-  const handleDownloadSelectedPhotos = useCallback(async (selectedIds: Set<string>, options: DownloadOptions) => {
+  const handleDownloadSelectedPhotos = useCallback(async (selectedIds: Set<string>, options: DownloadOptions, wait: ZipWait) => {
     if (selectedIds.size === 0) {
       return;
     }
@@ -441,9 +443,10 @@ export const useGalleryActions = ({
     setActionInfo('');
 
     try {
-      await photoService.downloadSelectedPhotosZip(galleryId, Array.from(selectedIds), options);
+      await photoService.downloadSelectedPhotosZip(galleryId, Array.from(selectedIds), options, wait);
       toast.success(t('Download started'));
     } catch (err) {
+      if (!isDemoModeEnabled()) throw err;
       handleError(err, { redirect: false });
       toast.error(translateKnownMessage(handleApiError(err).message, 'An unexpected error occurred.'));
       throw err;

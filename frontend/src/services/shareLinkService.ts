@@ -1,7 +1,8 @@
 import { api, publicApi } from '../lib/api';
 import { isDemoModeEnabled } from '../lib/demoMode';
 import { getDemoService } from './demoService';
-import type { DownloadEstimate, DownloadOptions } from '../types/download';
+import type { DownloadEstimate, DownloadOptions, ZipWait } from '../types/download';
+import { withZipAdmission } from './zipAdmission';
 import type {
   ShareLink,
   ShareLinkAnalyticsResponse,
@@ -68,6 +69,16 @@ const triggerBrowserDownload = (path: string): void => {
 const downloadPublicShare = async (path: string): Promise<void> => {
   await publicApi.head(path, { headers: {} });
   triggerBrowserDownload(path);
+};
+
+const downloadPublicZip = async (path: string, wait: ZipWait): Promise<void> => {
+  await withZipAdmission(wait, async (id, cancel, signal) => {
+    const response = await publicApi.head(
+      `${path}&zip_wait_id=${id}${cancel ? '&zip_cancel=true' : ''}`,
+      { headers: {}, signal },
+    );
+    return response.headers['x-zip-queue'] === 'local';
+  }, (id) => triggerBrowserDownload(id ? `${path}&zip_wait_id=${id}` : path));
 };
 
 const downloadOwnerExport = async (path: string, fallbackFilename: string): Promise<void> => {
@@ -485,25 +496,28 @@ const estimateSharedPhotoDownload = async (
 const downloadSharedGalleryZip = async (
   shareId: string,
   options: DownloadOptions,
+  wait: ZipWait,
 ): Promise<void> => {
   if (isDemoModeEnabled()) {
     await getDemoService().downloadSharedGalleryZip(shareId, options);
     return;
   }
-  await downloadPublicShare(`/s/${shareId}/download/all?${downloadQuery(options, true)}`);
+  await downloadPublicZip(`/s/${shareId}/download/all?${downloadQuery(options, true)}`, wait);
 };
 
 const downloadSharedProjectGalleryZip = async (
   shareId: string,
   galleryId: string,
   options: DownloadOptions,
+  wait: ZipWait,
 ): Promise<void> => {
   if (isDemoModeEnabled()) {
     await getDemoService().downloadSharedProjectGalleryZip(shareId, galleryId, options);
     return;
   }
-  await downloadPublicShare(
+  await downloadPublicZip(
     `/s/${shareId}/galleries/${galleryId}/download/all?${downloadQuery(options, true)}`,
+    wait,
   );
 };
 

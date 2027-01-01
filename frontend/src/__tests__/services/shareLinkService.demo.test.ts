@@ -17,6 +17,7 @@ const readBlob = (blob: Blob): Promise<string> => new Promise((resolve, reject) 
 });
 
 const options = { quality: 'publication', includeVideos: false } as const;
+const wait = { signal: new AbortController().signal, onWaiting: () => {} };
 
 describe('shareLinkService demo', () => {
   beforeEach(() => { vi.clearAllMocks(); });
@@ -54,7 +55,7 @@ describe('shareLinkService demo', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       filename = this.download;
     });
-    await shareLinkService.downloadSharedGalleryZip(link.id, options);
+    await shareLinkService.downloadSharedGalleryZip(link.id, options, wait);
     expect(filename).toMatch(/_publication\.txt$/);
     expect(manifest).not.toBeNull();
     const content = await readBlob(manifest!);
@@ -68,7 +69,7 @@ describe('shareLinkService demo', () => {
 
   it('rejects a gallery outside the project share rather than bypassing membership', async () => {
     await expect(shareLinkService.downloadSharedProjectGalleryZip(
-      'sp-demo-project-porto', 'demo-gallery-fashion', options,
+      'sp-demo-project-porto', 'demo-gallery-fashion', options, wait,
     )).rejects.toMatchObject({ statusCode: 404 });
     await expect(shareLinkService.estimateSharedProjectGalleryDownload(
       'sp-demo-project-porto', 'demo-gallery-fashion', true,

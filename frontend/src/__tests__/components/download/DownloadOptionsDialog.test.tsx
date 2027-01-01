@@ -1,11 +1,12 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import { DownloadOptionsDialog } from '../../../components/download/DownloadOptionsDialog';
 import { changeLocale } from '../../../i18n';
 import { ApiError } from '../../../lib/errorHandling';
-import type { DownloadEstimate } from '../../../types/download';
+import type { DownloadEstimate, DownloadOptions, ZipWait } from '../../../types/download';
+import { AxiosError, AxiosHeaders } from 'axios';
 
 const ready: DownloadEstimate = {
   image_count: 2, video_count: 1, available_video_count: 1,
@@ -39,7 +40,7 @@ describe('DownloadOptionsDialog', () => {
     expect(screen.getAllByText(/Approx\./)).toHaveLength(2);
     await user.click(screen.getByRole('radio', { name: /For publishing/ }));
     await user.click(screen.getByRole('button', { name: 'Download' }));
-    expect(input.onDownload).toHaveBeenCalledWith({ quality: 'publication', includeVideos: true });
+    expect(input.onDownload).toHaveBeenCalledWith({ quality: 'publication', includeVideos: true }, expect.anything());
     await waitFor(() => expect(input.onClose).toHaveBeenCalledTimes(1));
   });
 
@@ -118,6 +119,45 @@ describe('DownloadOptionsDialog', () => {
     await waitFor(() => expect(input.onClose).toHaveBeenCalledTimes(1));
   });
 
+  it('announces a queued ZIP and keeps the confirmation locked until it starts', async () => {
+    const user = userEvent.setup();
+    const finish = Promise.withResolvers<void>();
+    const input = props({ onDownload: vi.fn((_options: DownloadOptions, wait: ZipWait) => {
+      wait.onWaiting();
+      return finish.promise;
+    }) });
+    render(<DownloadOptionsDialog {...input} />);
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Download' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Your ZIP is in line.');
+    expect(screen.getByRole('status')).toHaveTextContent('The download will start automatically.');
+    const confirm = screen.getByRole('button', { name: 'Waiting for ZIP…' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(input.onDownload).toHaveBeenCalledTimes(1);
+    await act(async () => finish.resolve());
+    expect(input.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a waiting ZIP immediately and ignores a late completion', async () => {
+    const user = userEvent.setup();
+    const finish = Promise.withResolvers<void>();
+    let signal!: AbortSignal;
+    const input = props({ onDownload: vi.fn((_options: DownloadOptions, wait: ZipWait) => {
+      signal = wait.signal;
+      wait.onWaiting();
+      return finish.promise;
+    }) });
+    render(<DownloadOptionsDialog {...input} />);
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Download' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel download' }));
+    expect(signal.aborted).toBe(true);
+    expect(input.onClose).toHaveBeenCalledTimes(1);
+    await act(async () => finish.resolve());
+    expect(input.onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('relocalizes an existing estimate failure without retrying the estimate', async () => {
     const loadEstimate = vi.fn().mockRejectedValueOnce(new ApiError(429, 'Too many authentication attempts'));
     render(<DownloadOptionsDialog {...props({ loadEstimate })} />);
@@ -126,6 +166,30 @@ describe('DownloadOptionsDialog', () => {
       await act(() => changeLocale('ru-RU'));
       expect(screen.getByRole('alert')).toHaveTextContent('Слишком много попыток. Подождите немного и попробуйте снова.');
       expect(loadEstimate).toHaveBeenCalledExactlyOnceWith(true);
+    } finally {
+      await act(() => changeLocale('en-US'));
+    }
+  });
+
+  it.each([
+    { data: '', english: 'ZIP downloads are busy. Please wait and try again.' },
+    { data: { detail: 'Archive capacity is temporarily reserved.' }, english: 'Archive capacity is temporarily reserved.' },
+  ])('shows the ZIP 503 detail or fallback and localizes the wait without retrying ($english)', async ({ data, english }) => {
+    const busy = new AxiosError('Request failed with status code 503', undefined, undefined, undefined, {
+      status: 503, data, headers: AxiosHeaders.from({ 'retry-after': '7' }),
+    } as never);
+    const onDownload = vi.fn().mockRejectedValueOnce(busy);
+    const user = userEvent.setup();
+    render(<DownloadOptionsDialog {...props({ onDownload })} />);
+    try {
+      await loaded();
+      await user.click(screen.getByRole('button', { name: 'Download' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(english);
+      expect(screen.getByRole('alert')).toHaveTextContent('Wait at least 7 seconds before trying again.');
+      await act(() => changeLocale('ru-RU'));
+      expect(screen.getByRole('alert')).toHaveTextContent('Сервис скачивания архивов занят.');
+      expect(screen.getByRole('alert')).toHaveTextContent('Подождите хотя бы 7 секунд перед следующей попыткой.');
+      expect(onDownload).toHaveBeenCalledOnce();
     } finally {
       await act(() => changeLocale('en-US'));
     }

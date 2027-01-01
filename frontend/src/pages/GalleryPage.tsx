@@ -18,7 +18,7 @@ import { useModal } from '../hooks/useModal';
 import { DownloadOptionsDialog } from '../components/download/DownloadOptionsDialog';
 import { photoService } from '../services/photoService';
 import { isDemoModeEnabled } from '../lib/demoMode';
-import type { DownloadOptions } from '../types/download';
+import type { DownloadOptions, ZipWait } from '../types/download';
 import { usePhotoRotation } from '../hooks/usePhotoRotation';
 import { useRotationPreviews } from '../hooks/useRotationPreviews';
 import { canRotatePhoto, isRotationPending, normalizeRotation } from '../lib/photoRotation';
@@ -585,13 +585,13 @@ export const GalleryPage = () => {
     return photoService.estimateGalleryDownload(galleryId, includeVideos);
   }, [downloadTarget, galleryId]);
 
-  const executeDownload = useCallback(async (options: DownloadOptions) => {
+  const executeDownload = useCallback(async (options: DownloadOptions, wait: ZipWait) => {
     if (!downloadTarget || downloadTarget.galleryId !== currentGalleryId.current)
       throw new Error('Download target is no longer available');
     if (downloadTarget.kind === 'photo') return handleDownloadPhoto(downloadTarget.photoId, options);
     if (downloadTarget.kind === 'selected')
-      return handleDownloadSelectedPhotos(new Set(downloadTarget.photoIds), options);
-    return handleDownloadGallery(options);
+      return handleDownloadSelectedPhotos(new Set(downloadTarget.photoIds), options, wait);
+    return handleDownloadGallery(options, wait);
   }, [downloadTarget, handleDownloadPhoto, handleDownloadSelectedPhotos, handleDownloadGallery]);
 
   // Derived state
@@ -1439,7 +1439,8 @@ export const GalleryPage = () => {
         )}
 
         <DownloadOptionsDialog
-          open={downloadModal.isOpen}
+          key={`${routeProjectId}|${galleryId}`}
+          open={downloadModal.isOpen && downloadTarget?.galleryId === galleryId}
           title={downloadTarget?.kind === 'photo' ? t('Download photo') : t('Download photos')}
           isArchive={downloadTarget?.kind !== 'photo'}
           onClose={closeDownload}
