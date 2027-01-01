@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { isDemoModeEnabled } from '../../lib/demoMode';
 import { useAuthStore } from '../../stores/authStore';
 import { MAX_UPLOAD_FILE_SIZE_BYTES, MAX_UPLOAD_FILE_SIZE_MB } from '../../constants/upload';
-import type { UploadPreparedFile } from '../../types';
+import type { ConfirmPhotoUploadItem, PhotoUploadProgress, UploadPreparedFile } from '../../types';
 import type { DownloadEstimate, DownloadOptions } from '../../types/download';
 import { AxiosError, AxiosHeaders } from 'axios';
 
@@ -31,7 +31,7 @@ vi.mock('../../lib/api', () => ({
 }));
 
 type XhrBehavior =
-  | { type: 'load'; status?: number; statusText?: string; progress?: number }
+  | { type: 'load'; status?: number; statusText?: string; progress?: number; body?: string }
   | { type: 'error' }
   | { type: 'timeout' }
   | { type: 'manual'; status?: number };
@@ -41,6 +41,7 @@ class MockXMLHttpRequest {
   static instances: MockXMLHttpRequest[] = [];
 
   status = 200;
+  responseText = '';
   statusText = 'OK';
   method = '';
   url = '';
@@ -111,6 +112,7 @@ class MockXMLHttpRequest {
 
     if (behavior.type === 'load') {
       this.status = behavior.status ?? 200;
+      this.responseText = behavior.body ?? '';
       this.statusText = behavior.statusText ?? 'OK';
       (this.listeners.load ?? []).forEach((cb) => cb());
       return;
@@ -134,6 +136,17 @@ class MockXMLHttpRequest {
     (this.listeners.abort ?? []).forEach((cb) => cb());
   }
 }
+
+const confirmReply = ({ items }: { items: ConfirmPhotoUploadItem[] }) => ({
+  headers: {}, data: { items: items.map(({ photo_id, success }) => ({ photo_id, success, ...(success ? {} : { error: 'upload_failed' }) })) },
+});
+
+const signedImage = (filename: string, url = filename) => ({
+  filename, photo_id: `id:${filename}`, file_size: 100, success: true,
+  presigned_data: { url: `https://s3/${url}`, headers: {} }, expires_in: 900,
+});
+
+const imageQueue = (length: number) => Array.from({ length }, (_, index) => createFile(`${index + 1}.jpg`, 100));
 
 const createFile = (name: string, size: number, type = 'image/jpeg'): UploadPreparedFile => {
   const data = new Uint8Array(size);
@@ -464,6 +477,7 @@ describe('photoService', () => {
             filename: 'photo.jpg',
             file_size: 1024,
             content_type: 'image/jpeg',
+            client_upload_id: expect.any(String),
           },
         ],
       },
@@ -482,7 +496,7 @@ describe('photoService', () => {
     const fileA = createFile('a.jpg', 2000);
     const fileB = createFile('b.jpg', 3000);
 
-    vi.mocked(api.post).mockImplementation((url) => {
+    vi.mocked(api.post).mockImplementation((url, body) => {
       if (url === '/galleries/gallery-1/photos/batch-presigned') {
         return Promise.resolve({
           data: {
@@ -511,7 +525,7 @@ describe('photoService', () => {
       }
 
       if (url === '/galleries/gallery-1/photos/batch-confirm') {
-        return Promise.resolve({ data: {} } as any);
+        return Promise.resolve(confirmReply(body));
       }
 
       return Promise.reject(new Error('Unexpected url'));
@@ -541,13 +555,13 @@ describe('photoService', () => {
       failedCount: 0,
     });
     const snapshots = progressSpy.mock.calls.map(([progress]) => progress);
-    expect(snapshots[0].files['a.jpg'].status).toBe('uploading');
     expect(snapshots[0].files['b.jpg'].status).toBe('queued');
+    expect(snapshots.some((snapshot) => snapshot.files['a.jpg'].status === 'confirming' && snapshot.successCount === 0)).toBe(true);
     expect(lastProgress.files['a.jpg'].status).toBe('success');
     expect(lastProgress.files['b.jpg'].status).toBe('success');
     const unchangedIndex = snapshots.findIndex(
       (snapshot) =>
-        snapshot.changedFilenames.length === 1 && snapshot.changedFilenames[0] === 'b.jpg',
+        snapshot.files['b.jpg'].status === 'confirming' && snapshot.changedFilenames.length === 1,
     );
     expect(unchangedIndex).toBeGreaterThan(0);
     expect(snapshots[unchangedIndex].files['a.jpg']).toBe(
@@ -574,7 +588,7 @@ describe('photoService', () => {
       createFile(`photo-${index + 1}.jpg`, 1024),
     );
 
-    vi.mocked(api.post).mockImplementation((url) => {
+    vi.mocked(api.post).mockImplementation((url, body) => {
       if (url === '/galleries/gallery-1/photos/batch-presigned') {
         return Promise.resolve({
           data: {
@@ -592,7 +606,7 @@ describe('photoService', () => {
       }
 
       if (url === '/galleries/gallery-1/photos/batch-confirm') {
-        return Promise.resolve({ data: {} } as any);
+        return Promise.resolve(confirmReply(body));
       }
 
       return Promise.reject(new Error('Unexpected url'));
@@ -633,7 +647,7 @@ describe('photoService', () => {
     const fileB = createFile('b.jpg', 3000);
     const controller = new AbortController();
 
-    vi.mocked(api.post).mockImplementation((url) => {
+    vi.mocked(api.post).mockImplementation((url, body) => {
       if (url === '/galleries/gallery-1/photos/batch-presigned') {
         return Promise.resolve({
           data: {
@@ -662,7 +676,7 @@ describe('photoService', () => {
       }
 
       if (url === '/galleries/gallery-1/photos/batch-confirm') {
-        return Promise.resolve({ data: {} } as any);
+        return Promise.resolve(confirmReply(body));
       }
 
       return Promise.reject(new Error('Unexpected url'));
@@ -690,16 +704,10 @@ describe('photoService', () => {
       successful_uploads: 1,
       failed_uploads: 0,
     });
-    expect(api.post).toHaveBeenCalledWith(
-      '/galleries/gallery-1/photos/batch-confirm',
-      {
-        items: [
-          { photo_id: 'photo-a', success: true },
-          { photo_id: 'photo-b', success: false },
-        ],
-      },
-      { signal: undefined },
-    );
+    expect(vi.mocked(api.post).mock.calls.filter(([url]) => url.endsWith('/batch-confirm'))
+      .flatMap(([, body]) => body.items)).toEqual([
+      { photo_id: 'photo-a', success: true }, { photo_id: 'photo-b', success: false },
+    ]);
   });
 
   it.each(['image', 'video'] as const)(
@@ -715,18 +723,13 @@ describe('photoService', () => {
       if (media === 'video') {
         mockMultipartUploadApi(file.filename, 1, 100);
       } else {
-        vi.mocked(api.post).mockResolvedValue({
-          data: {
-            items: [
-              {
-                filename: file.filename,
-                success: true,
-                photo_id: 'photo-1',
-                presigned_data: { url: 'https://s3/upload', headers: {} },
-              },
-            ],
-          },
-        } as any);
+        vi.mocked(api.post).mockImplementation(async (url, body) => {
+          if (url.endsWith('/batch-confirm')) return confirmReply(body);
+          return { headers: {}, data: { items: [{
+            filename: file.filename, success: true, photo_id: 'photo-1',
+            presigned_data: { url: 'https://s3/upload', headers: {} },
+          }] } };
+        });
       }
       MockXMLHttpRequest.sendQueue = [{ type: 'error' }];
       const upload = photoService.uploadPhotosPresigned(
@@ -758,7 +761,7 @@ describe('photoService', () => {
       const confirmation = new Promise<void>((resolve) => {
         finishConfirmation = resolve;
       });
-      vi.mocked(api.post).mockImplementation((url) => {
+      vi.mocked(api.post).mockImplementation((url, body) => {
         if (String(url).endsWith('/batch-presigned')) {
           return Promise.resolve({
             data: {
@@ -774,7 +777,7 @@ describe('photoService', () => {
           } as any);
         }
         if (abortBeforeConfirmation) controller.abort();
-        return confirmation.then(() => ({ data: {} }) as any);
+        return confirmation.then(() => confirmReply(body));
       });
       const upload = photoService.uploadPhotosPresigned(
         'gallery-1',
@@ -790,7 +793,7 @@ describe('photoService', () => {
         ),
       );
       controller.abort();
-      await expect(upload).resolves.toMatchObject({ successful_uploads: 1, total_files: 1 });
+      await expect(upload).resolves.toMatchObject({ successful_uploads: 0, total_files: 0 });
       // Cleanup remains live even though the upload promise has settled.
       finishConfirmation();
       await confirmation;
@@ -850,7 +853,7 @@ describe('photoService', () => {
 
     const file = createFile('retry.jpg', 1024);
 
-    vi.mocked(api.post).mockImplementation((url) => {
+    vi.mocked(api.post).mockImplementation((url, body) => {
       if (url === '/galleries/gallery-1/photos/batch-presigned') {
         return Promise.resolve({
           data: {
@@ -870,7 +873,7 @@ describe('photoService', () => {
       }
 
       if (url === '/galleries/gallery-1/photos/batch-confirm') {
-        return Promise.resolve({ data: {} } as any);
+        return Promise.resolve(confirmReply(body));
       }
 
       return Promise.reject(new Error('Unexpected url'));
@@ -977,7 +980,7 @@ describe('photoService', () => {
       presigned_expires_at: Date.now() + 3_600_000,
     };
 
-    vi.mocked(api.post).mockImplementation((url) => {
+    vi.mocked(api.post).mockImplementation((url, body) => {
       if (url === '/galleries/gallery-1/photos/batch-presigned') {
         return Promise.resolve({
           data: {
@@ -996,7 +999,7 @@ describe('photoService', () => {
         } as any);
       }
       if (url === '/galleries/gallery-1/photos/batch-confirm') {
-        return Promise.resolve({ data: {} } as any);
+        return Promise.resolve(confirmReply(body));
       }
       return Promise.reject(new Error(`Unexpected url: ${url}`));
     });
@@ -1060,6 +1063,351 @@ describe('photoService', () => {
       },
       { signal: undefined },
     );
+  });
+
+  it('keeps a 1000-photo queue fed despite 2s signing latency and counts only accepted IDs', async () => {
+    vi.useFakeTimers();
+    const files = imageQueue(1000);
+    const accepted = new Set<string>();
+    let signing = 0;
+    let maxSigning = 0;
+    let maxConfirmBatch = 0;
+    let maxPresignBatch = 0;
+    let latest: PhotoUploadProgress | undefined;
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url.endsWith('/batch-confirm')) {
+        maxConfirmBatch = Math.max(maxConfirmBatch, body.items.length);
+        return { headers: {}, data: { items: body.items.map(({ photo_id }: ConfirmPhotoUploadItem) => {
+          const success = photo_id !== 'id:99.jpg';
+          if (success) accepted.add(photo_id);
+          return { photo_id, success, error: success ? undefined : 'Photo not found' };
+        }) } };
+      }
+      maxPresignBatch = Math.max(maxPresignBatch, body.files.length);
+      maxSigning = Math.max(maxSigning, ++signing);
+      await new Promise<void>((resolve) => setTimeout(resolve, 2000));
+      signing--;
+      return { headers: {}, data: { items: body.files.map(({ filename }: UploadPreparedFile) => signedImage(filename)) } };
+    });
+    const send = MockXMLHttpRequest.prototype.send;
+    vi.spyOn(MockXMLHttpRequest.prototype, 'send').mockImplementation(function (this: MockXMLHttpRequest, file) {
+      MockXMLHttpRequest.sendQueue.push({ type: 'manual' });
+      send.call(this, file);
+      setTimeout(() => this.respond(), 300);
+    });
+    const upload = photoService.uploadPhotosPresigned('gallery-1', files, (progress) => { latest = progress; });
+    await vi.runAllTimersAsync();
+    const result = await upload;
+    expect(maxSigning).toBe(1);
+    expect(maxConfirmBatch).toBeLessThanOrEqual(100);
+    expect(maxPresignBatch).toBeLessThanOrEqual(50);
+    expect(result.successful_uploads).toBe(999);
+    expect(result.failed_uploads).toBe(1);
+    expect(result.successful_uploads).toBe(accepted.size);
+    expect(latest).toMatchObject({ transferredFiles: 1000, confirmedFiles: 999, percentage: 100, etaSeconds: 0 });
+    // Four slots wait for the first 2s response; subsequent refills should
+    // overlap transfers rather than costing ~8s of worker time each.
+    expect(latest?.idleWorkerMs).toBeLessThan(18_000);
+  });
+
+  it('starts photo 51 while photo 50 is still stuck and confirms before queue completion', async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url.endsWith('/batch-confirm')) return confirmReply(body);
+      const items = body.files.map(({ filename }: UploadPreparedFile) => signedImage(filename));
+      return { headers: {}, data: { items } };
+    });
+    const send = MockXMLHttpRequest.prototype.send;
+    vi.spyOn(MockXMLHttpRequest.prototype, 'send').mockImplementation(function (this: MockXMLHttpRequest, file) {
+      if (file.name === '50.jpg') MockXMLHttpRequest.sendQueue.push({ type: 'manual' });
+      send.call(this, file);
+    });
+    const upload = photoService.uploadPhotosPresigned('gallery-1', imageQueue(51));
+    await vi.advanceTimersByTimeAsync(2000);
+    const stuck = MockXMLHttpRequest.instances.find(({ url }) => url.endsWith('/50.jpg'));
+    expect(stuck?.pendingBehavior).toBeDefined();
+    expect(MockXMLHttpRequest.instances.some(({ url }) => url.endsWith('/51.jpg'))).toBe(true);
+    expect(vi.mocked(api.post).mock.calls.some(([url, body]) =>
+      url.endsWith('/batch-confirm') && body.items.some(({ photo_id }: ConfirmPhotoUploadItem) => photo_id === 'id:51.jpg'))).toBe(true);
+    stuck?.respond();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 51 });
+  });
+
+  it('does not exhaust attempts across a 30s offline stall and resumes the same image', async () => {
+    vi.useFakeTimers();
+    let paused = false;
+    let resume!: () => void;
+    vi.mocked(api.post).mockImplementation(async (url, body) => url.endsWith('/batch-confirm')
+      ? confirmReply(body) : { headers: {}, data: { items: [signedImage('offline.jpg')] } });
+    MockXMLHttpRequest.sendQueue = [{ type: 'manual' }];
+    const file = createFile('offline.jpg', 100);
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [file], undefined, undefined, {
+      paused: () => paused,
+      waitUntilResumed: () => new Promise((resolve) => { resume = resolve; }),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    paused = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(MockXMLHttpRequest.instances).toHaveLength(1);
+    expect(MockXMLHttpRequest.instances[0].aborted).toBe(true);
+    expect(file.transferred).toBeUndefined();
+    paused = false;
+    resume();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 1 });
+    expect(MockXMLHttpRequest.instances.map(({ url }) => url)).toEqual(['https://s3/offline.jpg', 'https://s3/offline.jpg']);
+  });
+
+  it('replays lost image presign and confirmation responses but transfers only once', async () => {
+    vi.useFakeTimers();
+    const file = createFile('lost.jpg', 100);
+    const clientIds: string[] = [];
+    const confirmations: ConfirmPhotoUploadItem[][] = [];
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url.endsWith('/batch-confirm')) {
+        confirmations.push(body.items);
+        if (confirmations.length === 1) throw new Error('response lost after acceptance');
+        return confirmReply(body);
+      }
+      clientIds.push(body.files[0].client_upload_id);
+      if (clientIds.length === 1) throw new Error('response lost after reservation');
+      return { headers: {}, data: { items: [signedImage(file.filename)] } };
+    });
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [file]);
+    await vi.runAllTimersAsync();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 1 });
+    expect(clientIds).toEqual([file.client_upload_id, file.client_upload_id]);
+    expect(confirmations).toEqual(Array.from({ length: 2 }, () => [{ photo_id: 'id:lost.jpg', success: true }]));
+    expect(MockXMLHttpRequest.instances).toHaveLength(1);
+  });
+
+  it('keeps uncertain transfers for confirm-only manual retries but clears a definitively lost photo', async () => {
+    vi.useFakeTimers();
+    const file = createFile('checkpoint.jpg', 100);
+    let mode: 'missing-response-item' | 'missing-photo' | 'accepted' = 'missing-response-item';
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (!url.endsWith('/batch-confirm')) return { headers: {}, data: { items: [signedImage(file.filename)] } };
+      if (mode === 'accepted') return confirmReply(body);
+      return { headers: {}, data: { items: mode === 'missing-photo'
+        ? [{ photo_id: 'id:checkpoint.jpg', success: false, error: 'Photo not found' }] : [] } };
+    });
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [file]);
+    await vi.runAllTimersAsync();
+    await expect(upload).resolves.toMatchObject({ failed_uploads: 1 });
+    expect(file).toMatchObject({ transferred: true, photo_id: 'id:checkpoint.jpg' });
+    mode = 'missing-photo';
+    await expect(photoService.retryFailedUploads('gallery-1', [file])).resolves.toMatchObject({ failed_uploads: 1 });
+    expect(file.transferred).toBeUndefined();
+    expect(file.client_upload_id).toBeUndefined();
+    expect(MockXMLHttpRequest.instances).toHaveLength(1);
+    mode = 'accepted';
+    await expect(photoService.retryFailedUploads('gallery-1', [file])).resolves.toMatchObject({ successful_uploads: 1 });
+    expect(MockXMLHttpRequest.instances).toHaveLength(2);
+    expect(file.accepted).toBe(true);
+  });
+
+  it('refreshes an explicitly expired URL just in time under the same client ID', async () => {
+    vi.useFakeTimers();
+    const file = createFile('expiry.jpg', 100);
+    const clientIds: string[] = [];
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url.endsWith('/batch-confirm')) return confirmReply(body);
+      clientIds.push(body.files[0].client_upload_id);
+      return { headers: {}, data: { items: [signedImage(file.filename, `url-${clientIds.length}`)] } };
+    });
+    MockXMLHttpRequest.sendQueue = [{ type: 'load', status: 403, body: '<Code>RequestExpired</Code>' }];
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [file]);
+    await vi.runAllTimersAsync();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 1 });
+    expect(clientIds).toEqual([file.client_upload_id, file.client_upload_id]);
+    expect(MockXMLHttpRequest.instances.map(({ url }) => url)).toEqual(['https://s3/url-1', 'https://s3/url-2']);
+  });
+
+  it('creates a new client ID once a restored reservation is definitively gone', async () => {
+    const staleId = crypto.randomUUID();
+    const file = { ...createFile('stale.jpg', 100), client_upload_id: staleId, photo_id: 'stale' };
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url.endsWith('/batch-confirm')) return confirmReply(body);
+      return { headers: {}, data: { items: [body.files[0].client_upload_id === staleId
+        ? { filename: file.filename, success: false, error: 'Upload intent is no longer available' }
+        : signedImage(file.filename)] } };
+    });
+    await expect(photoService.uploadPhotosPresigned('gallery-1', [file])).resolves.toMatchObject({ successful_uploads: 1 });
+    expect(file.client_upload_id).not.toBe(staleId);
+    expect(MockXMLHttpRequest.instances).toHaveLength(1);
+  });
+
+  it('renews a slow active PUT and confirms it during manual pause without resending the file', async () => {
+    vi.useFakeTimers();
+    const file = createFile('slow.jpg', 1000);
+    let paused = false;
+    let resume!: () => void;
+    const clientIds: string[] = [];
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url.endsWith('/batch-confirm')) return confirmReply(body);
+      clientIds.push(body.files[0].client_upload_id);
+      return { headers: {}, data: { items: [signedImage(file.filename)] } };
+    });
+    MockXMLHttpRequest.sendQueue = [{ type: 'manual' }];
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [file], undefined, undefined, {
+      paused: () => paused, offline: () => false,
+      waitUntilResumed: () => new Promise((resolve) => { resume = resolve; }),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    paused = true;
+    const xhr = MockXMLHttpRequest.instances[0];
+    for (let index = 1; index <= 25; index++) {
+      await vi.advanceTimersByTimeAsync(25_000);
+      xhr.uploadProgress?.({ loaded: index } as ProgressEvent);
+    }
+    expect(clientIds).toEqual([file.client_upload_id, file.client_upload_id]);
+    xhr.respond();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 1 });
+    expect(resume).toBeUndefined();
+    expect(MockXMLHttpRequest.instances).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('bounds transferred files awaiting replies while the confirmation connection stalls', async () => {
+    vi.useFakeTimers();
+    const files = imageQueue(220);
+    let reply: (() => void) | undefined;
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url.endsWith('/batch-confirm')) {
+        if (!reply) await new Promise<void>((resolve) => { reply = resolve; });
+        return confirmReply(body);
+      }
+      return { headers: {}, data: { items: body.files.map(({ filename }: UploadPreparedFile) => signedImage(filename)) } };
+    });
+    const upload = photoService.uploadPhotosPresigned('gallery-1', files);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(files.filter(({ transferred }) => transferred).length).toBeLessThanOrEqual(100);
+    expect(files.filter(({ transferred }) => transferred).length).toBeGreaterThan(10);
+    expect(reply).toBeDefined();
+    reply?.();
+    await vi.runAllTimersAsync();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 220 });
+  });
+
+  it('restores accepted photos without creating throughput or issuing any requests', async () => {
+    const files = imageQueue(800).map((file) => ({ ...file, photo_id: file.filename, accepted: true }));
+    const progress = vi.fn();
+    const result = await photoService.uploadPhotosPresigned('gallery-1', files, progress);
+    expect(result.successful_uploads).toBe(800);
+    expect(progress).toHaveBeenCalledTimes(1);
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({ bytesPerSecond: 0, confirmedFiles: 800 }));
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('cleans up unused reservations even when a prefetch response arrives after cancellation', async () => {
+    vi.useFakeTimers();
+    const files = imageQueue(70);
+    const released = new Set<string>();
+    const controller = new AbortController();
+    let signCalls = 0;
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url.endsWith('/batch-confirm')) {
+        for (const item of body.items) if (!item.success) released.add(item.photo_id);
+        return confirmReply(body);
+      }
+      if (++signCalls === 2) await new Promise<void>((resolve) => setTimeout(resolve, 2000));
+      return { headers: {}, data: { items: body.files.map(({ filename }: UploadPreparedFile) => signedImage(filename)) } };
+    });
+    const send = MockXMLHttpRequest.prototype.send;
+    vi.spyOn(MockXMLHttpRequest.prototype, 'send').mockImplementation(function (this: MockXMLHttpRequest, file) {
+      if (Number.parseInt(file.name) >= 35) MockXMLHttpRequest.sendQueue.push({ type: 'manual' });
+      send.call(this, file);
+    });
+    const upload = photoService.uploadPhotosPresigned('gallery-1', files, undefined, controller.signal);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(signCalls).toBe(2);
+    controller.abort();
+    await upload;
+    await vi.runAllTimersAsync();
+    expect(released).toEqual(new Set(files.slice(34).map(({ filename }) => `id:${filename}`)));
+    expect(MockXMLHttpRequest.instances.every((xhr) => !xhr.pendingBehavior || xhr.aborted)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([400, 413])('does not retry an unqualified %i PUT and releases the reservation', async (status) => {
+    const file = createFile('invalid-put.jpg', 100);
+    vi.mocked(api.post).mockImplementation(async (url, body) => url.endsWith('/batch-confirm')
+      ? confirmReply(body) : { headers: {}, data: { items: [signedImage(file.filename)] } });
+    MockXMLHttpRequest.sendQueue = [{ type: 'load', status }];
+    await expect(photoService.uploadPhotosPresigned('gallery-1', [file])).resolves.toMatchObject({ failed_uploads: 1 });
+    expect(MockXMLHttpRequest.instances).toHaveLength(1);
+    expect(file.photo_id).toBeUndefined();
+  });
+
+  it('stops signing on quota exhaustion and keeps the quota reason for all unsigned files', async () => {
+    const files = imageQueue(160);
+    vi.mocked(api.post).mockRejectedValue({ response: { status: 507 } });
+    const result = await photoService.uploadPhotosPresigned('gallery-1', files);
+    expect(result.failed_uploads).toBe(160);
+    expect(result.results.every(({ error }) => error === 'quota_exceeded')).toBe(true);
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(MockXMLHttpRequest.instances).toHaveLength(0);
+  });
+
+  it('discards known image reservations in bounded batches without cancelling transferred or accepted photos', async () => {
+    const endpoint = '/galleries/gallery-1/photos/batch-confirm';
+    const images = Array.from({ length: 101 }, (_, index) => ({
+      photo_id: `photo-${index}`, name: `${index}.jpg`, type: '', transferred: index % 2 === 0,
+    }));
+    vi.mocked(api.post).mockImplementation(async (_, body) => confirmReply(body));
+
+    await photoService.discardUploadSession('gallery-1', [
+      ...images,
+      { name: 'unknown.png', type: 'image/png' },
+      { name: 'video.mov', type: '', photo_id: 'video' },
+      { name: 'accepted.png', type: 'image/png', photo_id: 'accepted', accepted: true },
+    ]);
+
+    expect(vi.mocked(api.post).mock.calls.map(([url, body]) => [url, body.items])).toEqual(
+      [images.slice(0, 100), images.slice(100)].map((files) => [
+        endpoint, files.map(({ photo_id, transferred }) => ({ photo_id, success: transferred })),
+      ]),
+    );
+  });
+
+  it('retries the same discard decisions after a lost response and retries only missing per-ID replies', async () => {
+    vi.useFakeTimers();
+    const first = { photo_id: 'sent', success: true };
+    const second = { photo_id: 'unused', success: false };
+    vi.mocked(api.post)
+      .mockRejectedValueOnce(new Error('Network response lost'))
+      .mockResolvedValueOnce({ headers: {}, data: { items: [first] } })
+      .mockResolvedValueOnce({ headers: {}, data: { items: [{ ...second, error: 'not_found' }] } });
+
+    const discard = photoService.discardUploadSession('gallery-1', [
+      { name: 'sent.jpg', type: 'image/jpeg', photo_id: 'sent', transferred: true },
+      { name: 'unused.png', type: 'image/png', photo_id: 'unused' },
+    ]);
+    await vi.runAllTimersAsync();
+    await discard;
+
+    expect(vi.mocked(api.post).mock.calls.map(([, body]) => body.items)).toEqual([
+      [first, second], [first, second], [second],
+    ]);
+  });
+
+  it('rejects discard when confirmation remains ambiguous so the recovery session can be retained', async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.post).mockResolvedValue({ headers: {}, data: { items: [] } });
+    const discard = photoService.discardUploadSession('gallery-1', [
+      { name: 'uncertain.jpg', type: 'image/jpeg', photo_id: 'uncertain' },
+    ]);
+    await Promise.all([
+      expect(discard).rejects.toThrow('Upload confirmation could not be verified'),
+      vi.runAllTimersAsync(),
+    ]);
+  });
+
+  it('skips owner discard requests in demo mode', async () => {
+    vi.mocked(isDemoModeEnabled).mockReturnValue(true);
+    await photoService.discardUploadSession('gallery-1', [
+      { name: 'demo.jpg', type: 'image/jpeg', photo_id: 'demo' },
+    ]);
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it('uses demo upload flow and skips API requests when demo mode is enabled', async () => {

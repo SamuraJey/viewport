@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
@@ -197,7 +198,7 @@ class TestBatchPresignedVideo:
         mock_s3.generate_presigned_upload_parts = AsyncMock(return_value=["http://s3.example.com/part/1"])
         payload = {
             "files": [
-                _image_file("still.jpg", 2 * 1024 * 1024),
+                {**_image_file("still.jpg", 2 * 1024 * 1024), "client_upload_id": str(uuid4())},
                 _video_file("move.mp4", 16 * 1024 * 1024),
             ]
         }
@@ -223,11 +224,7 @@ class TestBatchPresignedVideo:
         body = {"upload_id": vid["upload_id"]}
         if action == "complete":
             body["parts"] = [{"part_number": 1, "etag": "test-etag"}]
-        with patch("viewport.api.photo.process_videos_batch_task.delay"):
-            response = authenticated_client.post(
-                f"/galleries/{gallery_id}/photos/{vid['photo_id']}/multipart/{action}",
-                json=body,
-            )
+        response = authenticated_client.post(f"/galleries/{gallery_id}/photos/{vid['photo_id']}/multipart/{action}", json=body)
         assert response.status_code == 200, response.text
         if action == "complete":
             mock_s3.complete_multipart_upload.assert_awaited_once()
@@ -269,7 +266,7 @@ class TestMultipartComplete:
         )
         assert resp.status_code == 404
 
-    def test_valid_finalizes_and_enqueues(self, authenticated_client: TestClient, video_gallery: tuple[str, MagicMock], sync_engine, test_user_data: dict[str, str]):
+    def test_valid_finalizes_and_records_dispatch(self, authenticated_client: TestClient, video_gallery: tuple[str, MagicMock], sync_engine, test_user_data: dict[str, str]):
         """Complete with valid ETags -> photo PROCESSING, multipart_upload_id NULL, quota finalized."""
         gallery_id, mock_s3 = video_gallery
 
@@ -287,25 +284,16 @@ class TestMultipartComplete:
         photo_id = item["photo_id"]
         upload_id = item["upload_id"]
 
-        # Complete multipart (mock process_videos_batch_task.delay)
-        with patch("viewport.api.photo.process_videos_batch_task") as mock_task:
-            mock_task.delay = MagicMock()
-            complete_resp = authenticated_client.post(
-                f"/galleries/{gallery_id}/photos/{photo_id}/multipart/complete",
-                json={
-                    "upload_id": upload_id,
-                    "parts": [
-                        {"ETag": '"etag1"', "PartNumber": 1},
-                        {"ETag": '"etag2"', "PartNumber": 2},
-                    ],
-                },
-            )
-            assert complete_resp.status_code == 200, complete_resp.text
-            data = complete_resp.json()
-            assert data["confirmed_count"] == 1
-            assert data["failed_count"] == 0
-            mock_s3.complete_multipart_upload.assert_awaited_once()
-            mock_task.delay.assert_called_once()
+        complete_resp = authenticated_client.post(
+            f"/galleries/{gallery_id}/photos/{photo_id}/multipart/complete",
+            json={"upload_id": upload_id, "parts": [{"ETag": '"etag1"', "PartNumber": 1}, {"ETag": '"etag2"', "PartNumber": 2}]},
+        )
+        assert complete_resp.status_code == 200, complete_resp.text
+        assert complete_resp.json()["confirmed_count"] == 1
+        mock_s3.complete_multipart_upload.assert_awaited_once()
+        with sync_engine.connect() as conn:
+            row = conn.execute(text("SELECT upload_dispatch_at, multipart_upload_id FROM photos WHERE id = :id"), {"id": photo_id}).one()
+            assert row.upload_dispatch_at is not None and row.multipart_upload_id is None
 
         assert _storage_snapshot(sync_engine, test_user_data["email"]) == (initial_used + file_size, initial_reserved)
 
@@ -317,8 +305,7 @@ class TestMultipartComplete:
         assert len(match) == 1
         assert match[0]["status"] == "processing"
 
-    def test_enqueue_failure_keeps_completed_upload_retryable(self, authenticated_client: TestClient, video_gallery: tuple[str, MagicMock]):
-        """A post-commit enqueue failure leaves PROCESSING state that retries can re-enqueue."""
+    def test_completed_upload_is_replayable_without_repeating_storage_complete(self, authenticated_client: TestClient, video_gallery: tuple[str, MagicMock]):
         gallery_id, mock_s3 = video_gallery
         response = authenticated_client.post(
             f"/galleries/{gallery_id}/photos/batch-presigned",
@@ -328,19 +315,24 @@ class TestMultipartComplete:
         complete_url = f"/galleries/{gallery_id}/photos/{item['photo_id']}/multipart/complete"
         body = {"upload_id": item["upload_id"], "parts": [{"ETag": '"etag"', "PartNumber": 1}]}
 
-        with patch("viewport.api.photo.process_videos_batch_task") as mock_task:
-            mock_task.delay.side_effect = RuntimeError("broker unavailable")
-            failed = authenticated_client.post(complete_url, json=body)
-            assert failed.status_code == 503, failed.text
-            mock_s3.complete_multipart_upload.assert_awaited_once()
+        for _ in range(2):
+            complete = authenticated_client.post(complete_url, json=body)
+            assert complete.status_code == 200, complete.text
+        mock_s3.complete_multipart_upload.assert_awaited_once()
+        detail = authenticated_client.get(f"/galleries/{gallery_id}")
+        assert next(photo for photo in detail.json()["photos"] if photo["id"] == item["photo_id"])["status"] == "processing"
 
-            detail = authenticated_client.get(f"/galleries/{gallery_id}")
-            assert next(photo for photo in detail.json()["photos"] if photo["id"] == item["photo_id"])["status"] == "processing"
-
-            mock_task.delay.side_effect = None
-            retried = authenticated_client.post(complete_url, json=body)
-            assert retried.status_code == 200, retried.text
-            mock_task.delay.assert_called()
+    def test_replay_adopts_object_completed_before_database_update(self, authenticated_client: TestClient, video_gallery, sync_engine, test_user_data):
+        gallery_id, s3 = video_gallery
+        size = 1024
+        pending = authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-presigned", json={"files": [_video_file(file_size=size)]}).json()["items"][0]
+        s3.complete_multipart_upload.side_effect = ClientError({"Error": {"Code": "NoSuchUpload"}}, "CompleteMultipartUpload")
+        s3.head_object = AsyncMock(return_value={"ContentLength": size})
+        endpoint = f"/galleries/{gallery_id}/photos/{pending['photo_id']}/multipart/complete"
+        completed = authenticated_client.post(endpoint, json={"upload_id": pending["upload_id"], "parts": [{"ETag": '"etag"', "PartNumber": 1}]})
+        assert completed.status_code == 200
+        s3.head_object.assert_awaited_once()
+        assert _storage_snapshot(sync_engine, test_user_data["email"]) == (size, 0)
 
     def test_invalid_etag_returns_502_and_photo_stays_pending(
         self,

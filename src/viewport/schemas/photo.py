@@ -334,6 +334,7 @@ class PhotoUploadIntentRequest(BaseModel):
     filename: str = Field(..., min_length=1, max_length=255)
     file_size: int = Field(..., gt=0)
     content_type: str = Field(..., pattern=r"^(image/(jpeg|jpg|png)|video/(mp4|quicktime|x-m4v|webm|x-matroska|x-msvideo|mpeg|mpg|3gpp))$")
+    client_upload_id: UUID | None = None
 
 
 class PresignedUploadData(BaseModel):
@@ -371,6 +372,7 @@ class BatchPresignedUploadItem(BaseModel):
     success: bool
     error: str | None = None
     photo_id: UUID | None = None
+    accepted: bool = False
     upload_mode: Literal["single", "multipart"] = "single"
     upload_id: str | None = None
     part_size: int | None = None
@@ -401,9 +403,16 @@ class BatchConfirmUploadRequest(BaseModel):
     items: list[ConfirmPhotoUploadItem] = Field(..., min_length=1, max_length=100)
 
 
+class ConfirmPhotoUploadResult(BaseModel):
+    photo_id: UUID
+    success: bool
+    error: str | None = None
+
+
 class BatchConfirmUploadResponse(BaseModel):
     confirmed_count: int
     failed_count: int
+    items: list[ConfirmPhotoUploadResult] = Field(default_factory=list)
 
 
 class CompleteMultipartUploadRequest(BaseModel):

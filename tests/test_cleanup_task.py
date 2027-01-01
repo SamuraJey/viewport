@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import botocore.auth
@@ -9,6 +10,7 @@ from botocore.credentials import Credentials
 from freezegun.api import FrozenDateTimeFactory
 from sqlalchemy.orm import Session
 
+from viewport.auth_utils import authsettings
 from viewport.background_tasks import cleanup_orphaned_uploads_task
 from viewport.models.gallery import Gallery, Photo, PhotoUploadStatus
 from viewport.models.user import User
@@ -218,3 +220,26 @@ class TestCleanupTask:
             assert refreshed_user is not None
             assert refreshed_user.storage_reserved == 50
             assert refreshed_user.storage_used == 120
+
+    def test_pending_replay_renews_lease_without_reserving_again_and_cleanup_cannot_resurrect_it(
+        self, authenticated_client, gallery_id_fixture, engine, s3_container, freezer: FrozenDateTimeFactory, monkeypatch, test_user_data,
+    ):
+        monkeypatch.setattr(authsettings, "access_token_expire_minutes", 120)
+        login = authenticated_client.post("/auth/login", json=test_user_data)
+        assert login.status_code == 200
+        authenticated_client.headers["Authorization"] = f"Bearer {login.json()['tokens']['access_token']}"
+        prefix = f"/galleries/{gallery_id_fixture}/photos"
+        item = {"filename": "renew.jpg", "file_size": 256, "content_type": "image/jpeg", "client_upload_id": str(uuid4())}
+        first = authenticated_client.post(f"{prefix}/batch-presigned", json={"files": [item]}).json()["items"][0]
+        freezer.tick(timedelta(minutes=20))
+        second = authenticated_client.post(f"{prefix}/batch-presigned", json={"files": [item]}).json()["items"][0]
+        assert second["photo_id"] == first["photo_id"]
+        assert parse_qs(urlsplit(second["presigned_data"]["url"]).query)["X-Amz-Expires"] == ["900"]
+        freezer.tick(timedelta(minutes=11))
+        assert cleanup_orphaned_uploads_task()["deleted_count"] == 0
+        freezer.tick(timedelta(minutes=20))
+        assert cleanup_orphaned_uploads_task()["deleted_count"] == 1
+        expired = authenticated_client.post(f"{prefix}/batch-presigned", json={"files": [item]}).json()["items"][0]
+        assert not expired["success"] and expired["error"] and expired["presigned_data"] is None
+        with Session(engine) as session:
+            assert session.query(User).one().storage_reserved == 0

@@ -2,9 +2,9 @@
 
 The owner gallery stages files for review before transfer. **Add photos**,
 page-wide drag-and-drop, and clipboard files feed the same queue. The uploader
-stays mounted across gallery tabs, including Appearance. Keep intake in
-`GalleryDropZone` and `PhotoUploader`; `UploadConfirmModal` owns review and
-transfer controls.
+stays mounted in the authenticated owner workspace across gallery tabs and
+owner routes. `GalleryDropZone` and `PhotoUploader` stage files; the owner
+workspace hosts the review and progress dialog for one gallery at a time.
 
 ## Intake
 
@@ -84,13 +84,35 @@ a reload.
   filename, size, and resolved MIME type, not the source path. Object keys
   remain `gallery_id/photo_id.ext`. Folder intake does not change the presign,
   quota, or confirmation contract.
-- The aggregate status stays above the scrolling queue and shows progress,
-  bytes, and failure counts. Keep `PhotoUploadProgress.files` an immutable,
-  complete snapshot; use optional `changedFilenames` to avoid rescanning idle
-  files. Throttle byte-level updates, flush terminal updates immediately, and
-  announce coarse counts through a polite live region. Keep numeric progress
-  values, sortable keyboard instructions and move announcements, shared
-  `AppDialog` focus behavior, and semantic tokens for both themes.
+- The aggregate status stays above the scrolling queue and shows bytes sent,
+  transferred and confirmed file counts, transfer speed and estimated remaining
+  transfer time. Confirmation means accepted by the server, not ready for client
+  delivery; gallery media status tracks subsequent processing. Progress snapshots
+  remain immutable; `changedFilenames` identifies changed rows. Numeric progress
+  and coarse live announcements remain accessible in both themes.
+- Pause stops new transfer work at safe boundaries. Offline pauses automatically;
+  connectivity returning resumes only when the manual pause is off. Cancel still
+  interrupts paused work. Minimize the dialog to continue working on owner routes;
+  the progress panel names the destination and restores the same queue.
+- Reload recovery is owner- and gallery-scoped. IndexedDB contains only file
+  identity, destination, upload IDs and transfer/acceptance flags; never originals,
+  URLs or tokens. Select the original files or folder again; ambiguous or mismatched
+  selections are rejected. Resized images are regenerated from their original
+  identity and checked against the saved derivative digest before reuse. If the
+  browser produces a different derivative, discard and stage a new upload instead.
+  Accepted files are skipped; transferred files are confirmed without another PUT.
+  Recovery is unavailable when browser storage is blocked, but the live queue works.
+  Discard first settles known image reservations, including confirmation of files
+  already transferred; if the request fails the recovery remains available for
+  retry. Unaccepted multipart videos restart from the original selection.
+- Deleting a gallery or its project does not require cancelling an upload first.
+  Once deletion succeeds, the matching queue closes, transfers stop and recovery
+  records are removed, including for minimized or completed uploads. Other uploads
+  and uploads whose destination deletion failed are left alone. New recovery records
+  include the project ID; older records use the gallery lookup after project deletion.
+  Resuming or discarding checks that the gallery is still available. If it was
+  removed elsewhere, the browser clears recovery without retrying transfers or
+  confirmations. A connection failure leaves recovery available to retry.
 
 ## Queue rendering
 
@@ -115,10 +137,10 @@ releases preview URLs. See [rendering performance](frontend/gallery-upload-perfo
   keeps waiting and active retries visible until they succeed. Validation
   failures are not retryable without correcting the file.
 - After the initial run, retry one file or choose **Retry all failed**. Both
-  use the same four-file retry pool, suppress duplicate scheduling, and request
-  a fresh intent for each attempt (never reuse failed photo IDs, upload IDs,
-  or presigned URLs). Merge results into the latest session summary regardless
-  of completion order so completed files stay complete.
+  use the same four-file retry pool and suppress duplicate scheduling. Network
+  interruptions retain unresolved IDs; definitive failures get fresh upload IDs.
+  Merge results into the latest session summary regardless of completion order
+  so accepted files stay accepted. Storage quota errors explain how to recover.
 - Closing a populated or active queue asks for confirmation unless the transfer
   result is ready to dismiss. Cancellation aborts active transfers and retries,
   interrupts retry backoff and inter-file pauses, skips queued retries, and
@@ -130,9 +152,8 @@ releases preview URLs. See [rendering performance](frontend/gallery-upload-perfo
   partial result without waiting for confirmation. Preserve logging and existing
   recovery on confirmation failure.
 
-Transfer starts on explicit review confirmation. Auto-confirm and transfer-speed
-analytics from RFC 008 were not implemented; the flow has no tagging or separate
-destination step.
+Transfer starts on explicit review confirmation or resume after reselecting files.
+Transfer speed measures bytes moved, not server derivative processing time.
 
 ## Verification
 

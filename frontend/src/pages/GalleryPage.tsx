@@ -1314,6 +1314,8 @@ export const GalleryPage = () => {
       <PhotoUploader
         ref={photoUploaderRef}
         galleryId={galleryId}
+        projectId={gallery.project_id}
+        galleryName={gallery.name || galleryId}
         onUploadComplete={handleUploadComplete}
         existingFilenames={photoUrls.map((photo) => photo.filename)}
         showDropzone={false}

@@ -20,6 +20,7 @@ _TASK_NAMES = _MEDIA_TASKS | {
     "reconcile_photo_rotations",
     "reconcile_storage_quotas",
     "reconcile_successful_uploads",
+    "recover_upload_dispatch",
 }
 _OUTCOMES = {state: state.lower() for state in ("SUCCESS", "FAILURE", "RETRY", "IGNORED", "REJECTED")}
 _TASKS = Counter(

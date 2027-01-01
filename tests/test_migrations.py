@@ -51,9 +51,21 @@ def test_alembic_upgrade_and_downgrade(postgres_container) -> None:
 
     migration_engine = create_engine(migration_url_str)
     try:
-        with migration_engine.begin() as connection:
-            config.attributes["connection"] = connection
+        command.upgrade(config, "a1048a605d33")
+        with migration_engine.connect() as connection:
+            owner, gallery = uuid.uuid4(), uuid.uuid4()
+            connection.execute(text("INSERT INTO users (id, email, password_hash, created_at) VALUES (:owner, 'upload-migration@example.com', 'unused', now())"), {"owner": owner})
+            connection.execute(text("INSERT INTO galleries (id, owner_id, name, created_at) VALUES (:gallery, :owner, 'Uploads', now())"), {"gallery": gallery, "owner": owner})
+            connection.execute(text("""
+                INSERT INTO photos (id, gallery_id, object_key, thumbnail_object_key, display_name, file_size, uploaded_at, status, media_type, processing_attempt)
+                VALUES (gen_random_uuid(), :gallery, 'old.mp4', 'old.mp4', 'old.mp4', 1, now(), 4, 'video', NULL),
+                       (gen_random_uuid(), :gallery, 'admin.jpg', 'admin.jpg', 'admin.jpg', 1, now(), 4, 'image', gen_random_uuid()),
+                       (gen_random_uuid(), :gallery, 'pending.jpg', 'pending.jpg', 'pending.jpg', 1, now(), 1, 'image', NULL)
+            """), {"gallery": gallery})
+            connection.commit()
             command.upgrade(config, "head")
+            marked = connection.scalars(text("SELECT display_name FROM photos WHERE upload_dispatch_at IS NOT NULL")).all()
+            assert marked == ["old.mp4"]
 
             inspector = inspect(connection)
             assert inspector.has_table("alembic_version")
@@ -64,6 +76,10 @@ def test_alembic_upgrade_and_downgrade(postgres_container) -> None:
             photo_columns = {column["name"] for column in inspector.get_columns("photos")}
             assert "publication_attempted_at" not in photo_columns
             assert {"processing_attempt", "retry_dispatch_at"} <= photo_columns
+            assert {"upload_expires_at", "upload_dispatch_at"} <= photo_columns
+            assert inspector.get_pk_constraint("photo_upload_intents")["constrained_columns"] == ["gallery_id", "client_upload_id"]
+            intent_foreign_keys = {tuple(key["constrained_columns"]): key["options"].get("ondelete") for key in inspector.get_foreign_keys("photo_upload_intents")}
+            assert intent_foreign_keys == {("gallery_id",): "CASCADE", ("photo_id",): "SET NULL"}
             assert {"rotation", "requested_rotation", "rotation_revision", "rotated_object_key", "rotation_status", "rotation_error", "rotation_updated_at"} <= photo_columns
             photo_checks = {check["name"] for check in inspector.get_check_constraints("photos")}
             assert {"ck_photos_rotation", "ck_photos_requested_rotation", "ck_photos_rotation_revision", "ck_photos_rotation_status"} <= photo_checks
@@ -94,6 +110,7 @@ def test_alembic_upgrade_and_downgrade(postgres_container) -> None:
                 for foreign_key in refresh_foreign_keys
             )
 
+            connection.rollback()
             command.downgrade(config, "base")
 
             inspector = inspect(connection)

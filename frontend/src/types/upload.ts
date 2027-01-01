@@ -1,4 +1,4 @@
-export type UploadStatus = 'queued' | 'uploading' | 'success' | 'failed';
+export type UploadStatus = 'queued' | 'uploading' | 'confirming' | 'success' | 'failed';
 
 export interface UploadJob {
   id: string;

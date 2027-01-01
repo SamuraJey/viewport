@@ -4,6 +4,7 @@ import type {
   PhotoResponse,
   PhotoUploadProgress,
   PhotoUploadResponse,
+  UploadControl,
   UploadPreparedFile,
 } from '../../types';
 import { isVideoUploadFile } from '../../constants/upload';
@@ -11,6 +12,7 @@ import type { ApiError } from '../../lib/errorHandling';
 import type { DemoGalleryState } from './session';
 import { makeDemoId, nowIso } from './ids';
 import { t } from '../../i18n';
+import { waitForUploadResume } from '../uploadRequests';
 
 const VIDEO_SAMPLE_URL =
   'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
@@ -119,31 +121,58 @@ export class DemoMedia {
     files: UploadPreparedFile[],
     onProgress?: (progress: PhotoUploadProgress) => void,
     signal?: AbortSignal,
+    control?: UploadControl,
   ): Promise<PhotoUploadResponse> {
-    const state = this.host.gallery(galleryId);
+    this.host.gallery(galleryId);
     const total = files.reduce((sum, item) => sum + item.file.size, 0);
     let loaded = 0;
     let successCount = 0;
+    let simulatedMs = 0;
+    let newBytes = 0;
+    const metrics = () => {
+      const bytesPerSecond = simulatedMs ? newBytes * 1000 / simulatedMs : 0;
+      return { transferredFiles: successCount, confirmedFiles: successCount, bytesPerSecond,
+        etaSeconds: bytesPerSecond ? Math.ceil((total - loaded) / bytesPerSecond) : 0, idleWorkerMs: 0 };
+    };
     const progressByFilename: PhotoUploadProgress['files'] = Object.fromEntries(
       files.map((item) => [item.filename, { percentage: 0, status: 'queued' as const }]),
     );
+    let changedFilenames: string[] = [];
+    const report = () => {
+      if (!onProgress || !changedFilenames.length) return;
+      const changes = changedFilenames;
+      changedFilenames = [];
+      onProgress({
+        loaded, total, percentage: total ? Math.round(loaded * 100 / total) : 0,
+        currentFile: changes.at(-1)!, successCount, failedCount: 0,
+        ...metrics(), files: { ...progressByFilename }, changedFilenames: changes,
+      });
+    };
 
     const results = [] as PhotoUploadResponse['results'];
 
     try {
       for (const item of files) {
+        if (item.accepted) {
+          loaded += item.file.size;
+          successCount++;
+          progressByFilename[item.filename] = { percentage: 100, status: 'success' };
+          if (onProgress) changedFilenames.push(item.filename);
+          results.push({ filename: item.filename, original_filename: item.filename, success: true });
+          continue;
+        }
         if (signal?.aborted) throw new Error(t('Upload cancelled'));
+        await waitForUploadResume(control, signal);
+        item.client_upload_id ??= crypto.randomUUID();
         progressByFilename[item.filename] = { percentage: 0, status: 'uploading' };
-        onProgress?.({
-          loaded,
-          total,
-          percentage: total > 0 ? Math.round((loaded / total) * 100) : 0,
-          currentFile: item.filename,
-          successCount,
-          failedCount: 0,
-          files: { ...progressByFilename },
-        });
+        if (onProgress) changedFilenames.push(item.filename);
+        report();
+        const started = Date.now();
         await delay(130, signal);
+        simulatedMs += Date.now() - started;
+        newBytes += item.file.size;
+        await waitForUploadResume(control, signal);
+        const state = this.host.gallery(galleryId);
         loaded += item.file.size;
 
         const isVideo = isVideoUploadFile(item.file);
@@ -165,18 +194,14 @@ export class DemoMedia {
           state.gallery = { ...state.gallery, cover_photo_id: created.id };
         }
 
+        item.photo_id = created.id;
+        item.transferred = true;
+        item.accepted = true;
         successCount += 1;
         progressByFilename[item.filename] = { percentage: 100, status: 'success' };
 
-        onProgress?.({
-          loaded,
-          total,
-          percentage: total > 0 ? Math.round((loaded / total) * 100) : 100,
-          currentFile: item.filename,
-          successCount,
-          failedCount: 0,
-          files: { ...progressByFilename },
-        });
+        if (onProgress) changedFilenames.push(item.filename);
+        report();
 
         results.push({
           filename: item.filename,
@@ -186,6 +211,7 @@ export class DemoMedia {
       }
     } catch (error) {
       if (signal?.aborted && successCount > 0) {
+        this.host.gallery(galleryId);
         this.host.commit();
         return {
           results,
@@ -196,6 +222,9 @@ export class DemoMedia {
       }
       throw error;
     }
+
+    report();
+    this.host.gallery(galleryId);
 
     this.host.commit();
 

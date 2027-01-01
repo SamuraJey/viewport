@@ -30,6 +30,7 @@ export function owner(file) {
 // grant another feature access to its implementation.
 export const publicLeaves = new Set([
   'features/upload/intake.ts', 'features/commands/command.ts',
+  'features/upload/sessionMetadata.ts',
   'components/public-gallery/PublicGalleryPresentation.tsx',
   'features/public-gallery/usePublicGalleryGrid.ts', 'features/public-gallery/galleryAppearance.ts',
   'features/public-gallery/publicPhotoGridLayout.ts', 'features/gallery-management/GalleryNameEditor.tsx',

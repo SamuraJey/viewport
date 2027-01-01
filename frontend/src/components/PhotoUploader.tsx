@@ -1,8 +1,9 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ImagePlus, Upload } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { UploadConfirmModal } from './upload/UploadConfirmModal';
+import { UploadWorkspaceContext } from './upload/UploadWorkspace';
 import { UploadDropzone } from './upload/UploadDropzone';
 import {
   isOversizedUploadVideo,
@@ -21,6 +22,8 @@ import { t, translateKnownMessage } from '../i18n';
 
 interface PhotoUploaderProps {
   galleryId: string;
+  projectId?: string | null;
+  galleryName?: string;
   onUploadComplete: (result: PhotoUploadResponse) => void;
   existingFilenames?: string[];
   showDropzone?: boolean;
@@ -64,6 +67,8 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
   (
     {
       galleryId,
+      projectId,
+      galleryName = galleryId,
       onUploadComplete,
       existingFilenames,
       showDropzone = true,
@@ -71,6 +76,14 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
     },
     ref,
   ) => {
+    const workspace = useContext(UploadWorkspaceContext);
+    const completionRef = useRef(onUploadComplete);
+    useEffect(() => { completionRef.current = onUploadComplete; }, [onUploadComplete]);
+    const subscribe = workspace?.subscribe;
+    useEffect(() => subscribe?.(galleryId, (result) => completionRef.current(result)), [subscribe, galleryId]);
+    const visible = workspace?.visible ?? false;
+    const managed = Boolean(workspace);
+    useEffect(() => { if (managed) onModalStateChange?.(visible); }, [managed, visible, onModalStateChange]);
     const hiddenFileInputRef = useRef<HTMLInputElement>(null);
     const hiddenFolderInputRef = useRef<HTMLInputElement>(null);
     const dropzoneOpenRef = useRef<(() => void) | null>(null);
@@ -120,6 +133,7 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
         }
 
         if (acceptedFiles.length === 0) return 0;
+        if (workspace) return workspace.stage(galleryId, galleryName, existingFilenames ?? [], acceptedFiles, projectId);
 
         const currentFiles = filesRef.current;
         const selection = prepareUploadSelection(currentFiles, acceptedFiles);
@@ -135,7 +149,7 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
         openModal();
         return stagedCount;
       },
-      [handleFilesChange, isUploadBusy, openModal],
+      [handleFilesChange, isUploadBusy, openModal, workspace, galleryId, galleryName, existingFilenames, projectId],
     );
 
     const handleFileInput = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -318,7 +332,7 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
         )}
 
         <AnimatePresence>
-          {showConfirmModal && (
+          {!workspace && showConfirmModal && (
             <UploadConfirmModal
               isOpen={showConfirmModal}
               onClose={handleCloseConfirmModal}

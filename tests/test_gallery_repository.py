@@ -258,38 +258,11 @@ async def test_reorder_project_galleries_requires_complete_unique_set(repo: Gall
 
 
 @pytest.mark.asyncio
-async def test_delete_gallery(repo: GalleryRepository, owner_id):
+async def test_soft_delete_gallery(repo: GalleryRepository, owner_id):
     gallery = await repo.create_gallery(owner_id, "To Delete")
-    dummy = DummyAsyncS3Client()
-    assert await repo.delete_gallery(gallery.id, owner_id, dummy)
+    assert await repo.soft_delete_gallery(gallery.id, owner_id)
     assert await repo.get_gallery_by_id_and_owner(gallery.id, owner_id) is None
-    assert await repo.delete_gallery(gallery.id, owner_id, dummy) is False
-
-
-@pytest.mark.asyncio
-async def test_delete_gallery_uses_single_transaction_for_quota_updates(repo: GalleryRepository, owner_id, monkeypatch):
-    gallery = await repo.create_gallery(owner_id, "Tx Delete")
-    calls: list[tuple[str, int, bool]] = []
-
-    async def _mock_decrement_storage_used(self, user_id, bytes_to_decrement, commit=True):
-        calls.append(("used", int(bytes_to_decrement), commit))
-
-    async def _mock_release_reserved_storage(self, user_id, bytes_to_release, commit=True):
-        calls.append(("reserved", int(bytes_to_release), commit))
-
-    monkeypatch.setattr("viewport.repositories.gallery_repository.UserRepository.decrement_storage_used", _mock_decrement_storage_used)
-    monkeypatch.setattr("viewport.repositories.gallery_repository.UserRepository.release_reserved_storage", _mock_release_reserved_storage)
-
-    assert await repo.delete_gallery(gallery.id, owner_id, DummyAsyncS3Client()) is True
-    assert ("used", 0, False) in calls
-    assert ("reserved", 0, False) in calls
-
-
-@pytest.mark.asyncio
-async def test_delete_gallery_async_missing(repo: GalleryRepository, owner_id):
-    dummy = DummyAsyncS3Client()
-    assert await repo.delete_gallery_async(uuid.uuid4(), owner_id, dummy) is False
-    assert dummy.deleted_folders == []
+    assert await repo.soft_delete_gallery(gallery.id, owner_id) is False
 
 
 @pytest.mark.asyncio

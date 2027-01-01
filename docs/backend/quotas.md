@@ -1,171 +1,38 @@
 # Storage Quotas & Upload Accounting
 
-This document describes how storage quotas are enforced in the backend, how upload bytes move between counters, and how Celery tasks keep data consistent.
+The owner’s available storage is `storage_quota - storage_used - storage_reserved`. Only source bytes count; thumbnails and other derivatives do not.
 
-## Scope
+## Create or replay an upload intent
 
-Relevant backend modules:
+`POST /galleries/{gallery_id}/photos/batch-presigned` accepts up to 100 files and returns one result per request item in the same order. Images receive a signed PUT with exact size, MIME type and the `upload-status=pending` tag. Videos use the existing multipart flow.
 
-- `src/viewport/api/photo.py`
-- `src/viewport/repositories/user_repository.py`
-- `src/viewport/repositories/gallery_repository.py`
-- `src/viewport/tasks/photo_tasks.py`
-- `src/viewport/tasks/maintenance_tasks.py`
-- `src/viewport/models/user.py`
-- `src/viewport/models/gallery.py`
+An image can include a `client_upload_id` UUID scoped to its gallery. Keep the same UUID and **original request filename, byte size and MIME type** when retrying an ambiguous request or refreshing an expiring URL. The returned display name can be suffixed and must not be used as replay metadata.
 
-## Data Model
+- Pending intent: same `photo_id` and object key, a newly signed PUT, and a renewed cleanup deadline. No new quota is reserved, even when quota is now full.
+- Accepted intent: `success: true`, `accepted: true`, same `photo_id`, no PUT credentials. Do not transfer again.
+- Failed, deleted or expired-and-cleaned intent, or mismatched metadata: per-item error. A cleaned or deleted intent cannot be recreated with the old key; use a new UUID for an intentional new upload.
+- Images without a UUID and videos continue to create new intents. A request requiring more quota than available returns HTTP 507 without committing new rows or reservations.
 
-User storage fields (`users` table):
+New `PENDING` rows and their byte reservation commit together. The database checks quota during the write, so concurrent uploads cannot oversubscribe it. Signing happens outside the transaction: a failed first signature does not consume an intent key, and an overlapping replay receives the winning photo’s URL rather than a speculative key. New rows in a request are recorded in request order for the gallery’s upload-time sorting; a replay does not change that order.
 
-- `storage_quota` — hard limit in bytes
-- `storage_used` — bytes of finalized successful uploads
-- `storage_reserved` — bytes reserved for `PENDING` uploads
+## Accept transferred files
 
-Photo upload status (`photos.status`):
+`POST /galleries/{gallery_id}/photos/batch-confirm` returns `confirmed_count`, `failed_count`, and `items` in request order. Each item has `photo_id`, `success`, and an error if rejected. `success: true` means the photo was accepted, not that it is ready. Repeat an ambiguous confirm with the same photo IDs; do not re-upload while the result is unknown. A cancel (`success: false` in the request) releases a pending reservation but cannot undo an already accepted upload. Missing, cancelled or otherwise failed photos return `success: false`. Videos use `/photos/{photo_id}/multipart/complete` or `/multipart/abort`.
 
-- `PENDING` (`1`) — presigned URL issued, upload expected
-- `SUCCESSFUL` (`2`) — upload confirmed and accepted for processing
-- `FAILED` (`3`) — upload rejected or processing failed
+| Event | Transition | Reserved | Used |
+| --- | --- | --- | --- |
+| New intent | → `PENDING` | +source bytes | — |
+| Accept transfer | `PENDING` → `PROCESSING` | −source bytes | +source bytes |
+| Cancel or clean up abandoned transfer | `PENDING` → `FAILED` or removed | −source bytes | — |
+| Worker finishes | `PROCESSING` → `SUCCESSFUL` | — | — |
+| Worker rejects source | `PROCESSING` → `FAILED` or removed | — | −source bytes |
 
-## Quota Formula
+Acceptance commits the status, byte transfer, and durable processing marker in one PostgreSQL transaction. After sending the response, the API attempts to dispatch just the accepted photo IDs. It does not poll, and acceptance does not depend on broker availability. Celery Beat schedules `recover_upload_dispatch` every 15 seconds to claim due work missed by the API. The two paths share a bounded claim protocol: up to 100 photos, a 30-second lease for crash recovery, and a five-second retry delay for work not acknowledged by the broker. Neither holds a database connection while publishing. A lost acknowledgement can lead to duplicate delivery; workers recheck state and attempt before publishing assets or changing quota.
 
-Available bytes are computed as:
+## Expiry and deployment
 
-$$
-available = storage\_quota - storage\_used - storage\_reserved
-$$
+Images have 15-minute PUT URLs and a 30-minute reservation lease from issuance or successful replay. Refresh shortly before transfer if needed. Multipart URLs last 60 minutes and the reservation lease allows another 15 minutes to complete. An unconfirmed upload can be removed after its lease when the hourly cleanup runs; the job also cleans failed objects and legacy rows older than 30 minutes. Cleanup only releases reserved bytes for rows still pending. Daily quota reconciliation repairs counter drift.
 
-Reservation is accepted only if `bytes_to_reserve <= available`.
+Deploy API and workers with the existing upload-intent migration applied. Start the updated default Celery worker and Beat schedule; the API, recovery worker and media workers must share PostgreSQL and the same broker. Verify both media queues are consumed. Upload dispatch does not run as an ASGI lifespan task; Beat is required for recovery, not for the normal post-response handoff.
 
-## Upload Lifecycle
-
-### 1) Reserve quota + issue presigned URLs
-
-Endpoint: `POST /galleries/{gallery_id}/photos/batch-presigned`
-
-Flow:
-
-1. Validate gallery ownership.
-2. Filter files by backend max size (`MAX_FILE_SIZE`).
-3. Sum valid file sizes and call `UserRepository.reserve_storage(...)`.
-4. Create `Photo` rows with `PENDING` status.
-5. Return presigned PUT URL + signed headers per file.
-
-Counter impact:
-
-- `storage_reserved += sum(valid_file_sizes)`
-- `storage_used` unchanged
-
-### 2) Confirm uploads
-
-Endpoint: `POST /galleries/{gallery_id}/photos/batch-confirm`
-
-Flow:
-
-1. Validate gallery ownership and fetch photo rows.
-2. For each item:
-   - `success=true` -> photo status moves to `SUCCESSFUL`.
-   - `success=false` -> photo status moves to `FAILED`.
-3. Apply byte transitions:
-   - Successful bytes -> `finalize_reserved_storage`.
-   - Failed bytes from `PENDING` -> `release_reserved_storage`.
-4. Queue thumbnail generation task.
-
-Counter impact:
-
-- Successful confirm: `storage_reserved -= bytes`, `storage_used += bytes`
-- Failed confirm: `storage_reserved -= bytes`
-
-### 3) Background processing
-
-Task: `create_thumbnails_batch_task`
-
-Key behavior:
-
-- Downloads original object from S3.
-- Validates image bytes.
-- Generates and uploads thumbnail.
-- Writes `thumbnail_object_key`, width, height.
-- Marks processing failures as `FAILED` and decrements `storage_used` for those photo IDs.
-
-### 4) Cleanup of stale records
-
-Task: `cleanup_orphaned_uploads_task` (hourly)
-
-Purpose:
-
-- Deletes stale `PENDING` (and currently also `FAILED`) photo records older than threshold.
-- Deletes corresponding S3 objects.
-- Releases reserved bytes for deleted records.
-
-### 5) Gallery delete path
-
-API soft-deletes gallery, then Celery task `delete_gallery_data_task`:
-
-- Deletes all S3 objects under `gallery_id/` prefix.
-- Hard-deletes gallery rows (`photos`, `share_links`, `gallery`).
-- Decrements owner counters (`storage_used` for successful, `storage_reserved` for pending bytes).
-
-## Sequence Diagram (Mermaid)
-
-```mermaid
-sequenceDiagram
-    actor U as User
-    participant FE as Frontend
-    participant API as FastAPI
-    participant DB as Postgres
-    participant S3 as S3/RustFS
-    participant W as Celery Worker
-
-    U->>FE: Select files
-    FE->>API: POST /batch-presigned (sizes/types)
-    API->>DB: reserve_storage(quota-used-reserved)
-    API->>DB: INSERT photos(status=PENDING)
-    API-->>FE: presigned PUT URLs + headers
-
-    loop each file
-        FE->>S3: PUT object with signed headers
-        S3-->>FE: 200/204
-    end
-
-    FE->>API: POST /batch-confirm(items)
-    API->>DB: set statuses (SUCCESSFUL/FAILED)
-    API->>DB: finalize reserved -> used (SUCCESSFUL)
-    API->>DB: release reserved (FAILED)
-    API->>W: enqueue create_thumbnails_batch
-    API-->>FE: confirmed_count / failed_count
-
-    W->>S3: get original, create/upload thumbnail
-    W->>DB: update metadata or mark FAILED
-    W->>DB: decrement used for processing failures
-
-    Note over W,DB: Hourly cleanup removes stale PENDING/FAILED and adjusts counters
-```
-
-## PlantUML Diagram
-
-See [quota_flow_sequence.puml](./quota_flow_sequence.puml).
-
-## Counter Transition Table
-
-| Event                        | Photo status before | Photo status after | `storage_reserved` | `storage_used` |
-| ---------------------------- | ------------------- | ------------------ | ------------------ | -------------- |
-| Presigned issued             | —                   | `PENDING`          | `+file_size`       | no change      |
-| Confirm success              | `PENDING`           | `SUCCESSFUL`       | `-file_size`       | `+file_size`   |
-| Confirm fail                 | `PENDING`           | `FAILED`           | `-file_size`       | no change      |
-| Delete photo                 | `PENDING`           | deleted            | `-file_size`       | no change      |
-| Delete photo                 | `SUCCESSFUL`        | deleted            | no change          | `-file_size`   |
-| Thumbnail processing failure | `SUCCESSFUL`        | `FAILED`           | no change          | `-file_size`   |
-
-## Operational Notes
-
-- Counters are updated with row locking (`SELECT ... FOR UPDATE`) in `UserRepository` methods.
-- Reconciliation helper exists: `UserRepository.recalculate_storage(user_id)` to rebuild counters from DB state.
-- Presigned URLs are short-lived and include signed headers for content type/length/tagging.
-
-## Suggested Hardening (Recommended)
-
-1. In cleanup, release reserved bytes only for stale `PENDING` records, not all stale failed records.
-2. Make status transition + quota transition atomic (single transaction boundary) for confirm path.
-3. Add integration tests for quota idempotency and stale failed cleanup accounting.
+Watch `viewport_celery_tasks_total{task="recover_upload_dispatch"}` and `viewport_celery_task_duration_seconds{task="recover_upload_dispatch"}` for recovery task activity. A successful sweep can legitimately find no work or defer an unacknowledged publish, so also watch for `Upload dispatch not acknowledged by broker` warnings. Use the [connection checkout metrics](../database-connection-lifecycle.md#session-lifetime-versus-connection-checkout) to verify checkout duration rather than HTTP request duration: signing runs after the preflight read ends, and claim and acknowledgement each use a separate short transaction around broker I/O.

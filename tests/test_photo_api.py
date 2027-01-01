@@ -1,13 +1,13 @@
 """Tests for photo API endpoints."""
 
-from typing import TYPE_CHECKING, Never
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
 
 from tests.helpers import register_and_login, upload_photo_via_presigned
-from viewport.api.photo import MAX_IMAGE_FILE_SIZE, _invalidate_presigned_cache_safely, _photo_needs_thumbnail_processing, get_content_type_from_filename, sanitize_filename
+from viewport.api.photo import MAX_IMAGE_FILE_SIZE, _invalidate_presigned_cache_safely, get_content_type_from_filename, sanitize_filename
 from viewport.models.gallery import Photo, PhotoUploadStatus
 from viewport.models.user import User
 
@@ -20,36 +20,6 @@ pytestmark = pytest.mark.requires_s3
 
 class TestPhotoAPI:
     """Test photo API endpoints with comprehensive coverage."""
-
-    def test_photo_needs_thumbnail_processing_detects_missing_or_placeholder_metadata(self):
-        complete_photo = Photo(
-            gallery_id=uuid4(),
-            object_key="gallery/original.jpg",
-            thumbnail_object_key="gallery/thumb.jpg",
-            file_size=123,
-            width=1200,
-            height=800,
-        )
-        placeholder_thumb = Photo(
-            gallery_id=uuid4(),
-            object_key="gallery/original.jpg",
-            thumbnail_object_key="gallery/original.jpg",
-            file_size=123,
-            width=1200,
-            height=800,
-        )
-        missing_width = Photo(
-            gallery_id=uuid4(),
-            object_key="gallery/original.jpg",
-            thumbnail_object_key="gallery/thumb.jpg",
-            file_size=123,
-            width=None,
-            height=800,
-        )
-
-        assert _photo_needs_thumbnail_processing(complete_photo) is False
-        assert _photo_needs_thumbnail_processing(placeholder_thumb) is True
-        assert _photo_needs_thumbnail_processing(missing_width) is True
 
     def test_upload_photo_gallery_not_found(self, authenticated_client: TestClient):
         """Test uploading photo to non-existent gallery."""
@@ -241,6 +211,29 @@ class TestPhotoAPI:
         assert item["presigned_data"]["headers"]["Content-Type"] == "image/png"
         assert item["presigned_data"]["url"].startswith("http")
 
+    def test_presign_replay_reuses_original_intent_at_full_quota(self, authenticated_client: TestClient, gallery_id_fixture: str, sync_engine):
+        from sqlalchemy import text
+
+        endpoint = f"/galleries/{gallery_id_fixture}/photos/batch-presigned"
+        with sync_engine.begin() as conn:
+            conn.execute(text("UPDATE users SET storage_quota = 2048"))
+        file = {"filename": "photo.jpg", "file_size": 1024, "content_type": "image/jpeg"}
+        assert authenticated_client.post(endpoint, json={"files": [file]}).status_code == 200
+        request = {"files": [{**file, "client_upload_id": str(uuid4())}]}
+        first = authenticated_client.post(endpoint, json=request).json()["items"][0]
+        replay = authenticated_client.post(endpoint, json=request).json()["items"][0]
+        assert first["filename"] == replay["filename"] == "photo (1).jpg"
+        assert first["photo_id"] == replay["photo_id"]
+        assert replay["success"] and replay["presigned_data"]["url"]
+        mismatch = authenticated_client.post(endpoint, json={"files": [{**request["files"][0], "filename": "photo (1).jpg"}]}).json()["items"][0]
+        assert not mismatch["success"] and mismatch["error"]
+        confirm = authenticated_client.post(f"/galleries/{gallery_id_fixture}/photos/batch-confirm", json={"items": [{"photo_id": first["photo_id"]}]}).json()
+        assert confirm["items"][0]["success"]
+        accepted = authenticated_client.post(endpoint, json=request).json()["items"][0]
+        assert accepted["success"] and accepted["accepted"] and accepted["photo_id"] == first["photo_id"] and accepted["presigned_data"] is None
+        with sync_engine.connect() as conn:
+            assert tuple(conn.execute(text("SELECT storage_used, storage_reserved FROM users")).one()) == (1024, 1024)
+
     @pytest.mark.asyncio
     async def test_batch_presigned_uploads_assigns_unique_display_names_and_uuid_object_keys(self, authenticated_client: TestClient, gallery_id_fixture: str, db_session: AsyncSession):
         payload = {
@@ -256,6 +249,9 @@ class TestPhotoAPI:
 
         items = response.json()["items"]
         assert [item["filename"] for item in items] == ["kitty.jpg", "kitty (1).jpg", "kitty (2).jpg"]
+        gallery = authenticated_client.get(f"/galleries/{gallery_id_fixture}", params={"sort_by": "uploaded_at", "order": "asc"})
+        assert gallery.status_code == 200
+        assert [photo["id"] for photo in gallery.json()["photos"]] == [item["photo_id"] for item in items]
 
         gallery_prefix = f"{gallery_id_fixture}/"
         for expected_name, item in zip(["kitty.jpg", "kitty (1).jpg", "kitty (2).jpg"], items, strict=True):
@@ -277,89 +273,21 @@ class TestPhotoAPI:
         assert not item["success"]
         assert "exceeds maximum size" in item["error"]
 
-    def test_batch_confirm_uploads_updates_counts_and_triggers_task(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch):
-        """Confirming uploads updates counts and schedules thumbnail task."""
-        payload = {"files": [{"filename": "confirm.jpg", "file_size": 256, "content_type": "image/jpeg"}]}
-        presigned = authenticated_client.post(f"/galleries/{gallery_id_fixture}/photos/batch-presigned", json=payload)
-        item = presigned.json()["items"][0]
-        photo_id = item["photo_id"]
-
-        captured: dict[str, list] = {}
-
-        def fake_delay(batch: list[dict]):
-            captured["batch"] = batch
-
-        monkeypatch.setattr("viewport.api.photo.create_thumbnails_batch_task.delay", fake_delay)
-
-        confirm_payload = {
-            "items": [
-                {"photo_id": photo_id, "success": True},
-                {"photo_id": str(uuid4()), "success": False},
-            ]
-        }
-        response = authenticated_client.post(f"/galleries/{gallery_id_fixture}/photos/batch-confirm", json=confirm_payload)
-
+    def test_batch_confirm_returns_per_id_decisions(self, authenticated_client: TestClient, gallery_id_fixture: str):
+        prefix = f"/galleries/{gallery_id_fixture}/photos"
+        files = [{"filename": f"confirm-{i}.jpg", "file_size": 256, "content_type": "image/jpeg"} for i in range(2)]
+        response = authenticated_client.post(f"{prefix}/batch-presigned", json={"files": files})
+        accepted, cancelled = [item["photo_id"] for item in response.json()["items"]]
+        missing = str(uuid4())
+        response = authenticated_client.post(f"{prefix}/batch-confirm", json={"items": [
+            {"photo_id": accepted}, {"photo_id": missing}, {"photo_id": cancelled, "success": False},
+        ]})
         assert response.status_code == 200
         result = response.json()
-        assert result["confirmed_count"] == 1
-        assert result["failed_count"] == 1
-        assert isinstance(captured["batch"], list)
-        assert isinstance(captured["batch"][0], dict)
-        assert set(captured["batch"][0]) == {"photo_id", "object_key"}
-        assert isinstance(captured["batch"][0]["photo_id"], str)
-        assert isinstance(captured["batch"][0]["object_key"], str)
-        assert captured["batch"][0]["photo_id"] == photo_id
-
-    def test_batch_confirm_uploads_enqueues_thumbnail_microbatches(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch):
-        payload = {"files": [{"filename": f"confirm-{index}.jpg", "file_size": 256, "content_type": "image/jpeg"} for index in range(21)]}
-        presigned = authenticated_client.post(f"/galleries/{gallery_id_fixture}/photos/batch-presigned", json=payload)
-        assert presigned.status_code == 200
-        photo_ids = [item["photo_id"] for item in presigned.json()["items"]]
-        captured_batches: list[list[dict]] = []
-
-        def fake_delay(batch: list[dict]) -> None:
-            captured_batches.append(batch)
-
-        monkeypatch.setattr("viewport.api.photo.create_thumbnails_batch_task.delay", fake_delay)
-
-        response = authenticated_client.post(
-            f"/galleries/{gallery_id_fixture}/photos/batch-confirm",
-            json={"items": [{"photo_id": photo_id, "success": True} for photo_id in photo_ids]},
-        )
-
-        assert response.status_code == 200
-        assert response.json() == {"confirmed_count": 21, "failed_count": 0}
-        assert [len(batch) for batch in captured_batches] == [10, 10, 1]
-        assert [item["photo_id"] for batch in captured_batches for item in batch] == photo_ids
-
-    def test_batch_confirm_partial_publish_can_be_retried_in_bounded_batches(self, authenticated_client: TestClient, gallery_id_fixture: str, monkeypatch):
-        payload = {"files": [{"filename": f"partial-{index}.jpg", "file_size": 256, "content_type": "image/jpeg"} for index in range(21)]}
-        presigned = authenticated_client.post(f"/galleries/{gallery_id_fixture}/photos/batch-presigned", json=payload)
-        assert presigned.status_code == 200
-        photo_ids = [item["photo_id"] for item in presigned.json()["items"]]
-        first_attempt: list[list[dict]] = []
-
-        def fail_second_batch(batch: list[dict]) -> None:
-            first_attempt.append(batch)
-            if len(first_attempt) == 2:
-                raise RuntimeError("broker connection dropped")
-
-        monkeypatch.setattr("viewport.api.photo.create_thumbnails_batch_task.delay", fail_second_batch)
-        request_payload = {"items": [{"photo_id": photo_id, "success": True} for photo_id in photo_ids]}
-
-        response = authenticated_client.post(f"/galleries/{gallery_id_fixture}/photos/batch-confirm", json=request_payload)
-
-        assert response.status_code == 503
-        assert [len(batch) for batch in first_attempt] == [10, 10, 1]
-
-        retry_batches: list[list[dict]] = []
-        monkeypatch.setattr("viewport.api.photo.create_thumbnails_batch_task.delay", retry_batches.append)
-
-        retry_response = authenticated_client.post(f"/galleries/{gallery_id_fixture}/photos/batch-confirm", json=request_payload)
-
-        assert retry_response.status_code == 200
-        assert [len(batch) for batch in retry_batches] == [10, 10, 1]
-        assert [item["photo_id"] for batch in retry_batches for item in batch] == photo_ids
+        assert (result["confirmed_count"], result["failed_count"]) == (1, 2)
+        assert [(item["photo_id"], item["success"], item.get("error")) for item in result["items"]] == [
+            (accepted, True, None), (missing, False, "not_found"), (cancelled, False, "upload_failed"),
+        ]
 
     @pytest.mark.skip(reason="FIx later")
     def test_delete_photo_success(self, authenticated_client: TestClient, gallery_id_fixture: str):
@@ -468,7 +396,7 @@ class TestPhotoAPI:
         s3_client.clear_presigned_cache_for_object_keys.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_batch_confirm_missing_s3_object_is_accepted_and_finalized(self, authenticated_client: TestClient, gallery_id_fixture: str, db_session: AsyncSession, monkeypatch):
+    async def test_batch_confirm_missing_s3_object_is_accepted_and_finalized(self, authenticated_client: TestClient, gallery_id_fixture: str, db_session: AsyncSession):
         payload = {"files": [{"filename": "missing-object.jpg", "file_size": 256, "content_type": "image/jpeg"}]}
         presigned = authenticated_client.post(f"/galleries/{gallery_id_fixture}/photos/batch-presigned", json=payload)
         assert presigned.status_code == 200
@@ -478,11 +406,6 @@ class TestPhotoAPI:
         me_resp = authenticated_client.get("/me")
         assert me_resp.status_code == 200
         user_id = UUID(me_resp.json()["id"])
-
-        def fake_delay(batch: list[dict]) -> None:
-            return None
-
-        monkeypatch.setattr("viewport.api.photo.create_thumbnails_batch_task.delay", fake_delay)
 
         response = authenticated_client.post(
             f"/galleries/{gallery_id_fixture}/photos/batch-confirm",
@@ -497,38 +420,6 @@ class TestPhotoAPI:
         db_session.expire_all()
         user = await db_session.get(User, user_id)
         photo = await db_session.get(Photo, photo_id)
-        assert user is not None
-        assert photo is not None
-        assert user.storage_used == 256
-        assert user.storage_reserved == 0
-        assert photo.status == PhotoUploadStatus.THUMBNAIL_CREATING
-
-    @pytest.mark.asyncio
-    async def test_batch_confirm_delay_failure_does_not_rollback_db_state(self, authenticated_client: TestClient, gallery_id_fixture: str, db_session: AsyncSession, monkeypatch):
-        payload = {"files": [{"filename": "rollback.jpg", "file_size": 256, "content_type": "image/jpeg"}]}
-        presigned = authenticated_client.post(f"/galleries/{gallery_id_fixture}/photos/batch-presigned", json=payload)
-        assert presigned.status_code == 200
-        item = presigned.json()["items"][0]
-        photo_id = UUID(item["photo_id"])
-
-        me_resp = authenticated_client.get("/me")
-        assert me_resp.status_code == 200
-        user_id = UUID(me_resp.json()["id"])
-
-        def fail_delay(batch: list[dict]) -> Never:
-            raise RuntimeError("broker unavailable")
-
-        monkeypatch.setattr("viewport.api.photo.create_thumbnails_batch_task.delay", fail_delay)
-
-        response = authenticated_client.post(
-            f"/galleries/{gallery_id_fixture}/photos/batch-confirm",
-            json={"items": [{"photo_id": str(photo_id), "success": True}]},
-        )
-        assert response.status_code == 503
-
-        db_session.expire_all()
-        user: User = await db_session.get(User, user_id)
-        photo: Photo = await db_session.get(Photo, photo_id)
         assert user is not None
         assert photo is not None
         assert user.storage_used == 256

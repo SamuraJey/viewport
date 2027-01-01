@@ -189,7 +189,7 @@ class TestProjectAPI:
     ):
         deleted_gallery_ids: list[str] = []
         monkeypatch.setattr(
-            "viewport.api.project.delete_gallery_data_task.delay",
+            "viewport.services.account_deletion.delete_gallery_data_task.delay",
             lambda gallery_id: deleted_gallery_ids.append(gallery_id),
         )
         missing_project_id = uuid4()

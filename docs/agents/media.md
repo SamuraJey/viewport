@@ -7,7 +7,9 @@
 - Commit reservations and pending rows together at `/batch-presigned`. Images use a single PUT then `/batch-confirm` with the `upload-status: confirmed` storage tag. Videos use multipart PUTs (four concurrent parts, 120 seconds per attempt, bounded retries), collected ETags at `/multipart/complete`, or `/multipart/abort`. [Intake, supported formats and retry UX](../photo-upload-ux.md).
 - Confirmation finalizes reserved bytes and moves `PENDING` → `PROCESSING`. Dispatch `create_thumbnails_batch` or `process_videos_batch`. Publish `SUCCESSFUL` only for the current attempt; permanent failures mark `FAILED`, release quota and clean invalid or partial objects. See [accounting](../backend/quotas.md).
 - Admin retry: write `processing_attempt`, `retry_dispatch_at` and any charge atomically. Pass the attempt UUID through workers; check it before publication, cleanup or quota mutations. Scheduled repair republishes unacknowledged attempts without charging again.
-- Hourly cleanup removes pending uploads older than 30 minutes and their objects. The video queue clears files older than two hours under `/tmp/video_processing`. Gallery deletion hides the gallery immediately via `is_deleted`, then purges objects and rows asynchronously.
+- Hourly cleanup removes pending uploads after their lease expires and their objects. The video queue clears files older than two hours under `/tmp/video_processing`.
+- Deleting a gallery or project immediately hides all affected galleries and queues their prefixes in the same transaction. The API requests cleanup after responding; the minute account cleanup job also picks up missed requests. The first successful purge aborts multipart uploads, deletes objects and releases used and reserved bytes when removing the rows. A second sweep 24 hours later catches late signed PUTs and media writes, even after account deletion.
+- Before reopening gallery and project deletion routes, drain and replace old cleanup workers. Older versions of `cleanup_deleted_accounts` can purge objects but cannot finalize gallery rows or release their quota.
 
 ## Thumbnail worker memory
 

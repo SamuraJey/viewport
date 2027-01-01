@@ -76,17 +76,15 @@ def upload_photo_via_presigned(client: TestClient, gallery_id: str, content: byt
     upload_resp = requests.put(presigned_url, headers=headers, data=upload_content)
     assert upload_resp.status_code in {200, 204}
 
-    # Celery runs eagerly in tests. Stub only the native encoder so API tests
-    # still execute the complete confirm/task/DB transition without requiring
-    # host-level libvips; native behavior has dedicated pipeline tests.
-    with patch(
-        "viewport.background_tasks.create_thumbnail_from_path",
-        side_effect=create_test_thumbnail_from_path,
+    from viewport.services.upload_dispatch import dispatch_accepted_uploads
+
+    # Exercise the actual post-response handoff with eager Celery and test encoding.
+    with (
+        patch("viewport.api.photo.dispatch_accepted_uploads", dispatch_accepted_uploads),
+        patch("viewport.background_tasks.create_thumbnail_from_path", side_effect=create_test_thumbnail_from_path),
     ):
-        confirm_resp = client.post(
-            f"/galleries/{gallery_id}/photos/batch-confirm",
-            json={"items": [{"photo_id": item["photo_id"], "success": True}]},
-        )
+        confirm_resp = client.post(f"/galleries/{gallery_id}/photos/batch-confirm", json={"items": [{"photo_id": item["photo_id"]}]})
     assert confirm_resp.status_code == 200
+    assert confirm_resp.json()["items"][0]["success"]
 
     return item["photo_id"]

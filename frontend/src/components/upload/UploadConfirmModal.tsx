@@ -6,6 +6,7 @@ import {
   LoaderCircle,
   Shrink,
   Upload,
+  Minus,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,6 +20,7 @@ import {
   extractFilesFromEvent,
   transferUploadSourcePath,
 } from '../../features/upload/intake';
+import { rememberResizedSource } from '../../features/upload/sessionMetadata';
 import { PasteHandler } from './PasteHandler';
 import { UploadQueueList } from './UploadQueueList';
 import { UploadProgressContent } from '../upload-confirm/UploadProgressContent';
@@ -38,6 +40,11 @@ export interface UploadConfirmModalProps {
   onFilesChange?: (files: File[]) => void;
   onModalStateChange?: (isOpen: boolean) => void;
   onBusyChange?: (isBusy: boolean) => void;
+  galleryName?: string;
+  onMinimize?: () => void;
+  onRestore?: () => void;
+  session?: Parameters<typeof usePhotoUpload>[4];
+  storageFailed?: boolean;
 }
 
 const showCompletionToast = (result: PhotoUploadResponse) => {
@@ -81,10 +88,12 @@ export const UploadConfirmModal = memo(
     onFilesChange,
     onModalStateChange,
     onBusyChange,
+    galleryName, onMinimize, onRestore, session, storageFailed,
   }: UploadConfirmModalProps) => {
     const locale = useLocale();
     const {
       isUploading,
+      manualPaused, offline, setPaused,
       progress,
       result,
       setResult,
@@ -100,7 +109,7 @@ export const UploadConfirmModal = memo(
       handleRetryFile,
       handleRetryFailed,
       cancelUpload,
-    } = usePhotoUpload(galleryId, files, existingFilenames, onFilesChange);
+    } = usePhotoUpload(galleryId, files, existingFilenames, onFilesChange, session);
     const [queueFilter, setQueueFilter] = useState<'all' | 'failed'>('all');
     const [showCancelWarning, setShowCancelWarning] = useState(false);
     const [resizingJobId, setResizingJobId] = useState<string | null>(null);
@@ -126,7 +135,7 @@ export const UploadConfirmModal = memo(
     const failedJobs = jobs.filter(
       (job) =>
         job.status === 'failed' ||
-        ((job.status === 'queued' || job.status === 'uploading') &&
+        ((job.status === 'queued' || job.status === 'uploading' || job.status === 'confirming') &&
           failedFilenames.has(job.filename)),
     );
     const visibleJobs = queueFilter === 'failed' ? failedJobs : jobs;
@@ -206,12 +215,10 @@ export const UploadConfirmModal = memo(
     }, [isResizingAll, isUploading, onBusyChange, resizingJobId]);
 
     useEffect(() => {
-      if (isOpen) isActiveRef.current = true;
-      return () => {
-        isActiveRef.current = false;
-        onBusyChange?.(false);
-      };
-    }, [isOpen, onBusyChange]);
+      isActiveRef.current = isOpen;
+      return () => { isActiveRef.current = false; };
+    }, [isOpen]);
+    useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
     const handleForceClose = useCallback(async () => {
       isActiveRef.current = false;
@@ -237,6 +244,7 @@ export const UploadConfirmModal = memo(
         return;
       }
       if (files.length === 0) {
+        isActiveRef.current = false;
         setQueueFilter('all');
         onClose();
         onModalStateChange?.(false);
@@ -260,6 +268,7 @@ export const UploadConfirmModal = memo(
         setResizingJobId(jobId);
         try {
           const resized = await resizeImageForUpload(job.file);
+          if (session) await rememberResizedSource(job.file, resized);
           if (!isActiveRef.current) return;
           transferUploadSourcePath(job.file, resized);
           handleReplaceJob(jobId, resized);
@@ -272,7 +281,7 @@ export const UploadConfirmModal = memo(
           if (isActiveRef.current) setResizingJobId(null);
         }
       },
-      [handleReplaceJob, jobs],
+      [handleReplaceJob, jobs, session],
     );
 
     const handleResizeAll = useCallback(async () => {
@@ -287,6 +296,7 @@ export const UploadConfirmModal = memo(
           setResizingJobId(job.id);
           try {
             const resized = await resizeImageForUpload(job.file);
+            if (session) await rememberResizedSource(job.file, resized);
             if (!isActiveRef.current) break;
             transferUploadSourcePath(job.file, resized);
             workingFiles[index] = resized;
@@ -302,7 +312,7 @@ export const UploadConfirmModal = memo(
         setIsResizingAll(false);
         if (isActiveRef.current) onFilesChange?.(workingFiles);
       }
-    }, [files, isResizingAll, onFilesChange, resizableJobs]);
+    }, [files, isResizingAll, onFilesChange, resizableJobs, session]);
 
     const liveMessage = isScanningDrop
       ? t('Scanning dropped folder for photos and videos.')
@@ -317,7 +327,16 @@ export const UploadConfirmModal = memo(
             })
           : t('{validUploadCount} of {length} files ready to upload.', { validUploadCount, length: files.length });
 
-    if (!isOpen) return null;
+    if (!isOpen) return onRestore ? (
+      <section aria-label={t('Upload progress')} className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 max-w-sm rounded-2xl border border-border bg-surface p-4 text-text shadow-lg md:bottom-5 md:left-auto md:right-5 dark:bg-surface-dark">
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <p className="min-w-0 truncate font-bold" title={galleryName}>{galleryName}</p>
+          <button type="button" className="min-h-11 shrink-0 rounded-xl border border-border px-3 text-sm font-bold focus-visible:ring-[3px] focus-visible:ring-accent" onClick={onRestore}>{t('Restore upload')}</button>
+        </div>
+        {progress ? <UploadProgressContent progress={progress} totalCount={files.length} paused={manualPaused} offline={offline} /> : <p role="status" className="text-sm text-muted">{isUploading ? offline ? t('Offline — resumes when connected') : manualPaused ? t('Upload paused') : t('Preparing files') : result ? liveMessage : t('Review files')}</p>}
+        {isUploading && <button type="button" className="mt-2 min-h-11 rounded-xl border border-border px-3 text-sm font-bold focus-visible:ring-[3px] focus-visible:ring-accent" onClick={() => setPaused(!manualPaused)}>{manualPaused ? t('Resume upload') : t('Pause upload')}</button>}
+      </section>
+    ) : null;
 
     return (
       <>
@@ -336,12 +355,12 @@ export const UploadConfirmModal = memo(
           }}
           containerClassName="fixed inset-0 flex w-screen items-start justify-center overflow-y-auto p-3 sm:p-6"
           backdropClassName="fixed inset-0 bg-slate-950/60 backdrop-blur-md"
-          panelClassName="relative my-4 flex min-h-0 max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-3xl bg-surface shadow-2xl sm:my-8 sm:max-h-[calc(100dvh-4rem)] dark:bg-surface-foreground"
+          panelClassName="relative my-1 flex min-h-0 max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-3xl bg-surface shadow-2xl sm:my-8 sm:max-h-[calc(100dvh-4rem)] dark:bg-surface-foreground"
         >
-          <div className="shrink-0 border-b border-border/45 bg-surface px-5 py-5 sm:px-7 dark:bg-surface-foreground">
-            <div className="flex items-start justify-between gap-4">
+          <div className="shrink-0 border-b border-border/45 bg-surface px-4 py-4 sm:px-7 sm:py-5 dark:bg-surface-foreground">
+            <div className="relative">
               <div>
-                <div className="mb-3 flex flex-wrap items-center gap-2">
+                <div className="mb-2 flex min-h-11 flex-wrap content-center items-center gap-2 pr-28 sm:mb-3">
                   <span className="inline-flex items-center gap-2 rounded-full bg-accent/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-accent">
                     {result ? (
                       <CircleCheckBig className="h-3.5 w-3.5" aria-hidden="true" />
@@ -360,7 +379,7 @@ export const UploadConfirmModal = memo(
                   {isUploading
                     ? result
                       ? t('Retrying uploads')
-                      : t('Keep this window open')
+                      : onMinimize ? t('Uploading files') : t('Keep this window open')
                     : result
                       ? t('Upload finished')
                       : t('Review files')}
@@ -369,10 +388,12 @@ export const UploadConfirmModal = memo(
                   {result
                     ? t('Successful files are being processed. Retry only the files that need attention.')
                     : isUploading
-                      ? t('Progress updates below are live for every file in the queue.')
-                      : t('Drop more files here, or use the grips to set the upload order.')}
+                      ? onMinimize ? t('You can minimize this dialog and keep working. Keep this browser tab open.') : t('Progress updates below are live for every file in the queue.')
+                      : session?.recovered ? t('Resume the recovered upload with the selected original files.') : t('Drop more files here, or use the grips to set the upload order.')}
                 </AppDialogDescription>
               </div>
+              <div className="absolute right-0 top-0 flex gap-1 sm:gap-2">
+              {onMinimize && (isUploading || result) && <button type="button" onClick={onMinimize} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-1 text-muted hover:text-text focus-visible:ring-[3px] focus-visible:ring-accent dark:bg-surface-dark-1" aria-label={t('Minimize upload')}><Minus className="h-5 w-5" aria-hidden="true" /></button>}
               <button
                 type="button"
                 onClick={handleClose}
@@ -381,6 +402,7 @@ export const UploadConfirmModal = memo(
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
+              </div>
             </div>
             {progress && (
               <div className="mt-4 border-t border-border/40 pt-4">
@@ -388,9 +410,13 @@ export const UploadConfirmModal = memo(
                   progress={progress}
                   totalCount={files.length}
                   retriesAvailable={Boolean(result)}
+                  paused={manualPaused}
+                  offline={offline}
                 />
               </div>
             )}
+            {galleryName && <p className="mt-2 truncate text-sm text-muted" title={galleryName}>{galleryName}</p>}
+            {storageFailed && <p role="status" className="mt-2 text-sm text-warning">{t('Upload recovery is unavailable in this browser. Keep this tab open.')}</p>}
           </div>
 
           {showCancelWarning && (
@@ -483,6 +509,7 @@ export const UploadConfirmModal = memo(
               jobs={visibleJobs}
               jobIds={queueFilter === 'all' ? jobIds : undefined}
               reorderDisabled={
+                Boolean(session?.recovered) ||
                 isUploading ||
                 isResizingAll ||
                 resizingJobId !== null ||
@@ -491,6 +518,7 @@ export const UploadConfirmModal = memo(
               }
               actionsDisabled={
                 isUploading || isResizingAll || resizingJobId !== null || Boolean(result)
+                || Boolean(session?.recovered)
               }
               retryDisabled={retryDisabled}
               resizingJobId={resizingJobId}
@@ -528,16 +556,19 @@ export const UploadConfirmModal = memo(
                 ? result.failed_uploads > 0
                   ? t('Retry failed files from their row, then finish.')
                   : t('All files transferred successfully.')
-                : hasValidFiles
-                  ? t('{validUploadCount} ready to upload', { validUploadCount })
+                : isUploading
+                  ? (offline ? t('Offline — resumes when connected') : manualPaused ? t('Upload paused') : t('Uploading'))
+                  : hasValidFiles
+                    ? t('{validUploadCount} ready to upload', { validUploadCount })
                   : t('Fix or remove files with errors to continue.')}
             </p>
-            <div className="flex items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {isUploading && <button type="button" onClick={() => setPaused(!manualPaused)} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-bold focus-visible:ring-[3px] focus-visible:ring-accent">{manualPaused ? t('Resume upload') : t('Pause upload')}</button>}
               {!result && (
                 <button
                   type="button"
                   onClick={handleClose}
-                  disabled={isUploading}
+                  disabled={Boolean(isUploading && !onMinimize)}
                   className="inline-flex h-11 items-center rounded-xl px-5 text-sm font-bold text-muted transition-colors hover:bg-surface-1 hover:text-text focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent disabled:opacity-45 dark:hover:bg-surface-dark-1"
                 >
                   {t('Cancel')}
@@ -567,7 +598,7 @@ export const UploadConfirmModal = memo(
                   ) : (
                     <Upload className="h-4 w-4" aria-hidden="true" />
                   )}
-                  {isUploading ? t('Uploading') : t('Upload')}
+                  {isUploading ? t('Uploading') : session?.recovered ? t('Resume upload') : t('Upload')}
                 </button>
               )}
             </div>

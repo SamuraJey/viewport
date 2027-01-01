@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { photoService } from '../services/photoService';
 import { getMaxUploadSizeBytes } from '../constants/upload';
 import { getSafeNameAndExtension } from '../lib/filenameUtils';
@@ -12,6 +12,8 @@ import type {
   UploadJob,
 } from '../types';
 import { t } from '../i18n';
+import { createUploadPauseGate } from '../features/upload/pauseGate';
+import { metadataFor, type UploadFileMetadata } from '../features/upload/sessionMetadata';
 
 export type UploadProgress = PhotoUploadProgress;
 const EMPTY_FILENAMES: string[] = [];
@@ -72,7 +74,27 @@ export const usePhotoUpload = (
   files: File[],
   existingFilenames: string[] = EMPTY_FILENAMES,
   onFilesChange?: (files: File[]) => void,
+  session?: { recovered?: UploadPreparedFile[]; initialize: (files: UploadFileMetadata[]) => Promise<void>; checkpoint: (rows: ReadonlyMap<number, UploadFileMetadata>) => Promise<void> },
 ) => {
+  const [gate] = useState(createUploadPauseGate);
+  const [manualPaused, setManualPaused] = useState(false);
+  const [offline, setOffline] = useState(() => !navigator.onLine);
+  const setPaused = useCallback((paused: boolean) => {
+    gate.setManual(paused);
+    setManualPaused(paused);
+  }, [gate]);
+  useEffect(() => {
+    const update = () => {
+      gate.setOffline(!navigator.onLine);
+      setOffline(!navigator.onLine);
+    };
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, [gate]);
   const [isUploading, setIsUploading] = useState(false);
   const [progress, setProgress] = useState<UploadProgress | null>(null);
   const [result, setResult] = useState<PhotoUploadResponse | null>(null);
@@ -94,8 +116,15 @@ export const usePhotoUpload = (
     waiting: [],
   });
   const retryJobStateSnapshotRef = useRef<Record<string, UploadJobState> | null>(null);
+  useEffect(() => () => {
+    activeRunGenerationRef.current = null;
+    abortControllerRef.current?.abort();
+    retryTasksRef.current.forEach((task) => task.controller.abort());
+  }, []);
 
+  const recovered = session?.recovered;
   const { preparedFiles, renameWarnings } = useMemo(() => {
+    if (recovered) return { preparedFiles: recovered, renameWarnings: [] };
     const occupied = new Set(existingFilenames);
     const nextSuffix = new Map<string, number>();
     const planned: UploadPreparedFile[] = [];
@@ -120,12 +149,34 @@ export const usePhotoUpload = (
     }
 
     return { preparedFiles: planned, renameWarnings: warnings };
-  }, [files, existingFilenames]);
+  }, [files, existingFilenames, recovered]);
 
+  const checkpoints = useRef(new Map<string, { index: number; row: UploadFileMetadata }>());
+  const initialize = useCallback(() => {
+    if (!session) return;
+    const rows = preparedFiles.map(metadataFor);
+    checkpoints.current = new Map(rows.map((row, index) => [row.filename, { index, row }]));
+    return session.initialize(rows);
+  }, [session, preparedFiles]);
   const preparedByFilename = useMemo(
     () => new Map(preparedFiles.map((item) => [item.filename, item])),
     [preparedFiles],
   );
+  const persistPrepared = useCallback((filenames: Iterable<string>) => {
+    if (!session) return;
+    const changes = new Map<number, UploadFileMetadata>();
+    for (const filename of filenames) {
+      const checkpoint = checkpoints.current.get(filename);
+      const item = preparedByFilename.get(filename);
+      if (!checkpoint || !item) continue;
+      const next = metadataFor(item);
+      const previous = checkpoint.row;
+      if (previous.client_upload_id === next.client_upload_id && previous.photo_id === next.photo_id && previous.transferred === next.transferred && previous.accepted === next.accepted) continue;
+      checkpoint.row = next;
+      changes.set(checkpoint.index, next);
+    }
+    return session.checkpoint(changes);
+  }, [session, preparedByFilename]);
 
   const preparedById = useMemo(
     () => new Map(preparedFiles.map((item) => [getUploadFileKey(item.file), item])),
@@ -162,8 +213,8 @@ export const usePhotoUpload = (
           id,
           file: item.file,
           filename: item.filename,
-          status: validationError ? 'failed' : 'queued',
-          progress: 0,
+          status: item.accepted ? 'success' : item.transferred ? 'confirming' : validationError ? 'failed' : 'queued',
+          progress: item.accepted || item.transferred ? 100 : 0,
           error: validationError ?? undefined,
           retryable: validationError ? false : undefined,
           renameWarning,
@@ -191,6 +242,7 @@ export const usePhotoUpload = (
   const applyProgress = useCallback(
     (nextProgress: PhotoUploadProgress, runGeneration: number, merge = false) => {
       if (activeRunGenerationRef.current !== runGeneration) return;
+      void persistPrepared(nextProgress.changedFilenames ?? Object.keys(nextProgress.files));
       setProgress((current) => {
         if (!merge) return nextProgress;
         const files = { ...current?.files, ...nextProgress.files };
@@ -227,6 +279,8 @@ export const usePhotoUpload = (
           percentage: total ? Math.round((loaded / total) * 100) : 0,
           successCount: Object.values(files).filter((file) => file.status === 'success').length,
           failedCount: Object.values(files).filter((file) => file.status === 'failed').length,
+          transferredFiles: preparedFiles.filter((item) => item.transferred || item.accepted || files[item.filename]?.status === 'success' || files[item.filename]?.status === 'confirming').length,
+          confirmedFiles: Object.values(files).filter((file) => file.status === 'success').length,
         };
       });
       setJobStateById((current) => {
@@ -264,7 +318,7 @@ export const usePhotoUpload = (
         return next;
       });
     },
-    [jobIdByFilename, preparedFiles],
+    [jobIdByFilename, preparedFiles, persistPrepared],
   );
 
   const applyResult = useCallback(
@@ -288,8 +342,9 @@ export const usePhotoUpload = (
       sessionResultRef.current = uploadResult;
       setResult(uploadResult);
       syncFailedFiles(uploadResult);
+      return persistPrepared(updatedFilename ? [updatedFilename] : preparedByFilename.keys());
     },
-    [preparedByFilename, syncFailedFiles],
+    [preparedByFilename, syncFailedFiles, persistPrepared],
   );
 
   const handleRemoveFile = useCallback(
@@ -366,7 +421,7 @@ export const usePhotoUpload = (
   );
 
   const handleUpload = useCallback(async () => {
-    if (!hasValidFiles || isUploading) return;
+    if (!hasValidFiles || isUploading || activeUploadPromiseRef.current) return;
     retryJobStateSnapshotRef.current = null;
     setIsUploading(true);
     setProgress(null);
@@ -376,23 +431,27 @@ export const usePhotoUpload = (
     // Queued/validation states already live in baseJobs. Keep the changing
     // progress table sparse instead of copying thousands of idle entries.
     setJobStateById({});
+    for (const item of preparedFiles) item.client_upload_id ??= crypto.randomUUID();
 
     const runGeneration = ++nextRunGenerationRef.current;
     activeRunGenerationRef.current = runGeneration;
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
 
-    const uploadPromise = photoService.uploadPhotosPresigned(
+    const start = () => photoService.uploadPhotosPresigned(
       galleryId,
       preparedFiles,
       (nextProgress) => applyProgress(nextProgress, runGeneration),
       abortController.signal,
+      gate.control,
     );
+    const persisted = initialize();
+    const uploadPromise = persisted ? persisted.then(start) : start();
     activeUploadPromiseRef.current = uploadPromise;
 
     try {
       const uploadResult = await uploadPromise;
-      applyResult(uploadResult, runGeneration);
+      await applyResult(uploadResult, runGeneration);
     } catch {
       if (!abortController.signal.aborted) {
         const failedResult: PhotoUploadResponse = {
@@ -406,7 +465,7 @@ export const usePhotoUpload = (
           successful_uploads: 0,
           failed_uploads: preparedFiles.length,
         };
-        applyResult(failedResult, runGeneration);
+        await applyResult(failedResult, runGeneration);
       }
     } finally {
       if (activeUploadPromiseRef.current === uploadPromise) {
@@ -421,7 +480,7 @@ export const usePhotoUpload = (
         }
       }
     }
-  }, [applyProgress, applyResult, galleryId, hasValidFiles, isUploading, preparedFiles]);
+  }, [applyProgress, applyResult, galleryId, hasValidFiles, isUploading, preparedFiles, gate, initialize]);
 
   const retryPreparedFiles = useCallback(
     async (items: UploadPreparedFile[]) => {
@@ -476,6 +535,7 @@ export const usePhotoUpload = (
               [item],
               (nextProgress) => applyProgress(nextProgress, runGeneration, true),
               controller.signal,
+              gate.control,
             );
           } catch {
             retryResult = {
@@ -493,7 +553,7 @@ export const usePhotoUpload = (
             };
           }
           if (activeRunGenerationRef.current === runGeneration) {
-            applyResult(
+            await applyResult(
               mergeUploadResults(sessionResultRef.current, retryResult),
               runGeneration,
               item.filename,
@@ -523,7 +583,7 @@ export const usePhotoUpload = (
       });
       await Promise.all(promises);
     },
-    [applyProgress, applyResult, galleryId, jobStateById],
+    [applyProgress, applyResult, galleryId, jobStateById, gate],
   );
 
   const handleRetryFile = useCallback(
@@ -555,7 +615,7 @@ export const usePhotoUpload = (
       Object.fromEntries(
         Object.entries(current).map(([id, state]) => [
           id,
-          state.status === 'uploading' || retryJobStateSnapshot?.[id]
+          state.status === 'uploading' || state.status === 'confirming' || retryJobStateSnapshot?.[id]
             ? (retryJobStateSnapshot?.[id] ?? {
                 ...state,
                 status: 'queued',
@@ -594,6 +654,9 @@ export const usePhotoUpload = (
 
   return {
     isUploading,
+    manualPaused,
+    offline,
+    setPaused,
     progress,
     result,
     setResult,

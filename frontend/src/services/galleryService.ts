@@ -2,6 +2,7 @@ import { api } from '../lib/api';
 import type { TitleFont, TitlePosition } from '../types/appearance';
 import { isDemoModeEnabled } from '../lib/demoMode';
 import { getDemoService } from './demoService';
+import { publishDestinationDeletion, uploadOwnerKey } from './uploadDestinationDeletion';
 import type {
   CoverDisplayOption,
   Gallery,
@@ -79,12 +80,10 @@ const createGallery = async (payload: CreateGalleryPayload): Promise<Gallery> =>
 };
 
 const deleteGallery = async (id: string): Promise<void> => {
-  if (isDemoModeEnabled()) {
-    await getDemoService().deleteGallery(id);
-    return;
-  }
-
-  await api.delete(`/galleries/${id}`);
+  const owner = uploadOwnerKey();
+  if (isDemoModeEnabled()) await getDemoService().deleteGallery(id);
+  else await api.delete(`/galleries/${id}`);
+  publishDestinationDeletion({ owner, kind: 'gallery', id });
 };
 type UpdateGalleryPayload =
   | string

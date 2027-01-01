@@ -26,6 +26,10 @@ vi.mock('../../../features/upload/intake', async (importOriginal) => {
 const idleUpload = (overrides: Record<string, unknown> = {}) => ({
   isUploading: false,
   progress: null,
+  manualPaused: false,
+  offline: false,
+  setPaused: vi.fn(),
+  jobIds: [],
   result: null,
   setResult: vi.fn(),
   jobs: [],
@@ -52,6 +56,10 @@ describe('UploadConfirmModal', () => {
   beforeEach(() => {
     vi.mocked(usePhotoUpload).mockReturnValue({
       isUploading: true,
+      manualPaused: false,
+      offline: false,
+      setPaused: vi.fn(),
+      jobIds: [],
       progress: {
         loaded: 350,
         total: 1000,
@@ -231,6 +239,10 @@ describe('UploadConfirmModal', () => {
     vi.mocked(resizeImageForUpload).mockResolvedValue(resizedFile);
     vi.mocked(usePhotoUpload).mockReturnValue({
       isUploading: false,
+      manualPaused: false,
+      offline: false,
+      setPaused: vi.fn(),
+      jobIds: ['job-1'],
       progress: null,
       result: null,
       setResult: vi.fn(),

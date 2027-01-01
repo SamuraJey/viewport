@@ -66,7 +66,7 @@ export interface PhotoUploadResponse {
 
 export interface UploadFileProgress {
   percentage: number;
-  status: 'queued' | 'uploading' | 'success' | 'failed';
+  status: 'queued' | 'uploading' | 'confirming' | 'success' | 'failed';
   error?: string;
 }
 
@@ -79,9 +79,21 @@ export interface PhotoUploadProgress {
   totalBatches?: number;
   successCount: number;
   failedCount: number;
+  transferredFiles?: number;
+  confirmedFiles?: number;
+  bytesPerSecond?: number;
+  etaSeconds?: number;
+  idleWorkerMs?: number;
   files: Record<string, UploadFileProgress>;
   /** Optional delta hint; files remains the complete, immutable snapshot. */
   changedFilenames?: string[];
+}
+
+export interface UploadControl {
+  paused: () => boolean;
+  waitUntilResumed: (signal?: AbortSignal) => Promise<void>;
+  offline?: () => boolean;
+  waitUntilOnline?: (signal?: AbortSignal) => Promise<void>;
 }
 
 // Presigned upload types
@@ -89,6 +101,7 @@ interface PhotoUploadIntentRequest {
   filename: string;
   file_size: number;
   content_type: string;
+  client_upload_id?: string;
 }
 
 interface PresignedUploadData {
@@ -102,6 +115,7 @@ interface BatchPresignedUploadItem {
   file_size: number;
   success: boolean;
   error?: string;
+  accepted?: boolean;
   photo_id?: string;
   upload_mode?: 'single' | 'multipart';
   upload_id?: string;
@@ -128,6 +142,7 @@ export interface ConfirmPhotoUploadItem {
 export interface BatchConfirmUploadResponse {
   confirmed_count: number;
   failed_count: number;
+  items: { photo_id: string; success: boolean; error?: string }[];
 }
 
 export interface BatchDeletePhotosRequest {
@@ -144,6 +159,9 @@ export interface BatchDeletePhotosResponse {
 export interface UploadPreparedFile {
   file: File;
   filename: string;
+  client_upload_id?: string;
+  transferred?: boolean;
+  accepted?: boolean;
   presigned_data?: PresignedUploadData;
   photo_id?: string;
   upload_mode?: 'single' | 'multipart';
@@ -153,7 +171,6 @@ export interface UploadPreparedFile {
   expected_total_size?: number;
   parts_etags?: { ETag: string; PartNumber: number }[];
   presigned_expires_at?: number;
-  _presignError?: string;
 }
 
 export interface UploadRenameWarning {

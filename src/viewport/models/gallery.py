@@ -143,6 +143,8 @@ class Photo(Base):
     width: Mapped[int | None] = mapped_column(Integer, nullable=True)
     height: Mapped[int | None] = mapped_column(Integer, nullable=True)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC), nullable=False)
+    upload_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+    upload_dispatch_at: Mapped[datetime | None] = mapped_column(DateTime)
     # Media type discriminator: 'image' or 'video'
     media_type: Mapped[str] = mapped_column(String(16), nullable=False, default=MediaType.IMAGE.value, server_default=MediaType.IMAGE.value)
     # MIME type supplied by the client at presigned-URL request time
@@ -182,6 +184,7 @@ class Photo(Base):
         CheckConstraint("rotation_status IN ('ready', 'pending', 'processing', 'failed')", name="ck_photos_rotation_status"),
         Index("ix_photos_rotation_status_updated_at", rotation_status, rotation_updated_at),
         Index("ix_photos_retry_dispatch_at", retry_dispatch_at, postgresql_where=retry_dispatch_at.is_not(None)),
+        Index("ix_photos_upload_dispatch_at", upload_dispatch_at, postgresql_where=upload_dispatch_at.is_not(None)),
         CheckConstraint("duration_ms >= 0", name="ck_photos_duration_ms_nonnegative"),
         Index(
             "ix_photos_gallery_id_display_name_lower",
@@ -195,6 +198,19 @@ class Photo(Base):
             uploaded_at,
         ),
     )
+
+
+class PhotoUploadIntent(Base):
+    """Retain a gallery-scoped replay key even after a terminal photo is cleaned up."""
+
+    __tablename__ = "photo_upload_intents"
+
+    gallery_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("galleries.id", ondelete="CASCADE"), primary_key=True)
+    client_upload_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    photo_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("photos.id", ondelete="SET NULL"), unique=True)
+    filename: Mapped[str] = mapped_column(String, nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_type: Mapped[str] = mapped_column(String, nullable=False)
 
 
 @event.listens_for(Photo, "before_insert")

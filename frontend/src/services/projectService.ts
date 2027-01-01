@@ -1,6 +1,7 @@
 import { api } from '../lib/api';
 import { isDemoModeEnabled } from '../lib/demoMode';
 import { getDemoService } from './demoService';
+import { publishDestinationDeletion, uploadOwnerKey } from './uploadDestinationDeletion';
 import type {
   CreateProjectRequest,
   GalleryPhoto,
@@ -77,11 +78,10 @@ const updateProject = async (
 };
 
 const deleteProject = async (projectId: string): Promise<void> => {
-  if (isDemoModeEnabled()) {
-    await getDemoService().deleteProject(projectId);
-    return;
-  }
-  await api.delete(`/projects/${projectId}`);
+  const owner = uploadOwnerKey();
+  if (isDemoModeEnabled()) await getDemoService().deleteProject(projectId);
+  else await api.delete(`/projects/${projectId}`);
+  publishDestinationDeletion({ owner, kind: 'project', id: projectId });
 };
 
 const reorderProjects = async (projectIds: string[]): Promise<void> => {

@@ -28,7 +28,7 @@ class TestSelectionAPI:
         gallery_id_fixture: str,
         monkeypatch: pytest.MonkeyPatch,
     ):
-        monkeypatch.setattr("viewport.api.gallery.delete_gallery_data_task.delay", lambda gallery_id: None)
+        monkeypatch.setattr("viewport.services.account_deletion.delete_gallery_data_task.delay", lambda gallery_id: None)
 
         share_id = _create_sharelink(authenticated_client, gallery_id_fixture)
         enable_resp = authenticated_client.patch(

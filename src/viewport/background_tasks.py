@@ -15,6 +15,7 @@ from botocore.exceptions import ClientError, ConnectionClosedError, ConnectTimeo
 from celery.exceptions import SoftTimeLimitExceeded
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from viewport.auth_metrics import REFRESH_SESSION_CLEANUP_DURATION, REFRESH_SESSION_CLEANUP_ROWS
@@ -22,8 +23,8 @@ from viewport.celery_app import celery_app
 from viewport.models.account_cleanup import AccountCleanup
 from viewport.models.admin_event import AdminEvent
 from viewport.models.gallery import Gallery, MediaType, Photo, PhotoUploadStatus
+from viewport.models.project import Project
 from viewport.models.refresh_token_session import RefreshTokenSession
-from viewport.models.sharelink import ShareLink
 from viewport.models.user import User
 from viewport.photo_rotation import ROTATION_PENDING_STATUSES, get_photo_delivery_key, is_rotation_pending
 from viewport.s3_utils import create_thumbnail, create_thumbnail_from_path, generate_playback_object_key, generate_thumbnail_object_key, get_s3_client, get_s3_settings
@@ -393,17 +394,17 @@ def _delete_photo_data_impl(photo_id: str, gallery_id: str, owner_id: str) -> di
                 Photo.thumbnail_object_key,
                 Photo.playback_object_key,
                 Photo.publication_object_key,
-                Photo.file_size,
-                Photo.status,
                 Photo.media_type,
-            ).where(Photo.id == photo_uuid, Photo.gallery_id == gallery_uuid),
+            )
+            .join(Photo.gallery)
+            .where(Photo.id == photo_uuid, Photo.gallery_id == gallery_uuid, Gallery.owner_id == owner_uuid, Gallery.is_deleted.is_(False)),
         ).one_or_none()
 
         if not photo:
             logger.warning("Photo %s not found in gallery %s", photo_id, gallery_id)
             return {"deleted": False, "reason": "Photo not found"}
 
-        object_key, thumbnail_object_key, playback_object_key, publication_object_key, file_size, status, media_type = photo
+        object_key, thumbnail_object_key, playback_object_key, publication_object_key, media_type = photo
 
     s3_client = get_s3_client()
     bucket = get_s3_settings().bucket
@@ -455,12 +456,15 @@ def _delete_photo_data_impl(photo_id: str, gallery_id: str, owner_id: str) -> di
         s3_client.delete_object(Bucket=bucket, Key=source_thumbnail_key)
 
     with task_db_session() as db:
-        if status in (PhotoUploadStatus.SUCCESSFUL, PhotoUploadStatus.THUMBNAIL_CREATING):
-            db.execute(update(User).where(User.id == owner_uuid).values(storage_used=func.greatest(User.storage_used - file_size, 0)))
-        elif status == PhotoUploadStatus.PENDING:
-            db.execute(update(User).where(User.id == owner_uuid).values(storage_reserved=func.greatest(User.storage_reserved - file_size, 0)))
-
-        db.execute(delete(Photo).where(Photo.id == photo_uuid))
+        live = select(Gallery.id).where(Gallery.id == gallery_uuid, Gallery.owner_id == owner_uuid, Gallery.is_deleted.is_(False)).with_for_update()
+        if db.scalar(live) is None:
+            return {"deleted": False, "reason": "Gallery deleted"}
+        current = db.execute(delete(Photo).where(Photo.id == photo_uuid, Photo.gallery_id == gallery_uuid).returning(Photo.status, Photo.file_size)).one_or_none()
+        if current is not None:
+            if current.status in (PhotoUploadStatus.SUCCESSFUL, PhotoUploadStatus.PROCESSING):
+                db.execute(update(User).where(User.id == owner_uuid).values(storage_used=func.greatest(User.storage_used - current.file_size, 0)))
+            elif current.status == PhotoUploadStatus.PENDING:
+                db.execute(update(User).where(User.id == owner_uuid).values(storage_reserved=func.greatest(User.storage_reserved - current.file_size, 0)))
 
     logger.info("Deleted photo %s from gallery %s", photo_id, gallery_id)
     return {"deleted": True}
@@ -508,6 +512,7 @@ def _batch_update_photo_results(results: list[dict], result_tracker: BatchTaskRe
     """Publish image assets only while their source snapshot is still current."""
 
     results = sorted((r for r in results if r.get("status") != "skipped"), key=lambda r: (r["gallery_id"], r["photo_id"]))
+    late_keys: list[str] = []
 
     try:
         with task_db_session() as db:
@@ -516,6 +521,8 @@ def _batch_update_photo_results(results: list[dict], result_tracker: BatchTaskRe
                 photo = db.scalar(select(Photo).where(Photo.id == uuid.UUID(result["photo_id"])).with_for_update()) if gallery else None
                 if gallery is None or photo is None or not _matches_thumbnail_snapshot(photo, result):
                     if result["status"] == "success":
+                        if gallery is None:
+                            late_keys.append(result["thumbnail_object_key"])
                         result_tracker.successful -= 1
                         result_tracker.skipped += 1
                         result.update(status="skipped", message="Photo changed or deleted during processing")
@@ -536,6 +543,14 @@ def _batch_update_photo_results(results: list[dict], result_tracker: BatchTaskRe
     except Exception as exc:
         logger.exception("Failed to batch update photo results: %s", exc)
         raise ThumbnailTransientError("Failed to update photo results") from exc
+
+    # A PUT can finish after the first prefix purge. Only delete immediately
+    # for a missing gallery: a newer attempt in a live gallery may own the key.
+    if late_keys:
+        try:
+            get_s3_client().delete_objects(Bucket=get_s3_settings().bucket, Delete=cast("DeleteTypeDef", {"Objects": [{"Key": key} for key in late_keys]}))
+        except Exception:
+            logger.warning("Late thumbnails will be removed by the deferred sweep", exc_info=True)
 
 
 @celery_app.task(
@@ -667,10 +682,13 @@ def _apply_video_results(db: Session, results: list[dict]) -> bool:
     pending = {(uuid.UUID(result["photo_id"]), result.get("processing_attempt")): result for result in results if result["status"] != "skipped"}
     if not pending:
         return False
+    photo_ids = [photo_id for photo_id, _ in pending]
+    galleries = select(Gallery.id).where(Gallery.id.in_(select(Photo.gallery_id).where(Photo.id.in_(photo_ids))), Gallery.is_deleted.is_(False))
+    db.execute(galleries.order_by(Gallery.id).with_for_update(read=True))
     stmt = (
         select(Photo, Gallery.owner_id)
         .join(Photo.gallery)
-        .where(Photo.id.in_([photo_id for photo_id, _ in pending]), Photo.status == PhotoUploadStatus.PROCESSING, Photo.media_type == MediaType.VIDEO.value, Gallery.is_deleted.is_(False))
+        .where(Photo.id.in_(photo_ids), Photo.status == PhotoUploadStatus.PROCESSING, Photo.media_type == MediaType.VIDEO.value, Gallery.is_deleted.is_(False))
         .order_by(Photo.id)
         .with_for_update(of=Photo)
     )
@@ -1233,12 +1251,9 @@ def cleanup_refresh_token_sessions_task() -> dict[str, int | float]:
     retry_jitter=True,
 )
 def cleanup_orphaned_uploads_task(self) -> dict:
-    """
-    Remove PENDING photo records older than 30 minutes and cleanup their S3 objects.
-    """
-
-    threshold = datetime.now(UTC) - timedelta(minutes=30)
-    logger.info("Starting orphaned uploads cleanup (threshold: %s)", threshold)
+    """Remove abandoned uploads after their lease, or the legacy retention window."""
+    now = datetime.now(UTC).replace(tzinfo=None)
+    logger.info("Starting orphaned uploads cleanup")
 
     s3_client = get_s3_client()
     bucket = get_s3_settings().bucket
@@ -1252,12 +1267,17 @@ def cleanup_orphaned_uploads_task(self) -> dict:
         with task_db_session() as db:
             stmt = (
                 select(Photo)
+                .join(Photo.gallery)
                 .where(
+                    Gallery.is_deleted.is_(False),
                     Photo.status.in_([PhotoUploadStatus.PENDING, PhotoUploadStatus.FAILED]),
-                    Photo.uploaded_at < threshold,
+                    or_(
+                        Photo.upload_expires_at <= now,
+                        and_(Photo.upload_expires_at.is_(None), Photo.uploaded_at < now - timedelta(minutes=30)),
+                    ),
                 )
                 .order_by(Photo.uploaded_at)
-                .with_for_update(skip_locked=True)
+                .with_for_update(of=Photo, skip_locked=True)
                 .limit(batch_size)
             )
             chunk = db.execute(stmt).scalars().all()
@@ -1292,20 +1312,10 @@ def cleanup_orphaned_uploads_task(self) -> dict:
                         logger.info("Aborted multipart upload %s for key %s", p.multipart_upload_id, p.object_key)
                     except ClientError as abort_error:
                         error_code = abort_error.response.get("Error", {}).get("Code", "")
-                        if error_code in ("NoSuchKey", "NoSuchUpload"):
-                            logger.info(
-                                "Multipart upload %s for key %s already gone (code=%s)",
-                                p.multipart_upload_id,
-                                p.object_key,
-                                error_code,
-                            )
-                        else:
-                            logger.warning(
-                                "Failed to abort multipart upload %s for key %s: %s",
-                                p.multipart_upload_id,
-                                p.object_key,
-                                abort_error,
-                            )
+                        if error_code not in {"NoSuchKey", "NoSuchUpload"}:
+                            if _is_retryable_s3_error(abort_error):
+                                raise ThumbnailTransientError("Retryable S3 abort error during upload cleanup") from abort_error
+                            raise
 
             # 1. Delete from S3 first to avoid orphans if DB deletion fails but task isn't retried
             # If S3 delete fails, the task will fail and retry (processing the same chunk)
@@ -1380,67 +1390,95 @@ def _delete_gallery_objects(gallery_id: str, *, abort_uploads: bool = False) -> 
         list_params["ContinuationToken"] = response["NextContinuationToken"]
 
 
+def _finish_gallery_cleanup(gallery_id: uuid.UUID, lease: datetime, final_pass: bool) -> None:
+    with task_db_session() as db:
+        gallery = db.execute(select(Gallery.owner_id, Gallery.project_id).where(Gallery.id == gallery_id, Gallery.is_deleted.is_(True)).with_for_update()).one_or_none()
+        if gallery is not None:
+            # Freeze statuses in upload lock order. Account deletion locks the
+            # owner first: never wait for it, or for a project cover FK update,
+            # while holding gallery or photo rows.
+            photos = select(Photo.status, Photo.file_size).where(Photo.gallery_id == gallery_id).order_by(Photo.id).with_for_update().cte()
+            used, reserved = db.execute(
+                select(
+                    func.coalesce(func.sum(photos.c.file_size).filter(photos.c.status.in_([PhotoUploadStatus.SUCCESSFUL, PhotoUploadStatus.PROCESSING])), 0),
+                    func.coalesce(func.sum(photos.c.file_size).filter(photos.c.status == PhotoUploadStatus.PENDING), 0),
+                )
+            ).one()
+            if gallery.project_id is not None:
+                db.execute(select(Project.id).where(Project.id == gallery.project_id).with_for_update(nowait=True, key_share=True))
+            db.execute(select(User.id).where(User.id == gallery.owner_id).with_for_update(nowait=True, key_share=True))
+
+        # Account deletion can remove the gallery while S3 is busy. The
+        # prefix still needs the final pass, but no account remains to debit.
+        claim = select(AccountCleanup).where(AccountCleanup.gallery_id == gallery_id, AccountCleanup.due_at == lease).with_for_update()
+        job = db.scalar(claim)
+        if job is None:
+            return
+        if gallery is not None:
+            db.execute(delete(Gallery).where(Gallery.id == gallery_id))
+            db.execute(
+                update(User).where(User.id == gallery.owner_id).values(storage_used=func.greatest(User.storage_used - used, 0), storage_reserved=func.greatest(User.storage_reserved - reserved, 0))
+            )
+        if final_pass:
+            db.delete(job)
+        else:
+            job.final_pass = True
+            job.due_at = datetime.now(UTC) + timedelta(hours=24)
+
+
+def _sweep_gallery(gallery_id: uuid.UUID | None = None) -> int | None:
+    """Claim one due prefix. A stale task must never touch an active gallery."""
+    with task_db_session() as db:
+        if gallery_id is not None:
+            # Old tasks may predate the durable queue. Only tombstones qualify.
+            tombstone = select(Gallery.id).where(Gallery.id == gallery_id, Gallery.is_deleted.is_(True))
+            db.execute(insert(AccountCleanup).from_select([AccountCleanup.gallery_id], tombstone).on_conflict_do_nothing())
+        live = select(Gallery.id).where(Gallery.id == AccountCleanup.gallery_id, Gallery.is_deleted.is_(False)).exists()
+        stmt = select(AccountCleanup).where(AccountCleanup.due_at <= func.now(), ~live)
+        if gallery_id is not None:
+            stmt = stmt.where(AccountCleanup.gallery_id == gallery_id)
+        job = db.scalar(stmt.order_by(AccountCleanup.due_at).limit(1).with_for_update(skip_locked=True))
+        if job is None:
+            return None
+        target, final_pass = job.gallery_id, job.final_pass
+        lease = datetime.now(UTC) + timedelta(minutes=5)
+        job.due_at = lease
+
+    try:
+        deleted = _delete_gallery_objects(str(target), abort_uploads=True)
+        _finish_gallery_cleanup(target, lease, final_pass)
+        return deleted
+    except Exception:
+        # Let a targeted Celery retry reclaim the prefix rather than waiting
+        # out the lease. Beat backs off failed prefixes to avoid a hot loop.
+        if gallery_id is not None:
+            with task_db_session() as db:
+                db.execute(update(AccountCleanup).where(AccountCleanup.gallery_id == target, AccountCleanup.due_at == lease).values(due_at=func.now()))
+        raise
+
+
 @celery_app.task(name="cleanup_deleted_accounts")
 def cleanup_deleted_accounts_task() -> int:
-    """Lease prefixes briefly so S3 work never holds a database connection."""
-    queue = AccountCleanup
+    """Recover missed gallery deletes and sweep late writes after either kind of deletion."""
     completed = 0
     for _ in range(100):
-        with task_db_session() as db:
-            job = db.scalar(select(queue).where(queue.due_at <= func.now()).order_by(queue.due_at).limit(1).with_for_update(skip_locked=True))
-            if job is None:
-                break
-            gallery_id, final_pass = job.gallery_id, job.final_pass
-            job.due_at = datetime.now(UTC) + timedelta(minutes=5)
         try:
-            _delete_gallery_objects(str(gallery_id), abort_uploads=True)
+            if _sweep_gallery() is None:
+                break
         except SoftTimeLimitExceeded:
             raise
         except Exception:
-            logger.exception("Account storage cleanup failed for gallery %s; lease will expire", gallery_id)
+            logger.exception("Storage cleanup failed; lease will expire")
             continue
-        with task_db_session() as db:
-            if final_pass:
-                db.execute(delete(queue).where(queue.gallery_id == gallery_id))
-            else:
-                # Sweep again after outstanding signed PUTs and media jobs expire.
-                db.execute(update(queue).where(queue.gallery_id == gallery_id).values(final_pass=True, due_at=func.now() + timedelta(hours=24)))
         completed += 1
     return completed
 
 
 @celery_app.task(name="delete_gallery_data", bind=True, max_retries=3, acks_late=True)
 def delete_gallery_data_task(self, gallery_id: str) -> dict:
-    """Delete all gallery objects in S3 and hard-delete DB rows."""
+    """Nudge the durable cleanup queue after a gallery or project deletion."""
     try:
-        deleted_objects = _delete_gallery_objects(gallery_id)
-
-        gallery_uuid = uuid.UUID(gallery_id)
-
-        with task_db_session() as db:
-            owner_row = db.execute(select(Gallery.owner_id).where(Gallery.id == gallery_uuid)).one_or_none()
-            if owner_row:
-                owner_id = owner_row[0]
-                used_bytes = db.execute(
-                    select(func.coalesce(func.sum(Photo.file_size), 0)).where(
-                        Photo.gallery_id == gallery_uuid,
-                        Photo.status.in_([PhotoUploadStatus.SUCCESSFUL, PhotoUploadStatus.THUMBNAIL_CREATING]),
-                    )
-                ).scalar_one()
-                reserved_bytes = db.execute(
-                    select(func.coalesce(func.sum(Photo.file_size), 0)).where(
-                        Photo.gallery_id == gallery_uuid,
-                        Photo.status == PhotoUploadStatus.PENDING,
-                    )
-                ).scalar_one()
-                db.execute(update(User).where(User.id == owner_id).values(storage_used=func.greatest(User.storage_used - used_bytes, 0)))
-                db.execute(update(User).where(User.id == owner_id).values(storage_reserved=func.greatest(User.storage_reserved - reserved_bytes, 0)))
-            db.execute(delete(Photo).where(Photo.gallery_id == gallery_uuid))
-            db.execute(delete(ShareLink).where(ShareLink.gallery_id == gallery_uuid))
-            db.execute(delete(Gallery).where(Gallery.id == gallery_uuid))
-
-        logger.info("Deleted gallery %s: %s S3 objects removed", gallery_id, deleted_objects)
-        return {"deleted_objects": deleted_objects}
+        return {"deleted_objects": _sweep_gallery(uuid.UUID(gallery_id)) or 0}
     except Exception as exc:
         logger.exception("Failed to delete gallery data for %s", gallery_id)
         raise self.retry(exc=exc, countdown=30) from exc
@@ -1537,6 +1575,7 @@ def reconcile_successful_uploads_task() -> dict:
             .join(Photo.gallery)
             .where(
                 or_(Photo.status == PhotoUploadStatus.SUCCESSFUL, and_(Photo.status == PhotoUploadStatus.PROCESSING, Photo.processing_attempt.is_(None))),
+                Photo.upload_dispatch_at.is_(None),
                 Gallery.is_deleted.is_(False),
                 Photo.media_type == MediaType.IMAGE.value,
                 Photo.rotation_status.not_in(ROTATION_PENDING_STATUSES),

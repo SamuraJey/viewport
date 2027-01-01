@@ -37,6 +37,7 @@ export type {
   PhotoUploadResult,
   PhotoUploadResponse,
   PhotoUploadProgress,
+  UploadControl,
   UploadFileProgress,
   BatchPresignedUploadsRequest,
   BatchPresignedUploadsResponse,

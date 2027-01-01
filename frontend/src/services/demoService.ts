@@ -28,6 +28,7 @@ import type {
   PhotoResponse,
   PhotoUploadProgress,
   PhotoUploadResponse,
+  UploadControl,
   ShareLink,
   ShareLinkAnalyticsResponse,
   ShareLinkDailyPoint,
@@ -3152,8 +3153,9 @@ class DemoServiceStore {
     files: UploadPreparedFile[],
     onProgress?: (progress: PhotoUploadProgress) => void,
     signal?: AbortSignal,
+    control?: UploadControl,
   ): Promise<PhotoUploadResponse> {
-    return this.media.uploadPhotosPresigned(galleryId, files, onProgress, signal);
+    return this.media.uploadPhotosPresigned(galleryId, files, onProgress, signal, control);
   }
 
 
@@ -3162,8 +3164,9 @@ class DemoServiceStore {
     failedFiles: UploadPreparedFile[],
     onProgress?: (progress: PhotoUploadProgress) => void,
     signal?: AbortSignal,
+    control?: UploadControl,
   ): Promise<PhotoUploadResponse> {
-    return this.uploadPhotosPresigned(galleryId, failedFiles, onProgress, signal);
+    return this.uploadPhotosPresigned(galleryId, failedFiles, onProgress, signal, control);
   }
 
   private downloadScope(photos: GalleryPhoto[], includeVideos: boolean, privateScope: boolean) {

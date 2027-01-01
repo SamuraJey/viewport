@@ -3,13 +3,11 @@ import uuid
 from functools import partial
 from json import JSONDecodeError
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from pydantic import ValidationError
 from sqlalchemy import select
-from starlette.concurrency import run_in_threadpool
 
 from viewport.auth_utils import get_current_user, get_selected_zip_estimate_owner, get_zip_estimate_owner_id, get_zip_owner_id
-from viewport.background_tasks import delete_gallery_data_task
 from viewport.dependencies import get_download_repository, get_gallery_repository, get_project_repository, get_zip_admission
 from viewport.dependencies import get_s3_client as get_async_s3_client
 from viewport.models.gallery import MediaType, PhotoUploadStatus
@@ -18,7 +16,7 @@ from viewport.models.project import Project
 from viewport.models.user import User
 from viewport.publication_tasks import request_gallery_publication
 from viewport.repositories.downloads import DownloadRepository, DownloadScope
-from viewport.repositories.gallery_repository import GalleryRepository
+from viewport.repositories.gallery_repository import GalleryRepository, ProjectDeletedError
 from viewport.repositories.project_repository import ProjectRepository
 from viewport.s3_service import AsyncS3Client
 from viewport.schemas.download import DownloadEstimateResponse, DownloadQuality, PublicationRequestResponse
@@ -34,6 +32,7 @@ from viewport.schemas.gallery import (
     SortOrder,
 )
 from viewport.schemas.photo import DownloadSelectedPhotosRequest, GalleryPhotoResponse
+from viewport.services.account_deletion import trigger_gallery_cleanup
 from viewport.services.zip_admission import ZipAdmission
 from viewport.zip_http import ZipCancel, ZipWaitId, bind_zip_request, owner_zip_identity, prepare_admitted_zip, rate_owner_zip_download, zip_preflight, zip_request_permit
 from viewport.zip_stream import ZipPermit, build_zip_response
@@ -193,16 +192,19 @@ async def create_gallery(
         project = await project_repo.get_project_by_id_and_owner(parsed_project_id, current_user.id)
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
-        gallery = await repo.create_gallery(
-            current_user.id,
-            request.name,
-            request.shooting_date,
-            public_sort_by=request.public_sort_by,
-            public_sort_order=request.public_sort_order,
-            project_id=parsed_project_id,
-            project_position=request.project_position,
-            project_visibility=GalleryProjectVisibility(request.project_visibility.value),
-        )
+        try:
+            gallery = await repo.create_gallery(
+                current_user.id,
+                request.name,
+                request.shooting_date,
+                public_sort_by=request.public_sort_by,
+                public_sort_order=request.public_sort_order,
+                project_id=parsed_project_id,
+                project_position=request.project_position,
+                project_visibility=GalleryProjectVisibility(request.project_visibility.value),
+            )
+        except ProjectDeletedError as exc:
+            raise HTTPException(status_code=404, detail="Project not found") from exc
     else:
         _, gallery = await project_repo.create_project_with_initial_gallery(
             current_user.id,
@@ -546,13 +548,14 @@ async def clear_cover_photo(
 @router.delete("/{gallery_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_gallery(
     gallery_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     repo: GalleryRepository = Depends(get_gallery_repository),
     current_user: User = Depends(get_current_user),
 ) -> None:
     if not await repo.soft_delete_gallery(gallery_id, current_user.id):
         raise HTTPException(status_code=404, detail="Gallery not found")
 
-    await run_in_threadpool(delete_gallery_data_task.delay, str(gallery_id))
+    background_tasks.add_task(trigger_gallery_cleanup, [gallery_id])
 
 
 @router.patch("/{gallery_id}", response_model=GalleryResponse)
@@ -614,26 +617,29 @@ async def update_gallery(
                     detail="Cover photo must be a successfully processed media item",
                 )
 
-    gallery = await repo.update_gallery(
-        gallery_id,
-        current_user.id,
-        name=request.name,
-        shooting_date=request.shooting_date,
-        project_id=parsed_project_id,
-        project_position=request.project_position,
-        project_visibility=request.project_visibility,
-        public_sort_by=request.public_sort_by,
-        public_sort_order=request.public_sort_order,
-        cover_photo_id=parsed_cover_photo_id,
-        cover_focal_x=request.cover_focal_x,
-        cover_focal_y=request.cover_focal_y,
-        cover_display_option=request.cover_display_option,
-        public_photo_spacing=request.public_photo_spacing,
-        public_color_scheme=request.public_color_scheme,
-        title_font=request.title_font,
-        title_position=request.title_position,
-        fields_set=set(request.model_fields_set),
-    )
+    try:
+        gallery = await repo.update_gallery(
+            gallery_id,
+            current_user.id,
+            name=request.name,
+            shooting_date=request.shooting_date,
+            project_id=parsed_project_id,
+            project_position=request.project_position,
+            project_visibility=request.project_visibility,
+            public_sort_by=request.public_sort_by,
+            public_sort_order=request.public_sort_order,
+            cover_photo_id=parsed_cover_photo_id,
+            cover_focal_x=request.cover_focal_x,
+            cover_focal_y=request.cover_focal_y,
+            cover_display_option=request.cover_display_option,
+            public_photo_spacing=request.public_photo_spacing,
+            public_color_scheme=request.public_color_scheme,
+            title_font=request.title_font,
+            title_position=request.title_position,
+            fields_set=set(request.model_fields_set),
+        )
+    except ProjectDeletedError as exc:
+        raise HTTPException(status_code=404, detail="Project not found") from exc
     if not gallery:
         if parsed_cover_photo_id is not None:
             raise HTTPException(

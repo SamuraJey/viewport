@@ -35,10 +35,10 @@ interface UploadQueueItemProps {
 const UPLOAD_PREVIEW_MAX_DIMENSION = 400;
 
 const statusBadge = (job: UploadJob) => {
-  if (job.status === 'uploading') {
+  if (job.status === 'uploading' || job.status === 'confirming') {
     return (
       <AppBadge tone="info" variant="subtle" size="xs">
-        {t('Uploading')}
+        {job.status === 'confirming' ? t('Confirming') : t('Uploading')}
       </AppBadge>
     );
   }
@@ -226,7 +226,7 @@ export const UploadQueueItem = memo(function UploadQueueItem({
         </div>
 
         {visibleError && (
-          <p className="mt-1.5 text-xs font-semibold leading-5 text-danger">{translateKnownMessage(visibleError, 'An unexpected error occurred.')}</p>
+          <p className="mt-1.5 text-xs font-semibold leading-5 text-danger">{visibleError === 'quota_exceeded' ? t('Storage quota exceeded. Free up space or upgrade before retrying.') : translateKnownMessage(visibleError, 'An unexpected error occurred.')}</p>
         )}
 
         {job.status === 'uploading' && (

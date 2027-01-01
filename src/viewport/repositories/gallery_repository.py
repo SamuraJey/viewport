@@ -1,13 +1,13 @@
-import logging
-import time
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import asc, desc, func, insert, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from viewport.filename_utils import sanitize_filename, split_name_and_ext
-from viewport.models.gallery import Gallery, MediaType, Photo, PhotoUploadStatus, ProjectVisibility
+from viewport.models.gallery import Gallery, MediaType, Photo, PhotoUploadIntent, PhotoUploadStatus, ProjectVisibility
+from viewport.models.project import Project
 from viewport.models.sharelink import ShareLink, ShareScopeType
 from viewport.photo_rotation import ROTATION_PENDING_STATUSES
 from viewport.repositories.base_repository import BaseRepository
@@ -19,9 +19,12 @@ from viewport.repositories.user_repository import UserRepository
 from viewport.s3_service import AsyncS3Client
 from viewport.schemas.gallery import CoverDisplayOption, GalleryListSortBy, GalleryPhotoSortBy, PhotoSpacing, PublicColorScheme, SortOrder, TitleFont, TitlePosition
 from viewport.schemas.gallery import ProjectVisibility as ProjectVisibilitySchema
-from viewport.schemas.photo import PhotoRotationRequest
+from viewport.schemas.photo import PhotoRotationRequest, PhotoUploadIntentRequest
+from viewport.services.account_deletion import enqueue_gallery_cleanup
 
-logger = logging.getLogger(__name__)
+
+class ProjectDeletedError(Exception):
+    """The target project disappeared before its membership could be changed."""
 
 
 class GalleryRepository(BaseRepository):
@@ -151,7 +154,14 @@ class GalleryRepository(BaseRepository):
             .order_by(Gallery.project_position.asc(), Gallery.created_at.asc(), Gallery.id.asc())
             .with_for_update()
         )
-        return list((await self.db.execute(stmt)).scalars().all())
+        galleries = list((await self.db.execute(stmt)).scalars().all())
+        # A gallery can be created in an empty project, where no gallery row
+        # protects membership against a concurrent project deletion.
+        project = select(Project.id).where(Project.id == project_id, Project.owner_id == owner_id, Project.is_deleted.is_(False)).with_for_update(read=True)
+        if await self.db.scalar(project) is None:
+            await self.db.rollback()
+            raise ProjectDeletedError
+        return galleries
 
     async def reorder_project_galleries(
         self,
@@ -384,83 +394,13 @@ class GalleryRepository(BaseRepository):
             await self.db.refresh(gallery)
         return gallery
 
-    async def delete_gallery(self, gallery_id: uuid.UUID, owner_id: uuid.UUID, s3_client: "AsyncS3Client") -> bool:  # type: ignore
-        gallery = await self.get_gallery_by_id_and_owner(gallery_id, owner_id)
-        if not gallery:
-            return False
-
-        used_bytes = (
-            await self.db.execute(
-                select(func.coalesce(func.sum(Photo.file_size), 0)).where(
-                    Photo.gallery_id == gallery_id,
-                    Photo.status.in_([PhotoUploadStatus.SUCCESSFUL, PhotoUploadStatus.PROCESSING]),
-                )
-            )
-        ).scalar_one()
-        reserved_bytes = (
-            await self.db.execute(
-                select(func.coalesce(func.sum(Photo.file_size), 0)).where(
-                    Photo.gallery_id == gallery_id,
-                    Photo.status == PhotoUploadStatus.PENDING,
-                )
-            )
-        ).scalar_one()
-
-        user_repo = UserRepository(self.db)
-        await user_repo.decrement_storage_used(gallery.owner_id, int(used_bytes), commit=False)
-        await user_repo.release_reserved_storage(gallery.owner_id, int(reserved_bytes), commit=False)
-
-        await self.db.delete(gallery)
-        await self.db.commit()
-        return True
-
-    async def delete_gallery_async(self, gallery_id: uuid.UUID, owner_id: uuid.UUID, s3_client: "AsyncS3Client") -> bool:  # type: ignore
-        """Hard delete gallery (S3 cleanup handled separately)."""
-        gallery = await self.get_gallery_by_id_and_owner(gallery_id, owner_id)
-        if not gallery:
-            return False
-
-        used_bytes = (
-            await self.db.execute(
-                select(func.coalesce(func.sum(Photo.file_size), 0)).where(
-                    Photo.gallery_id == gallery_id,
-                    Photo.status.in_([PhotoUploadStatus.SUCCESSFUL, PhotoUploadStatus.PROCESSING]),
-                )
-            )
-        ).scalar_one()
-        reserved_bytes = (
-            await self.db.execute(
-                select(func.coalesce(func.sum(Photo.file_size), 0)).where(
-                    Photo.gallery_id == gallery_id,
-                    Photo.status == PhotoUploadStatus.PENDING,
-                )
-            )
-        ).scalar_one()
-
-        user_repo = UserRepository(self.db)
-        await user_repo.decrement_storage_used(gallery.owner_id, int(used_bytes), commit=False)
-        await user_repo.release_reserved_storage(gallery.owner_id, int(reserved_bytes), commit=False)
-
-        await self.db.delete(gallery)
-        await self.db.commit()
-        return True
-
     async def soft_delete_gallery(self, gallery_id: uuid.UUID, owner_id: uuid.UUID) -> bool:
-        """Soft delete gallery (mark as deleted)."""
-        gallery = await self.get_gallery_by_id_and_owner(gallery_id, owner_id)
-        if not gallery:
-            return False
-
+        stmt = select(Gallery).where(Gallery.id == gallery_id, Gallery.owner_id == owner_id, Gallery.is_deleted.is_(False)).with_for_update()
+        gallery = await self.db.scalar(stmt)
+        if gallery is None:
+            return await self._finish_read(False)
         gallery.is_deleted = True
-        await self.db.commit()
-        return True
-
-    async def soft_delete_gallery_async(self, gallery_id: uuid.UUID, owner_id: uuid.UUID) -> bool:
-        """Soft delete gallery (mark as deleted)."""
-        gallery = await self.get_gallery_by_id_and_owner(gallery_id, owner_id)
-        if not gallery:
-            return False
-        gallery.is_deleted = True
+        await enqueue_gallery_cleanup(self.db, [gallery_id])
         await self.db.commit()
         return True
 
@@ -513,11 +453,6 @@ class GalleryRepository(BaseRepository):
         stmt = select(Photo).join(Photo.gallery).where(Photo.gallery_id == gallery_id, Gallery.is_deleted.is_(False)).order_by(Photo.display_name.asc())
         photos = list((await self.db.execute(stmt)).scalars().all())
         return await self._finish_read(photos)
-
-    async def get_photo_display_names_by_gallery(self, gallery_id: uuid.UUID) -> set[str]:
-        stmt = select(Photo.display_name).join(Photo.gallery).where(Photo.gallery_id == gallery_id, Gallery.is_deleted.is_(False))
-        names = (await self.db.execute(stmt)).scalars().all()
-        return await self._finish_read({name for name in names if name})
 
     async def get_photo_count_by_gallery(self, gallery_id: uuid.UUID, search: str | None = None) -> int:
         stmt = select(func.count()).select_from(Photo).join(Photo.gallery).where(*self._build_photo_filters(gallery_id, search))
@@ -706,6 +641,52 @@ class GalleryRepository(BaseRepository):
         photos = list((await self.db.execute(stmt)).scalars().all())
         return await self._finish_read(photos)
 
+    async def lock_upload_gallery(self, gallery_id: uuid.UUID, owner_id: uuid.UUID) -> bool:
+        stmt = select(Gallery.id).where(Gallery.id == gallery_id, Gallery.owner_id == owner_id, Gallery.is_deleted.is_(False)).with_for_update(read=True, of=Gallery)
+        return await self.db.scalar(stmt) is not None
+
+    async def lock_upload_photos(self, gallery_id: uuid.UUID, photo_ids: list[uuid.UUID]) -> dict[uuid.UUID, Photo]:
+        if not photo_ids:
+            return {}
+        stmt = select(Photo).where(Photo.gallery_id == gallery_id, Photo.id.in_(photo_ids)).order_by(Photo.id).with_for_update()
+        return {photo.id: photo for photo in (await self.db.scalars(stmt)).all()}
+
+    async def get_upload_intents(self, gallery_id: uuid.UUID, keys: list[uuid.UUID]) -> dict[uuid.UUID, PhotoUploadIntent]:
+        if not keys:
+            return {}
+        stmt = select(PhotoUploadIntent).where(PhotoUploadIntent.gallery_id == gallery_id, PhotoUploadIntent.client_upload_id.in_(keys))
+        return {intent.client_upload_id: intent for intent in (await self.db.scalars(stmt)).all()}
+
+    async def upload_signing_targets(self, gallery_id: uuid.UUID, keys: list[uuid.UUID]) -> dict[uuid.UUID, tuple[uuid.UUID, str] | None]:
+        """Return detached pending targets and known terminal or accepted keys."""
+        if not keys:
+            return {}
+        stmt = (
+            select(PhotoUploadIntent.client_upload_id, Photo.id, Photo.object_key, Photo.status)
+            .outerjoin(Photo, Photo.id == PhotoUploadIntent.photo_id)
+            .where(PhotoUploadIntent.gallery_id == gallery_id, PhotoUploadIntent.client_upload_id.in_(keys))
+        )
+        targets = {key: (photo_id, object_key) if status == PhotoUploadStatus.PENDING else None for key, photo_id, object_key, status in await self.db.execute(stmt)}
+        return await self._finish_read(targets)
+
+    async def claim_upload_intents(self, gallery_id: uuid.UUID, requests: dict[uuid.UUID, PhotoUploadIntentRequest]) -> dict[uuid.UUID, PhotoUploadIntent]:
+        if not requests:
+            return {}
+        # Existing keys never change ownership. Do not take their row locks:
+        # photo deletion may already hold the photo and need to NULL the FK.
+        stmt = (
+            pg_insert(PhotoUploadIntent)
+            .values(
+                [
+                    {"gallery_id": gallery_id, "client_upload_id": key, "filename": file.filename, "file_size": file.file_size, "content_type": file.content_type}
+                    for key, file in sorted(requests.items())
+                ]
+            )
+            .on_conflict_do_nothing(index_elements=[PhotoUploadIntent.gallery_id, PhotoUploadIntent.client_upload_id])
+            .returning(PhotoUploadIntent)
+        )
+        return {intent.client_upload_id: intent for intent in (await self.db.scalars(stmt)).all()}
+
     async def set_photo_status(self, photo: Photo, status: PhotoUploadStatus) -> Photo:
         photo.status = status
         await self.db.commit()
@@ -758,83 +739,69 @@ class GalleryRepository(BaseRepository):
         await self.db.refresh(photo)
         return photo
 
-    async def create_photos_batch(
-        self,
-        photos_data: list[dict],
-    ) -> list[Photo]:
-        """Insert photos in the caller's transaction without committing the reservation separately.
+    async def _batch_display_names(self, gallery_id: uuid.UUID, desired_names: list[str]) -> list[str]:
+        """Probe only candidate names through the existing case-insensitive unique index."""
+        occupied: set[str] = set()
+        checked: set[str] = set()
+        # PostgreSQL's collation is authoritative for non-ASCII case mappings.
+        unicode_names = list(dict.fromkeys(name for name in desired_names if not name.isascii()))
+        lowered = (await self.db.execute(select(*(func.lower(name) for name in unicode_names)))).one() if unicode_names else ()
+        normalized_names = dict(zip(unicode_names, lowered, strict=True))
+        parts = [(*split_name_and_ext(name), normalized_names.get(name, name.lower())) for name in desired_names]
+        while True:
+            allocated = occupied.copy()
+            next_suffix: dict[str, int] = {}
+            names = []
+            probes: set[str] = set()
+            for desired, (stem, suffix, base) in zip(desired_names, parts, strict=True):
+                lower_stem, lower_suffix = split_name_and_ext(base)
+                n = next_suffix.get(base, 0)
+                normalized = base if n == 0 else f"{lower_stem} ({n}){lower_suffix}"
+                while normalized in allocated:
+                    n += 1
+                    normalized = f"{lower_stem} ({n}){lower_suffix}"
+                candidate = desired if n == 0 else f"{stem} ({n}){suffix}"
+                next_suffix[base] = n + 1
+                names.append(candidate)
+                allocated.add(normalized)
+                if normalized not in checked:
+                    probes.add(normalized)
+                    if n > 1:
+                        probes.update(f"{lower_stem} ({i}){lower_suffix}" for i in range(n + 1, n + 32))
+            probes.difference_update(checked)
+            if not probes:
+                return names
+            normalized_column = func.lower(Photo.display_name)
+            stmt = select(normalized_column).where(Photo.gallery_id == gallery_id, normalized_column.in_(probes))
+            collisions = set((await self.db.scalars(stmt)).all())
+            if collisions.isdisjoint(allocated):
+                return names
+            checked.update(probes)
+            occupied.update(collisions)
 
-        Args:
-            photos_data: List of dicts with keys: gallery_id, object_key, display_name, thumbnail_object_key,
-                        file_size, width (optional), height (optional)
-
-        Returns:
-            List of created Photo objects
-        """
-        # Add timestamps to all records
-        now = datetime.now(UTC)
-        for data in photos_data:
-            data["uploaded_at"] = now
-            # Multi-row VALUES uses the first row's columns. Include this on
-            # images too so mixed batches retain video multipart upload IDs.
+    async def create_photos_batch(self, photos_data: list[dict]) -> list[Photo]:
+        """Insert photos and return the committed display names in the caller's transaction."""
+        now = datetime.now(UTC).replace(tzinfo=None)
+        groups: dict[uuid.UUID, list[tuple[dict, str]]] = {}
+        for index, data in enumerate(photos_data):
+            data["uploaded_at"] = now + timedelta(microseconds=index)
             data.setdefault("multipart_upload_id", None)
-            if not data.get("display_name"):
-                object_key = str(data.get("object_key", ""))
-                data["display_name"] = object_key.split("/", 1)[1] if "/" in object_key else object_key
+            desired_name = data.get("display_name") or str(data["object_key"]).split("/", 1)[-1]
+            groups.setdefault(data["gallery_id"], []).append((data, desired_name))
 
-        logger.info("Starting batch INSERT of %s photos", len(photos_data))
-        insert_start = time.time()
-
-        max_retries = 3
-        for attempt in range(max_retries):
-            # Try to perform the batch insert
+        for attempt in range(3):
+            for gallery_id, entries in groups.items():
+                names = await self._batch_display_names(gallery_id, [name for _, name in entries])
+                for (data, _), name in zip(entries, names, strict=True):
+                    data["display_name"] = name
             try:
                 async with self.db.begin_nested():
-                    # Single INSERT with RETURNING
-                    stmt = insert(Photo).values(photos_data).returning(Photo)
-                    result = await self.db.execute(stmt)
-                    photos = list(result.scalars().all())
-
-                insert_duration = time.time() - insert_start
-                logger.info("INSERT completed in %.2fs (attempt %s)", insert_duration, attempt + 1)
-
-                return photos
-            except IntegrityError:
-                if attempt == max_retries - 1:
-                    logger.error("Batch INSERT failed after %s attempts due to integrity error", max_retries)
+                    return list((await self.db.scalars(insert(Photo).values(photos_data).returning(Photo))).all())
+            except IntegrityError as exc:
+                if attempt == 2 or getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != "ix_photos_gallery_id_display_name_lower":
                     raise
-
-                logger.warning("Integrity error during batch insert, retrying with unique names (attempt %s)", attempt + 1)
-                # Re-calculate unique display names based on current DB state and
-                # names already assigned within this batch retry (case-insensitive).
-                occupied_names_by_gallery: dict[uuid.UUID, set[str]] = {}
-
-                for data in photos_data:
-                    gallery_id = data["gallery_id"]
-                    if gallery_id in occupied_names_by_gallery:
-                        continue
-
-                    display_name_stmt = select(Photo.display_name).join(Photo.gallery).where(Photo.gallery_id == gallery_id, Gallery.is_deleted.is_(False))
-                    existing_names = (await self.db.execute(display_name_stmt)).scalars().all()
-                    occupied_names_by_gallery[gallery_id] = {name.lower() for name in existing_names if name}
-
-                for data in photos_data:
-                    gallery_id = data["gallery_id"]
-                    desired_name = data["display_name"]
-
-                    occupied_names_lower = occupied_names_by_gallery[gallery_id]
-                    candidate = desired_name
-                    stem, suffix = split_name_and_ext(candidate)
-
-                    counter = 1
-                    while candidate.lower() in occupied_names_lower:
-                        candidate = f"{stem} ({counter}){suffix}"
-                        counter += 1
-
-                    data["display_name"] = candidate
-                    occupied_names_lower.add(candidate.lower())
-
-        return []  # Should not reach here due to raise
+                # Rename writers may claim a candidate after the indexed probe.
+        raise AssertionError("unreachable")
 
     async def delete_photo(self, photo_id: uuid.UUID, gallery_id: uuid.UUID, owner_id: uuid.UUID, s3_client: "AsyncS3Client") -> bool:  # type: ignore
         photo = await self.get_photo_by_id_and_owner(photo_id, owner_id)

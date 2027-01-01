@@ -899,4 +899,20 @@ describe('demoService', () => {
       statusCode: 404,
     });
   });
+
+  it.each(['gallery', 'project'] as const)('does not report upload success after deleting the %s during transfer', async (kind) => {
+    const { getDemoService } = await import('../../services/demoService');
+    const service = getDemoService();
+    const project = await service.createProject({ name: 'Delete while uploading' });
+    const gallery = await service.createProjectGallery(project.id, { name: 'Transfer' });
+    const file = new File(['bytes'], 'a.jpg', { type: 'image/jpeg' });
+    const report = vi.fn();
+    const result = service.uploadPhotosPresigned(gallery.id, [{ file, filename: file.name }], report);
+    await vi.advanceTimersByTimeAsync(10);
+    if (kind === 'gallery') await service.deleteGallery(gallery.id);
+    else await service.deleteProject(project.id);
+    await Promise.all([expect(result).rejects.toMatchObject({ statusCode: 404 }), vi.advanceTimersByTimeAsync(200)]);
+    expect(report.mock.calls.every(([progress]) => progress.successCount === 0)).toBe(true);
+    await expect(service.getGallery(gallery.id)).rejects.toMatchObject({ statusCode: 404 });
+  });
 });

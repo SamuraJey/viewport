@@ -18,6 +18,7 @@ from viewport.schemas.appearance import AppearanceApplyRequest
 from viewport.schemas.gallery import CoverDisplayOption, GalleryPhotoSortBy, PhotoSpacing, PublicColorScheme, SortOrder, TitleFont, TitlePosition
 from viewport.schemas.gallery import ProjectVisibility as ProjectVisibilitySchema
 from viewport.schemas.project import ProjectListSortBy
+from viewport.services.account_deletion import enqueue_gallery_cleanup
 
 _UNSET = object()
 """Module-level sentinel: kwargs=UNSET → "not provided" (diff from None="clear")."""
@@ -466,12 +467,21 @@ class ProjectRepository(BaseRepository):
         return await self._finish_read(photo)
 
     async def delete_project(self, project_id: uuid.UUID, owner_id: uuid.UUID) -> list[uuid.UUID] | None:
-        project = await self.get_project_by_id_and_owner(project_id, owner_id)
-        if not project:
-            return None
-
-        galleries = await self.get_project_folders_by_owner(project_id, owner_id)
-        gallery_ids = [gallery.id for gallery in galleries]
+        members = select(Gallery).where(Gallery.project_id == project_id, Gallery.owner_id == owner_id, Gallery.is_deleted.is_(False))
+        parent = select(Project).where(Project.id == project_id, Project.owner_id == owner_id, Project.is_deleted.is_(False))
+        # Lock galleries first: photo deletion may clear the project cover via
+        # its FK. A concurrent insert can finish while we wait for the project.
+        # Restart rather than waiting for a new gallery under the parent lock.
+        while True:
+            galleries = (await self.db.scalars(members.order_by(Gallery.project_position, Gallery.created_at, Gallery.id).with_for_update())).all()
+            project = await self.db.scalar(parent.with_for_update())
+            if project is None:
+                await self.db.rollback()
+                return None
+            gallery_ids = [gallery.id for gallery in galleries]
+            if await self.db.scalar(members.with_only_columns(Gallery.id).where(Gallery.id.not_in(gallery_ids)).limit(1)) is None:
+                break
+            await self.db.rollback()
         await self.db.execute(
             delete(ShareLink).where(
                 ShareLink.project_id == project_id,
@@ -481,6 +491,7 @@ class ProjectRepository(BaseRepository):
         for gallery in galleries:
             gallery.is_deleted = True
         project.is_deleted = True
+        await enqueue_gallery_cleanup(self.db, gallery_ids)
         await self.db.commit()
         return gallery_ids
 

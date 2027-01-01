@@ -4,6 +4,7 @@ import { usePhotoUpload } from '../../hooks/usePhotoUpload';
 import { photoService } from '../../services/photoService';
 import { setUploadSourcePath, getUploadFileKey } from '../../features/upload/intake';
 import type { PhotoUploadProgress, PhotoUploadResponse } from '../../types';
+import type { UploadFileMetadata } from '../../features/upload/sessionMetadata';
 
 vi.mock('../../services/photoService', () => ({
   photoService: {
@@ -21,6 +22,32 @@ const makeFile = (name: string) =>
 describe('usePhotoUpload', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('persists initial metadata once and only changed transfer checkpoints during progress', async () => {
+    const files = Array.from({ length: 500 }, (_, index) => makeFile(`photo-${index}.jpg`));
+    const initialize = vi.fn().mockResolvedValue(undefined);
+    const batches: Map<number, UploadFileMetadata>[] = [];
+    const checkpoint = async (rows: ReadonlyMap<number, UploadFileMetadata>) => {
+      if (rows.size) batches.push(new Map(rows));
+    };
+    vi.mocked(photoService.uploadPhotosPresigned).mockImplementation(async (_id, items, report) => {
+      const item = items[249];
+      const emit = (percentage: number) => report?.({ loaded: percentage, total: 100, percentage, currentFile: item.filename, successCount: 0, failedCount: 0, changedFilenames: [item.filename], files: { [item.filename]: { status: 'uploading', percentage } } });
+      item.photo_id = 'p249';
+      emit(1);
+      for (let percentage = 2; percentage < 100; percentage++) emit(percentage);
+      item.transferred = true;
+      emit(100);
+      item.accepted = true;
+      return { results: [{ filename: item.filename, success: true }], total_files: 1, successful_uploads: 1, failed_uploads: 0 };
+    });
+    const { result } = renderHook(() => usePhotoUpload('gallery-1', files, undefined, undefined, { initialize, checkpoint }));
+    await act(async () => { await result.current.handleUpload(); });
+    expect(initialize).toHaveBeenCalledTimes(1);
+    expect(initialize.mock.calls[0][0]).toHaveLength(500);
+    expect(batches.map((batch) => [...batch.keys()])).toEqual([[249], [249], [249]]);
+    expect(batches[2].get(249)).toMatchObject({ photo_id: 'p249', transferred: true, accepted: true });
   });
 
   it('preserves unchanged job objects across full progress snapshots', async () => {

@@ -266,6 +266,7 @@ def test_retry_dispatch_recovers_after_broker_failure(console, sync_engine, monk
         photo.status, photo.media_type = Status.FAILED, media_type
         photo.processing_error = "Processing failed" if media_type == "image" else "Video processing failed"
         photo.uploaded_at = datetime.now(UTC) - timedelta(minutes=20)
+        photo.upload_dispatch_at = datetime.now(UTC) - timedelta(minutes=20)
         db.commit()
     head = AsyncMock(return_value={"ContentLength": 900})
     monkeypatch.setattr(recovery, "get_s3_client_instance", lambda: SimpleNamespace(head_object=head))
@@ -277,6 +278,7 @@ def test_retry_dispatch_recovers_after_broker_failure(console, sync_engine, monk
     with Session(sync_engine) as db:
         photo = db.get(Photo, console.photo.id)
         assert photo.retry_dispatch_at and photo.processing_attempt
+        assert photo.upload_dispatch_at is None
         photo.retry_dispatch_at -= timedelta(minutes=6)
         attempt = photo.processing_attempt
         db.commit()

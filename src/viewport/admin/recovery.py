@@ -75,6 +75,7 @@ async def recover(db: AsyncSession, actor: UUID, target: UUID, action: str, form
         photo.status, photo.processing_error = Status.PROCESSING, None
     if action == "retry":
         photo.processing_attempt = uuid4()
+        photo.upload_dispatch_at = None  # This attempt supersedes the original upload.
         photo.retry_dispatch_at = now
     attempt = photo.processing_attempt
     db.add(event)

@@ -684,7 +684,7 @@ def test_delete_gallery_data_task_deletes_gallery_and_objects(engine: Engine, s3
         session.add(user)
         session.flush()
 
-        gallery = Gallery(owner_id=user.id, name="gallery-to-delete")
+        gallery = Gallery(owner_id=user.id, name="gallery-to-delete", is_deleted=True)
         session.add(gallery)
         session.flush()
 
@@ -755,7 +755,7 @@ def test_delete_gallery_data_task_handles_empty_gallery(engine: Engine, s3_conta
         session.add(user)
         session.flush()
 
-        gallery = Gallery(owner_id=user.id, name="empty-gallery")
+        gallery = Gallery(owner_id=user.id, name="empty-gallery", is_deleted=True)
         session.add(gallery)
         session.flush()
 
@@ -778,6 +778,8 @@ def test_delete_gallery_data_task_handles_pagination(engine: Engine, s3_containe
 
     with photo_context(engine, "paginated-gallery", "photo1.jpg") as ctx:
         gallery_id_str = str(ctx.gallery_id)
+        with session_scope(engine) as session:
+            session.get(Gallery, ctx.gallery_id).is_deleted = True
 
         # Mock S3 list_objects_v2 to return paginated results
         s3_client = get_s3_client()
@@ -818,6 +820,7 @@ def test_delete_gallery_data_task_deletes_sharelinks(engine: Engine, s3_containe
         with session_scope(engine) as session:
             gallery = session.get(Gallery, ctx.gallery_id)
             assert gallery is not None
+            gallery.is_deleted = True
             sharelink = ShareLink(gallery_id=gallery.id)
             session.add(sharelink)
             session.flush()
@@ -842,7 +845,7 @@ def test_delete_gallery_data_task_batches_deletions(engine: Engine, s3_container
         session.add(user)
         session.flush()
 
-        gallery = Gallery(owner_id=user.id, name="batch-gallery")
+        gallery = Gallery(owner_id=user.id, name="batch-gallery", is_deleted=True)
         session.add(gallery)
         session.flush()
 
@@ -884,6 +887,8 @@ def test_delete_gallery_data_task_exception_retry(engine: Engine, s3_container, 
 
     with photo_context(engine, "error-gallery", "photo.jpg") as ctx:
         gallery_id_str = str(ctx.gallery_id)
+        with session_scope(engine) as session:
+            session.get(Gallery, ctx.gallery_id).is_deleted = True
 
         # Mock S3 to raise an error
         s3_client = get_s3_client()
@@ -1453,6 +1458,8 @@ def test_delete_gallery_data_task_partial_delete_errors_retry(engine: Engine, s3
 
     with photo_context(engine, "partial-del", "pd.jpg") as ctx:
         gallery_id_str = str(ctx.gallery_id)
+        with session_scope(engine) as session:
+            session.get(Gallery, ctx.gallery_id).is_deleted = True
 
         s3_client = get_s3_client()
 
