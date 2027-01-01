@@ -62,7 +62,8 @@ export const withZipAdmission = async (
       } catch (error) {
         signal.throwIfAborted();
         const response = error instanceof AxiosError ? error.response : undefined;
-        outcomeUnknown = !response;
+        // An unmarked 503 may follow an ambiguous reservation write.
+        outcomeUnknown = !response || (response.status === 503 && response.headers['x-zip-queue'] !== 'waiting');
         if (!response || (response.status !== 429 && response.status !== 503)) throw error;
         const seconds = Number(response.headers['retry-after']);
         const queued = response.headers['x-zip-queue'] === 'waiting';

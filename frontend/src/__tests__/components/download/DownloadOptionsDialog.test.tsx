@@ -153,6 +153,7 @@ describe('DownloadOptionsDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Download' }));
     await user.click(screen.getByRole('button', { name: 'Cancel download' }));
     expect(signal.aborted).toBe(true);
+    expect(input.onClose).toHaveBeenCalledTimes(1);
     await act(async () => finish.resolve());
     expect(input.onClose).toHaveBeenCalledTimes(1);
   });

@@ -303,19 +303,28 @@ describe('shareLinkService', () => {
     }
   });
 
-  it('preserves the server detail and retry interval on an unqueued ZIP failure', async () => {
+  it('cancels an unmarked 503 with the same ZIP ID and preserves the server error if cleanup fails', async () => {
     const data = { detail: [{ msg: 'Archive capacity is reserved for pending jobs.' }] };
-    vi.mocked(publicApi.head).mockRejectedValueOnce(new AxiosError('Request failed with status code 503', undefined, undefined, undefined, {
+    const head = vi.mocked(publicApi.head);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    head.mockRejectedValueOnce(new AxiosError('Request failed with status code 503', undefined, undefined, undefined, {
       status: 503, data, headers: AxiosHeaders.from({ 'retry-after': '7' }),
-    } as never));
+    } as never)).mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
     const wait = { signal: new AbortController().signal, onWaiting: vi.fn() };
-    await expect(shareLinkService.downloadSharedGalleryZip('share123', {
-      quality: 'original', includeVideos: true,
-    }, wait)).rejects.toMatchObject({
-      statusCode: 503, message: 'Archive capacity is reserved for pending jobs.', data, retryAfterSeconds: 7,
-    });
-    expect(publicApi.head).toHaveBeenCalledOnce();
-    expect(wait.onWaiting).not.toHaveBeenCalled();
+    try {
+      await expect(shareLinkService.downloadSharedGalleryZip('share123', {
+        quality: 'original', includeVideos: true,
+      }, wait)).rejects.toMatchObject({
+        statusCode: 503, message: 'Archive capacity is reserved for pending jobs.', data, retryAfterSeconds: 7,
+      });
+      expect(head).toHaveBeenCalledTimes(2);
+      const [[preflight], [cancel]] = head.mock.calls;
+      expect(cancel).toBe(`${preflight}&zip_cancel=true`);
+      expect(wait.onWaiting).not.toHaveBeenCalled();
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+    }
   });
 
   it('cancels the first ZIP preflight when a transport failure leaves its outcome unknown', async () => {

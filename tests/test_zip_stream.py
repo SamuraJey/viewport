@@ -1,5 +1,6 @@
 import asyncio
 import io
+import time
 import zipfile
 from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
@@ -15,7 +16,8 @@ from starlette.types import Message
 
 from viewport import zip_stream
 from viewport.downloads import DownloadEntry
-from viewport.services.zip_admission import ZipIdentity
+from viewport.services.redis_service import RedisService, ZipAdmissionUnavailableError
+from viewport.services.zip_admission import ZipAdmission, ZipIdentity, _Limits
 from viewport.zip_http import prepare_admitted_zip
 from viewport.zip_storage import ZipStorageError
 from viewport.zip_stream import ZipPermit, ZipResponse, build_zip_response, check_local_zip_capacity
@@ -36,7 +38,7 @@ def _body(data: bytes) -> SimpleNamespace:
 
 def _response(*keys: str, subject_id: UUID | None = None, identity: ZipIdentity | None = None, lease: SimpleNamespace | None = None) -> ZipResponse:
     entries = [DownloadEntry(key, f"{key}.jpg", "image") for key in keys]
-    service = SimpleNamespace(acquire=AsyncMock(return_value=lease if lease is not None else SimpleNamespace(renew=AsyncMock(return_value=True), release=AsyncMock())))
+    service = SimpleNamespace(acquire=AsyncMock(return_value=lease if lease is not None else SimpleNamespace(renew=AsyncMock(return_value=True), release=AsyncMock(), remaining=lambda: 60.0)))
     return build_zip_response(entries, identity=identity or ZipIdentity("owner", str(subject_id or uuid4())), admission=ZipPermit(service), headers={})
 
 
@@ -324,7 +326,7 @@ async def test_public_zips_leave_two_process_slots_for_owners(client: SimpleName
 @pytest.mark.asyncio
 async def test_lease_lost_during_preparation_never_starts_stream(client: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     release = AsyncMock()
-    lease = SimpleNamespace(renew=AsyncMock(return_value=False), release=release)
+    lease = SimpleNamespace(renew=AsyncMock(return_value=False), release=release, remaining=lambda: 60.0)
     monkeypatch.setattr(zip_stream, "_LEASE_RENEW_INTERVAL", 0)
     before = _metric("outcomes_total", scope="owner", outcome="lease_lost")
     with pytest.raises(HTTPException) as rejected:
@@ -333,6 +335,106 @@ async def test_lease_lost_during_preparation_never_starts_stream(client: SimpleN
     client.get_object.assert_not_awaited()
     release.assert_awaited_once_with()
     assert _metric("outcomes_total", scope="owner", outcome="lease_lost") == before + 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["transient", "recover", "stall"])
+async def test_stream_lease_deadline_bounds_renewal(client: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    redis = RedisService(None, None, available=False)
+    offset = 0.0
+    service = ZipAdmission(redis, clock=lambda: time.monotonic() + offset, limits=_Limits(lease_ms=100 if mode == "stall" else 60_000))
+    renewals = 0
+    renewal_started = asyncio.Event()
+    read_started = asyncio.Event()
+    renewed = asyncio.Event()
+    finish_read = asyncio.Event()
+
+    async def transition(_keys, op, *_args):
+        nonlocal offset, renewals
+        if op != "renew":
+            return "ok"
+        renewals += 1
+        renewal_started.set()
+        if mode == "stall":
+            await asyncio.Future()
+        if renewals == 1:
+            if mode == "transient":
+                assert response.admission.lease is not None
+                offset += response.admission.lease.remaining() - 0.2
+            raise ZipAdmissionUnavailableError()
+        renewed.set()
+        return "ok"
+
+    monkeypatch.setattr(redis, "zip_admission_transition", transition)
+    monkeypatch.setattr(zip_stream, "_LEASE_RENEW_INTERVAL", 0.025 if mode == "stall" else 0.5)
+    body = _body(b"")
+
+    async def read(_amount):
+        read_started.set()
+        await finish_read.wait()
+        return b""
+
+    body.read.side_effect = read
+    client.get_object.return_value = {"Body": body}
+    identity = ZipIdentity("owner", str(uuid4()))
+    response = build_zip_response([DownloadEntry("file", "file.jpg", "image")], identity=identity, admission=ZipPermit(service), headers={})
+    messages: list[Message] = []
+    task = asyncio.create_task(_drive(response, messages))
+    try:
+        async with asyncio.timeout(2):
+            await read_started.wait()
+            await renewal_started.wait()
+            if mode == "recover":
+                await renewed.wait()
+                finish_read.set()
+                await task
+                assert any(message.get("more_body") is False for message in messages)
+            else:
+                async with asyncio.timeout(0.35):
+                    with pytest.raises(RuntimeError, match="admission expired"):
+                        await task
+                assert not any(message.get("more_body") is False for message in messages)
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expired", [False, True])
+async def test_first_renewal_after_preparation_respects_remaining_lease(client: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, expired: bool) -> None:
+    redis = RedisService(None, None, available=False)
+    offset = 0.0
+    service = ZipAdmission(redis, clock=lambda: time.monotonic() + offset)
+    calls = []
+
+    async def transition(_keys, op, *_args):
+        calls.append(op)
+        if op == "renew":
+            await asyncio.Future()
+        return "ok"
+
+    monkeypatch.setattr(redis, "zip_admission_transition", transition)
+    identity = ZipIdentity("owner", str(uuid4()))
+    permit = ZipPermit(service)
+    response = build_zip_response([DownloadEntry("file", "file.jpg", "image")], identity=identity, admission=permit, headers={})
+    await permit.acquire(identity)
+    assert permit.lease is not None
+    offset = permit.lease.remaining() + (1 if expired else -0.1)
+    monkeypatch.setattr(zip_stream, "_LEASE_RENEW_INTERVAL", 0)
+
+    async def receive():
+        await asyncio.Future()
+
+    try:
+        async with asyncio.timeout(1):
+            with pytest.raises(HTTPException) as rejected:
+                await response({"type": "http"}, receive, AsyncMock())
+            assert rejected.value.status_code == 504
+        client.get_object.assert_not_awaited()
+        assert calls == (["acquire", "release"] if expired else ["acquire", "renew", "release"])
+    finally:
+        await permit.close()
 
 
 @pytest.mark.asyncio

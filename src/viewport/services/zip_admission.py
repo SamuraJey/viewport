@@ -324,6 +324,10 @@ class ZipLease:
     _redis: RedisService | None
     _shared_claim: bool = False
 
+    def remaining(self) -> float:
+        """Seconds left on the last confirmed local or shared lease."""
+        return self._service._lease_remaining(self._token)
+
     async def renew(self) -> bool:
         """False means the holder lost its lease and must stop streaming."""
         if not self._service._local_holds(self._token):
@@ -368,8 +372,11 @@ class ZipAdmission:
         self._untracked_until = 0
 
     def _local_holds(self, token: str) -> bool:
+        return self._lease_remaining(token) > 0
+
+    def _lease_remaining(self, token: str) -> float:
         hold = self._local.active.get(token)
-        return hold is not None and hold.expires > int(self._clock() * 1000)
+        return max(0.0, hold.expires / 1000 - self._clock()) if hold is not None else 0.0
 
     def _renew_confirmed(self, token: str, started: float) -> bool:
         if not self._local_holds(token):

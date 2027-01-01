@@ -88,15 +88,22 @@ class ZipPermit:
             raise
 
     def renewal_delay(self) -> float:
-        return max(0.0, self._acquired_at + _LEASE_RENEW_INTERVAL - time.monotonic())
+        lease = self.lease
+        assert lease is not None
+        return min(lease.remaining(), max(0.0, self._acquired_at + _LEASE_RENEW_INTERVAL - time.monotonic()))
 
     async def renew(self) -> bool:
         lease = self.lease
         assert lease is not None
-        now = time.monotonic()
-        if not await lease.renew():
+        remaining = lease.remaining()
+        if remaining <= 0:
             return False
-        self._acquired_at = now
+        with anyio.move_on_after(remaining) as deadline:
+            if not await lease.renew():
+                return False
+        if deadline.cancel_called or lease.remaining() <= 0:
+            return False
+        self._acquired_at = time.monotonic()
         return True
 
     async def close(self, outcome: ZipOutcome = "cancelled") -> None:
