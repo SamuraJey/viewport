@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>Coverage for src/viewport/repositories/sharelink_repository.py: 97%</title>
+    <title>Coverage for src/viewport/repositories/sharelink_repository.py: 96%</title>
     <link rel="icon" sizes="32x32" href="favicon_32_cb_c827f16f.png">
     <link rel="stylesheet" href="style_cb_4667309f.css" type="text/css">
     <script src="coverage_html_cb_54cfdca1.js" defer></script>
@@ -12,7 +12,7 @@
     <div class="content">
         <h1>
             <span class="text">Coverage for </span><b>src<span class="sep">/</span>viewport<span class="sep">/</span>repositories<span class="sep">/</span>sharelink_repository.py</b>:
-            <span class="pc_cov">97%</span>
+            <span class="pc_cov">96%</span>
         </h1>
         <aside id="help_panel_wrapper">
             <input id="help_panel_state" type="checkbox">
@@ -56,10 +56,10 @@
         </aside>
         <h2>
             <span class="text">212 statements &nbsp;</span>
-            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">207<span class="text"> run</span></button>
-            <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">5<span class="text"> missing</span></button>
+            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">206<span class="text"> run</span></button>
+            <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">6<span class="text"> missing</span></button>
             <button type="button" class="exc show_exc button_toggle_exc" value="exc" data-shortcut="x" title="Toggle lines excluded">0<span class="text"> excluded</span></button>
-            <button type="button" class="par run show_par button_toggle_par" value="par" data-shortcut="p" title="Toggle lines partially run">3<span class="text"> partial</span></button>
+            <button type="button" class="par run show_par button_toggle_par" value="par" data-shortcut="p" title="Toggle lines partially run">5<span class="text"> partial</span></button>
         </h2>
         <p class="text">
             <a id="prevFileLink" class="nav" href="z_00d2c18888de57e0_selection_repository_py.html">&#xab; prev</a> &nbsp; &nbsp;
@@ -67,7 +67,7 @@
             <a id="nextFileLink" class="nav" href="z_00d2c18888de57e0_sharelink_scope_filters_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.18.0">coverage.py v7.18.0</a>,
-            created at 2026-12-30 16:53 +0000
+            created at 2027-01-01 19:22 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -518,7 +518,7 @@
     <p class="run"><span class="n"><a id="t434" href="#t434">434</a></span><span class="t">        <span class="nam">conditions</span> <span class="op">=</span> <span class="op">[</span><span class="nam">Photo</span><span class="op">.</span><span class="nam">gallery_id</span> <span class="op">==</span> <span class="nam">gallery_id</span><span class="op">,</span> <span class="nam">Gallery</span><span class="op">.</span><span class="nam">is_deleted</span><span class="op">.</span><span class="nam">is_</span><span class="op">(</span><span class="key">False</span><span class="op">)</span><span class="op">]</span>&nbsp;</span><span class="r"></span></p>
     <p class="par run show_par"><span class="n"><a id="t435" href="#t435">435</a></span><span class="t">        <span class="key">if</span> <span class="nam">status</span> <span class="key">is</span> <span class="key">not</span> <span class="key">None</span><span class="op">:</span>&nbsp;</span><span class="r"><span class="annotate short">435&#x202F;&#x219B;&#x202F;437</span><span class="annotate long">line 435 didn't jump to line 437 because the condition on line 435 was always true</span></span></p>
     <p class="run"><span class="n"><a id="t436" href="#t436">436</a></span><span class="t">            <span class="nam">conditions</span><span class="op">.</span><span class="nam">append</span><span class="op">(</span><span class="nam">Photo</span><span class="op">.</span><span class="nam">status</span> <span class="op">==</span> <span class="nam">status</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t437" href="#t437">437</a></span><span class="t">        <span class="key">if</span> <span class="nam">require_display_ready</span> <span class="key">and</span> <span class="nam">status</span> <span class="op">==</span> <span class="nam">PhotoUploadStatus</span><span class="op">.</span><span class="nam">SUCCESSFUL</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
+    <p class="par run show_par"><span class="n"><a id="t437" href="#t437">437</a></span><span class="t">        <span class="key">if</span> <span class="nam">require_display_ready</span> <span class="key">and</span> <span class="nam">status</span> <span class="op">==</span> <span class="nam">PhotoUploadStatus</span><span class="op">.</span><span class="nam">SUCCESSFUL</span><span class="op">:</span>&nbsp;</span><span class="r"><span class="annotate short">437&#x202F;&#x219B;&#x202F;439</span><span class="annotate long">line 437 didn't jump to line 439 because the condition on line 437 was always true</span></span></p>
     <p class="run"><span class="n"><a id="t438" href="#t438">438</a></span><span class="t">            <span class="nam">conditions</span><span class="op">.</span><span class="nam">append</span><span class="op">(</span><span class="nam">public_media_ready</span><span class="op">(</span><span class="op">)</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t439" href="#t439">439</a></span><span class="t">        <span class="nam">stmt</span> <span class="op">=</span> <span class="nam">select</span><span class="op">(</span><span class="nam">Photo</span><span class="op">)</span><span class="op">.</span><span class="nam">join</span><span class="op">(</span><span class="nam">Photo</span><span class="op">.</span><span class="nam">gallery</span><span class="op">)</span><span class="op">.</span><span class="nam">where</span><span class="op">(</span><span class="op">*</span><span class="nam">conditions</span><span class="op">)</span><span class="op">.</span><span class="nam">order_by</span><span class="op">(</span><span class="op">*</span><span class="nam">build_photo_order_clauses</span><span class="op">(</span><span class="nam">sort_by</span><span class="op">,</span> <span class="nam">order</span><span class="op">,</span> <span class="nam">include_uploaded_at_tiebreaker</span><span class="op">=</span><span class="key">False</span><span class="op">)</span><span class="op">)</span><span class="op">.</span><span class="nam">offset</span><span class="op">(</span><span class="nam">offset</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t440" href="#t440">440</a></span><span class="t">        <span class="key">if</span> <span class="nam">limit</span> <span class="key">is</span> <span class="key">not</span> <span class="key">None</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
@@ -540,8 +540,8 @@
     <p class="run run2"><span class="n"><a id="t456" href="#t456">456</a></span><span class="t">            <span class="nam">Gallery</span><span class="op">.</span><span class="nam">is_deleted</span><span class="op">.</span><span class="nam">is_</span><span class="op">(</span><span class="key">False</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t457" href="#t457">457</a></span><span class="t">            <span class="nam">Gallery</span><span class="op">.</span><span class="nam">project_visibility</span> <span class="op">==</span> <span class="nam">ProjectVisibility</span><span class="op">.</span><span class="nam">LISTED</span><span class="op">.</span><span class="nam">value</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t458" href="#t458">458</a></span><span class="t">        <span class="op">]</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t459" href="#t459">459</a></span><span class="t">        <span class="key">if</span> <span class="nam">status</span> <span class="key">is</span> <span class="key">not</span> <span class="key">None</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t460" href="#t460">460</a></span><span class="t">            <span class="nam">filters</span><span class="op">.</span><span class="nam">append</span><span class="op">(</span><span class="nam">Photo</span><span class="op">.</span><span class="nam">status</span> <span class="op">==</span> <span class="nam">status</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="par run show_par"><span class="n"><a id="t459" href="#t459">459</a></span><span class="t">        <span class="key">if</span> <span class="nam">status</span> <span class="key">is</span> <span class="key">not</span> <span class="key">None</span><span class="op">:</span>&nbsp;</span><span class="r"><span class="annotate short">459&#x202F;&#x219B;&#x202F;460</span><span class="annotate long">line 459 didn't jump to line 460 because the condition on line 459 was never true</span></span></p>
+    <p class="mis show_mis"><span class="n"><a id="t460" href="#t460">460</a></span><span class="t">            <span class="nam">filters</span><span class="op">.</span><span class="nam">append</span><span class="op">(</span><span class="nam">Photo</span><span class="op">.</span><span class="nam">status</span> <span class="op">==</span> <span class="nam">status</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t461" href="#t461">461</a></span><span class="t">        <span class="nam">stmt</span> <span class="op">=</span> <span class="op">(</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t462" href="#t462">462</a></span><span class="t">            <span class="nam">select</span><span class="op">(</span><span class="nam">Gallery</span><span class="op">.</span><span class="nam">id</span><span class="op">,</span> <span class="nam">Photo</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t463" href="#t463">463</a></span><span class="t">            <span class="op">.</span><span class="nam">join</span><span class="op">(</span><span class="nam">Photo</span><span class="op">.</span><span class="nam">gallery</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
@@ -734,7 +734,7 @@
             <a class="nav" href="z_00d2c18888de57e0_sharelink_scope_filters_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.18.0">coverage.py v7.18.0</a>,
-            created at 2026-12-30 16:53 +0000
+            created at 2027-01-01 19:22 +0000
         </p>
     </div>
 </footer>

@@ -16,25 +16,25 @@
 | src/viewport/api/\_\_init\_\_.py                        |        0 |        0 |        0 |        0 |    100% |           |
 | src/viewport/api/appearance.py                          |       61 |        0 |       12 |        0 |    100% |           |
 | src/viewport/api/auth.py                                |      125 |       11 |       24 |        4 |     90% |31, 35-36, 128, 132-133, 179-180, 185-187 |
-| src/viewport/api/gallery.py                             |      243 |       12 |       64 |        9 |     93% |63-\>69, 127-\>131, 404, 488-489, 502-504, 548, 557-\>560, 563, 567-568, 571, 600 |
+| src/viewport/api/gallery.py                             |      249 |       13 |       66 |       10 |     92% |66-\>72, 130-\>134, 447, 449, 527-528, 541-543, 587, 596-\>599, 602, 606-607, 610, 639 |
 | src/viewport/api/photo.py                               |      379 |       57 |      116 |       20 |     84% |79-80, 82-\>81, 105-108, 156, 296-302, 381-389, 411-412, 466-467, 493, 512-513, 524-527, 531-\>535, 533-\>535, 541-\>543, 547-548, 559, 563-\>556, 571-572, 583-585, 640-643, 697, 700, 707-709, 713, 716, 731-744, 771, 776, 779, 787-789 |
 | src/viewport/api/project.py                             |      236 |       15 |       60 |       12 |     91% |160-\>163, 216, 230, 278, 279-\>286, 322, 431-432, 473, 477-478, 486-\>489, 520, 536, 551, 564, 568-569 |
-| src/viewport/api/public.py                              |      300 |       11 |       76 |       10 |     94% |55-56, 64-65, 81, 88, 94-\>100, 102-\>exit, 109, 476, 489-490, 495-\>485, 530 |
+| src/viewport/api/public.py                              |      306 |       12 |       74 |       11 |     94% |71-72, 80-81, 97, 104, 110-\>116, 118-\>exit, 125, 478, 491-492, 497-\>487, 521, 544 |
 | src/viewport/api/selection.py                           |      422 |        5 |      134 |        8 |     98% |56-\>61, 146-\>148, 198-\>215, 277, 294, 406, 454, 795 |
 | src/viewport/api/sharelink.py                           |      154 |        4 |       28 |        2 |     97% |225-226, 228, 266 |
 | src/viewport/api/user.py                                |       55 |       10 |       18 |        6 |     78% |32, 56-57, 60-61, 63-64, 74-75, 86 |
 | src/viewport/auth\_metrics.py                           |        7 |        0 |        0 |        0 |    100% |           |
-| src/viewport/auth\_utils.py                             |       70 |        4 |       18 |        2 |     93% |33, 48, 70-71 |
+| src/viewport/auth\_utils.py                             |       88 |        4 |       20 |        2 |     94% |34, 49, 71-72 |
 | src/viewport/background\_tasks.py                       |      916 |      149 |      254 |       33 |     82% |125, 148-151, 239-240, 243-244, 253-254, 294, 296-\>299, 302-305, 341-343, 345-347, 422-426, 429-435, 440-444, 450, 455, 460-\>463, 567-\>570, 607-628, 652-662, 715-717, 743-750, 762-763, 772-782, 813-814, 818-822, 839-843, 869, 877, 879, 970-974, 979-980, 998, 1013-1026, 1033-1034, 1058-\>exit, 1069-1071, 1112-1120, 1122-\>1132, 1132-\>1135, 1155-1157, 1168-1170, 1276, 1286-1303, 1312-\>1338, 1320-1322, 1324-1331, 1339-\>1343, 1364-1366, 1388-\>1409, 1398, 1422-\>1438, 1481, 1485 |
 | src/viewport/celery\_app.py                             |       23 |        1 |        6 |        2 |     90% |29, 58-\>67 |
 | src/viewport/db\_metrics.py                             |       32 |        1 |        4 |        1 |     94% |        54 |
-| src/viewport/dependencies.py                            |       43 |        1 |        4 |        1 |     96% |        78 |
-| src/viewport/downloads.py                               |       57 |        0 |       16 |        0 |    100% |           |
+| src/viewport/dependencies.py                            |       50 |        3 |        4 |        1 |     93% | 47-48, 89 |
+| src/viewport/downloads.py                               |       68 |        1 |       20 |        1 |     98% |        78 |
 | src/viewport/filename\_utils.py                         |       52 |        4 |       20 |        4 |     89% |10, 64, 77, 82 |
 | src/viewport/gallery\_constants.py                      |        4 |        0 |        0 |        0 |    100% |           |
 | src/viewport/logger.py                                  |       24 |        4 |        4 |        0 |     86% |32-34, 38, 44 |
 | src/viewport/logging\_config.py                         |       20 |        0 |        0 |        0 |    100% |           |
-| src/viewport/main.py                                    |       84 |        2 |        2 |        1 |     97% |89-\>exit, 157, 163 |
+| src/viewport/main.py                                    |       90 |        2 |        2 |        1 |     97% |94-\>exit, 162, 168 |
 | src/viewport/metrics.py                                 |       11 |        0 |        4 |        1 |     93% | 12-\>exit |
 | src/viewport/models/\_\_init\_\_.py                     |       11 |        0 |        0 |        0 |    100% |           |
 | src/viewport/models/account\_cleanup.py                 |       10 |        0 |        0 |        0 |    100% |           |
@@ -48,11 +48,12 @@
 | src/viewport/models/sharelink\_analytics.py             |       23 |        0 |        0 |        0 |    100% |           |
 | src/viewport/models/sharelink\_selection.py             |       59 |        0 |        0 |        0 |    100% |           |
 | src/viewport/models/user.py                             |       23 |        0 |        0 |        0 |    100% |           |
-| src/viewport/photo\_rotation.py                         |       17 |        1 |        6 |        1 |     91% |        15 |
+| src/viewport/photo\_rotation.py                         |       21 |        1 |        6 |        1 |     93% |        18 |
 | src/viewport/publication\_tasks.py                      |      118 |        3 |       30 |        1 |     97% |103-104, 125 |
 | src/viewport/repositories/\_\_init\_\_.py               |        5 |        0 |        0 |        0 |    100% |           |
 | src/viewport/repositories/appearance\_repository.py     |       20 |        0 |        0 |        0 |    100% |           |
 | src/viewport/repositories/base\_repository.py           |       10 |        0 |        2 |        0 |    100% |           |
+| src/viewport/repositories/downloads.py                  |      135 |        3 |       58 |        3 |     97% |28, 30, 32 |
 | src/viewport/repositories/gallery\_repository.py        |      516 |       43 |      184 |       22 |     90% |45, 63, 96, 99, 105, 112-\>116, 321-322, 324-\>328, 332-339, 349-350, 376-377, 379-380, 423-446, 460-465, 501, 528-529, 730-\>728, 804-805, 837, 847-848, 939, 944, 949, 950-\>954, 954-\>959 |
 | src/viewport/repositories/gallery\_stats.py             |       20 |        1 |        6 |        1 |     92% |        44 |
 | src/viewport/repositories/photo\_query\_helpers.py      |       19 |        0 |        8 |        1 |     96% |   25-\>27 |
@@ -60,7 +61,7 @@
 | src/viewport/repositories/query\_utils.py               |        5 |        0 |        0 |        0 |    100% |           |
 | src/viewport/repositories/refresh\_token\_repository.py |       95 |        0 |       22 |        2 |     98% |228-\>230, 246-\>248 |
 | src/viewport/repositories/selection\_repository.py      |      344 |        2 |       70 |        7 |     98% |154-\>159, 319, 408-\>410, 441-\>443, 568, 703-\>705, 726-\>728 |
-| src/viewport/repositories/sharelink\_repository.py      |      212 |        5 |       44 |        3 |     97% |32, 279, 410-412, 435-\>437, 520-\>522 |
+| src/viewport/repositories/sharelink\_repository.py      |      212 |        6 |       44 |        5 |     96% |32, 279, 410-412, 435-\>437, 437-\>439, 460, 520-\>522 |
 | src/viewport/repositories/sharelink\_scope\_filters.py  |       10 |        0 |        0 |        0 |    100% |           |
 | src/viewport/repositories/user\_repository.py           |      103 |       29 |       30 |       11 |     67% |53, 59-61, 74, 77, 82-86, 92, 113, 117, 129, 133, 146, 155, 158-169 |
 | src/viewport/rotation\_tasks.py                         |      138 |        9 |       44 |        8 |     91% |45-\>47, 49, 57, 97, 100, 141-\>145, 143-\>145, 146, 171-172, 190-191 |
@@ -79,10 +80,13 @@
 | src/viewport/services/\_\_init\_\_.py                   |        3 |        0 |        0 |        0 |    100% |           |
 | src/viewport/services/account\_deletion.py              |       13 |        1 |        4 |        1 |     88% |        16 |
 | src/viewport/services/appearance\_preview.py            |      121 |        2 |       54 |        3 |     97% |57, 135, 191-\>193 |
-| src/viewport/services/auth\_rate\_limiter.py            |      301 |        0 |      108 |        1 |     99% | 430-\>434 |
+| src/viewport/services/auth\_rate\_limiter.py            |      276 |        0 |      100 |        1 |     99% | 398-\>402 |
+| src/viewport/services/fixed\_window.py                  |       27 |        0 |        6 |        1 |     97% |   32-\>34 |
 | src/viewport/services/presigned\_cache.py               |      161 |        0 |       40 |        2 |     99% |222-\>221, 339-\>exit |
 | src/viewport/services/project\_presence.py              |       48 |        0 |       10 |        1 |     98% |   74-\>72 |
-| src/viewport/services/redis\_service.py                 |      349 |       15 |       72 |        6 |     95% |238-\>243, 331, 334, 344-348, 354, 362-364, 370, 375-377, 522-\>520 |
+| src/viewport/services/redis\_service.py                 |      413 |       16 |       94 |       12 |     94% |178, 362, 365, 376, 383, 391-393, 399, 404-406, 478, 484, 498, 500, 533-\>exit, 606-\>604 |
+| src/viewport/services/zip\_admission.py                 |      420 |       21 |      162 |       11 |     94% |76, 175-177, 269, 272, 278, 286-287, 309, 383, 423, 439, 441-443, 456, 465-466, 474-475 |
+| src/viewport/services/zip\_admission\_script.py         |        1 |        0 |        0 |        0 |    100% |           |
 | src/viewport/sharelink\_access.py                       |      152 |        0 |       50 |        0 |    100% |           |
 | src/viewport/sharelink\_utils.py                        |       10 |        0 |        4 |        0 |    100% |           |
 | src/viewport/storage\_metrics.py                        |       32 |        0 |        0 |        0 |    100% |           |
@@ -91,9 +95,12 @@
 | src/viewport/video\_metrics.py                          |       23 |        5 |        0 |        0 |     78% |52, 56, 64, 68-69 |
 | src/viewport/worker\_metric\_store.py                   |       52 |       52 |        8 |        0 |      0% |      3-73 |
 | src/viewport/worker\_metrics.py                         |       29 |       29 |        2 |        0 |      0% |      3-65 |
-| src/viewport/zip\_stream.py                             |       19 |        0 |        2 |        0 |    100% |           |
+| src/viewport/zip\_http.py                               |      150 |        9 |       32 |        3 |     93% |88-89, 120-121, 155-156, 175, 183, 192 |
+| src/viewport/zip\_metrics.py                            |       22 |        0 |        0 |        0 |    100% |           |
+| src/viewport/zip\_storage.py                            |      125 |        6 |       30 |        7 |     92% |62, 93-\>95, 135, 137, 189, 191, 195 |
+| src/viewport/zip\_stream.py                             |      316 |       10 |       82 |        4 |     96% |86-88, 183, 205-\>exit, 220-221, 228, 297, 389-390 |
 | src/viewport/zip\_utils.py                              |       84 |        3 |       30 |        3 |     95% |68, 84, 136 |
-| **TOTAL**                                               | **9049** |  **774** | **2296** |  **310** | **90%** |           |
+| **TOTAL**                                               | **10323** |  **830** | **2684** |  **350** | **90%** |           |
 
 
 ## Setup coverage badge
