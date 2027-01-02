@@ -1,9 +1,9 @@
 import type {
   BatchDeletePhotosResponse,
-  GalleryPhoto,
   PhotoResponse,
   PhotoUploadProgress,
   PhotoUploadResponse,
+  UploadControl,
   UploadPreparedFile,
 } from '../../types';
 import { isVideoUploadFile } from '../../constants/upload';
@@ -11,6 +11,8 @@ import type { ApiError } from '../../lib/errorHandling';
 import type { DemoGalleryState } from './session';
 import { makeDemoId, nowIso } from './ids';
 import { t } from '../../i18n';
+import { waitForUploadResume } from '../uploadRequests';
+import { newUuid } from '../../lib/uuid';
 
 const VIDEO_SAMPLE_URL =
   'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
@@ -19,7 +21,8 @@ export interface DemoMediaHost {
   gallery(galleryId: string): DemoGalleryState;
   photoUrl(index: number): string;
   // One transaction: derived totals then the single persistence write.
-  commit(): void;
+  commit(): boolean;
+  rollbackStorageUsage(): void;
   notFound(message: string): ApiError;
 }
 
@@ -119,40 +122,98 @@ export class DemoMedia {
     files: UploadPreparedFile[],
     onProgress?: (progress: PhotoUploadProgress) => void,
     signal?: AbortSignal,
+    control?: UploadControl,
   ): Promise<PhotoUploadResponse> {
-    const state = this.host.gallery(galleryId);
+    const initial = this.host.gallery(galleryId);
+    const acceptedById = new Map<string, string>();
+    const acceptedPhotoIds = new Set<string>();
+    for (const photo of initial.photos) {
+      acceptedPhotoIds.add(photo.id);
+      if (photo.client_upload_id) acceptedById.set(photo.client_upload_id, photo.id);
+    }
     const total = files.reduce((sum, item) => sum + item.file.size, 0);
     let loaded = 0;
     let successCount = 0;
+    let failedCount = 0;
+    let transferredFiles = 0;
+    let remainingBytes = total;
+    const staged: { item: UploadPreparedFile; photo: DemoGalleryState['photos'][number] }[] = [];
+    let simulatedMs = 0;
+    let newBytes = 0;
+    const metrics = () => {
+      const bytesPerSecond = simulatedMs ? newBytes * 1000 / simulatedMs : 0;
+      return { transferredFiles, confirmedFiles: successCount, bytesPerSecond, remainingBytes,
+        etaSeconds: remainingBytes === 0 ? 0 : bytesPerSecond ? Math.ceil(remainingBytes / bytesPerSecond) : undefined, idleWorkerMs: 0 };
+    };
     const progressByFilename: PhotoUploadProgress['files'] = Object.fromEntries(
       files.map((item) => [item.filename, { percentage: 0, status: 'queued' as const }]),
     );
+    let changedFilenames: string[] = [];
+    const report = () => {
+      if (!onProgress || !changedFilenames.length) return;
+      const changes = changedFilenames;
+      changedFilenames = [];
+      onProgress({
+        loaded, total, percentage: total ? Math.round(loaded * 100 / total) : 0,
+        currentFile: changes.at(-1)!, successCount, failedCount,
+        ...metrics(), files: { ...progressByFilename }, changedFilenames: changes,
+      });
+    };
 
     const results = [] as PhotoUploadResponse['results'];
 
     try {
       for (const item of files) {
+        const committedId = (item.client_upload_id && acceptedById.get(item.client_upload_id)) ||
+          (item.accepted && item.photo_id && acceptedPhotoIds.has(item.photo_id) ? item.photo_id : undefined);
+        if (committedId) {
+          if (!item.accepted || item.photo_id !== committedId) {
+            const newlyRecognized = !item.accepted;
+            item.photo_id = committedId;
+            item.transferred = true;
+            item.accepted = true;
+            control?.onCheckpoint?.([item]);
+            if (newlyRecognized) control?.onAccepted?.(item);
+          }
+          loaded += item.file.size;
+          remainingBytes -= item.file.size;
+          transferredFiles++;
+          successCount++;
+          progressByFilename[item.filename] = { percentage: 100, status: 'success' };
+          if (onProgress) changedFilenames.push(item.filename);
+          results.push({ filename: item.filename, original_filename: item.filename, success: true });
+          continue;
+        }
         if (signal?.aborted) throw new Error(t('Upload cancelled'));
+        if (item.accepted) {
+          item.accepted = undefined;
+          item.transferred = undefined;
+          item.photo_id = undefined;
+        }
+        await waitForUploadResume(control, signal);
+        item.client_upload_id ??= newUuid();
+        control?.onCheckpoint?.([item]);
         progressByFilename[item.filename] = { percentage: 0, status: 'uploading' };
-        onProgress?.({
-          loaded,
-          total,
-          percentage: total > 0 ? Math.round((loaded / total) * 100) : 0,
-          currentFile: item.filename,
-          successCount,
-          failedCount: 0,
-          files: { ...progressByFilename },
-        });
+        if (onProgress) changedFilenames.push(item.filename);
+        report();
+        const started = Date.now();
         await delay(130, signal);
+        simulatedMs += Date.now() - started;
+        newBytes += item.file.size;
+        await waitForUploadResume(control, signal);
+        const photoIndex = initial.photos.length + staged.length;
         loaded += item.file.size;
+        remainingBytes -= item.file.size;
+        transferredFiles++;
 
         const isVideo = isVideoUploadFile(item.file);
-        const created: GalleryPhoto = {
+        const photo: DemoGalleryState['photos'][number] = {
           id: makeDemoId(),
+          client_upload_id: item.client_upload_id,
           media_type: isVideo ? 'video' : 'image',
           filename: item.filename,
-          url: isVideo ? VIDEO_SAMPLE_URL : this.host.photoUrl(state.photos.length),
-          thumbnail_url: this.host.photoUrl(state.photos.length),
+          url: isVideo ? VIDEO_SAMPLE_URL : this.host.photoUrl(photoIndex),
+          thumbnail_url: this.host.photoUrl(photoIndex),
           playback_url: isVideo ? VIDEO_SAMPLE_URL : undefined,
           duration_ms: isVideo ? 15000 : undefined,
           file_size: item.file.size,
@@ -160,50 +221,55 @@ export class DemoMedia {
           uploaded_at: nowIso(),
         };
 
-        state.photos.unshift(created);
-        if (!state.gallery.cover_photo_id) {
-          state.gallery = { ...state.gallery, cover_photo_id: created.id };
-        }
+        staged.push({ item, photo });
+        progressByFilename[item.filename] = { percentage: 100, status: 'confirming' };
 
-        successCount += 1;
-        progressByFilename[item.filename] = { percentage: 100, status: 'success' };
+        if (onProgress) changedFilenames.push(item.filename);
+        report();
 
-        onProgress?.({
-          loaded,
-          total,
-          percentage: total > 0 ? Math.round((loaded / total) * 100) : 100,
-          currentFile: item.filename,
-          successCount,
-          failedCount: 0,
-          files: { ...progressByFilename },
-        });
-
-        results.push({
-          filename: item.filename,
-          original_filename: item.filename,
-          success: true,
-        });
       }
     } catch (error) {
-      if (signal?.aborted && successCount > 0) {
-        this.host.commit();
-        return {
-          results,
-          total_files: results.length,
-          successful_uploads: successCount,
-          failed_uploads: 0,
-        };
+      if (!signal?.aborted || (!staged.length && !results.length)) {
+        throw error;
       }
-      throw error;
     }
 
-    this.host.commit();
+    if (staged.length) {
+      const state = this.host.gallery(galleryId);
+      const originalPhotos = state.photos;
+      const originalGallery = state.gallery;
+      state.photos = [...staged.map(({ photo }) => photo).reverse(), ...originalPhotos];
+      if (!state.gallery.cover_photo_id) state.gallery = { ...state.gallery, cover_photo_id: staged[0].photo.id };
+      const saved = this.host.commit();
+      if (!saved) {
+        state.photos = originalPhotos;
+        state.gallery = originalGallery;
+        this.host.rollbackStorageUsage();
+      }
+      const error = 'Could not save demo uploads';
+      for (const { item, photo } of staged) {
+        if (saved) {
+          item.photo_id = photo.id;
+          item.transferred = true;
+          item.accepted = true;
+          successCount++;
+        } else failedCount++;
+        progressByFilename[item.filename] = { percentage: 100, status: saved ? 'success' : 'failed', ...(saved ? {} : { error }) };
+        if (onProgress) changedFilenames.push(item.filename);
+        results.push({ filename: item.filename, original_filename: item.filename, success: saved, ...(saved ? {} : { error }) });
+      }
+      if (saved) {
+        if (control?.onCheckpoint) control.onCheckpoint(staged.map(({ item }) => item));
+        for (const { item } of staged) control?.onAccepted?.(item);
+      }
+    }
+    report();
 
     return {
       results,
-      total_files: files.length,
+      total_files: results.length,
       successful_uploads: successCount,
-      failed_uploads: 0,
+      failed_uploads: failedCount,
     };
   }
 }

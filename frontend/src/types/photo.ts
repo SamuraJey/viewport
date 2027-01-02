@@ -2,6 +2,8 @@
  * Photo-related types
  */
 
+import type { ErrorFeedback } from '../lib/errorHandling';
+
 export type MediaType = 'image' | 'video';
 export type MediaStatus = 'pending' | 'processing' | 'successful' | 'failed';
 
@@ -53,6 +55,7 @@ export interface PhotoUploadResult {
   original_filename?: string;
   success: boolean;
   error?: string;
+  feedback?: ErrorFeedback;
   photo?: PhotoResponse;
   retryable?: boolean;
 }
@@ -66,8 +69,9 @@ export interface PhotoUploadResponse {
 
 export interface UploadFileProgress {
   percentage: number;
-  status: 'queued' | 'uploading' | 'success' | 'failed';
+  status: 'queued' | 'uploading' | 'confirming' | 'success' | 'failed';
   error?: string;
+  feedback?: ErrorFeedback;
 }
 
 export interface PhotoUploadProgress {
@@ -79,9 +83,30 @@ export interface PhotoUploadProgress {
   totalBatches?: number;
   successCount: number;
   failedCount: number;
+  transferredFiles?: number;
+  confirmedFiles?: number;
+  bytesPerSecond?: number;
+  etaSeconds?: number;
+  idleWorkerMs?: number;
+  /** Bytes still needed by jobs eligible to transfer, excluding failed and confirming jobs. */
+  remainingBytes?: number;
+  rateLimit?: ErrorFeedback;
   files: Record<string, UploadFileProgress>;
   /** Optional delta hint; files remains the complete, immutable snapshot. */
   changedFilenames?: string[];
+}
+
+export interface UploadControl {
+  paused: () => boolean;
+  waitUntilResumed: (signal?: AbortSignal) => Promise<void>;
+  offline?: () => boolean;
+  waitUntilOnline?: (signal?: AbortSignal) => Promise<void>;
+  /** Reports changed recovery metadata immediately; return a promise that settles when the write drains. */
+  onCheckpoint?: (files: readonly UploadPreparedFile[]) => void | Promise<void>;
+  /** A newly accepted file; may be delivered after cancellation. */
+  onAccepted?: (file: UploadPreparedFile) => void;
+  /** Foreground and detached control requests have settled; unresolved checkpoints remain. */
+  onSettled?: () => void;
 }
 
 // Presigned upload types
@@ -89,6 +114,7 @@ interface PhotoUploadIntentRequest {
   filename: string;
   file_size: number;
   content_type: string;
+  client_upload_id?: string;
 }
 
 interface PresignedUploadData {
@@ -102,6 +128,7 @@ interface BatchPresignedUploadItem {
   file_size: number;
   success: boolean;
   error?: string;
+  accepted?: boolean;
   photo_id?: string;
   upload_mode?: 'single' | 'multipart';
   upload_id?: string;
@@ -118,6 +145,7 @@ export interface BatchPresignedUploadsResponse {
 
 export interface BatchPresignedUploadsRequest {
   files: PhotoUploadIntentRequest[];
+  replay_only?: boolean;
 }
 
 export interface ConfirmPhotoUploadItem {
@@ -128,6 +156,7 @@ export interface ConfirmPhotoUploadItem {
 export interface BatchConfirmUploadResponse {
   confirmed_count: number;
   failed_count: number;
+  items: { photo_id: string; success: boolean; error?: string }[];
 }
 
 export interface BatchDeletePhotosRequest {
@@ -144,6 +173,10 @@ export interface BatchDeletePhotosResponse {
 export interface UploadPreparedFile {
   file: File;
   filename: string;
+  client_upload_id?: string;
+  presignPending?: boolean;
+  transferred?: boolean;
+  accepted?: boolean;
   presigned_data?: PresignedUploadData;
   photo_id?: string;
   upload_mode?: 'single' | 'multipart';
@@ -153,7 +186,6 @@ export interface UploadPreparedFile {
   expected_total_size?: number;
   parts_etags?: { ETag: string; PartNumber: number }[];
   presigned_expires_at?: number;
-  _presignError?: string;
 }
 
 export interface UploadRenameWarning {

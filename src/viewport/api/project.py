@@ -1,11 +1,9 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.concurrency import run_in_threadpool
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
 from viewport.auth_utils import get_current_user
-from viewport.background_tasks import delete_gallery_data_task
 from viewport.dependencies import get_gallery_repository, get_project_repository, get_redis
 from viewport.dependencies import get_s3_client as get_async_s3_client
 from viewport.models.gallery import PhotoUploadStatus
@@ -13,7 +11,7 @@ from viewport.models.gallery import ProjectVisibility as GalleryProjectVisibilit
 from viewport.models.project import Project
 from viewport.models.user import User
 from viewport.publication_tasks import PROJECT_PUBLICATION_MAX_PHOTOS, request_gallery_publication
-from viewport.repositories.gallery_repository import GalleryRepository
+from viewport.repositories.gallery_repository import GalleryRepository, ProjectDeletedError
 from viewport.repositories.project_repository import _UNSET, AppearanceApplyConflictError, ProjectRepository
 from viewport.s3_service import AsyncS3Client
 from viewport.schemas.appearance import AppearanceApplyRequest, AppearanceApplyResponse
@@ -31,6 +29,7 @@ from viewport.schemas.project import (
     ProjectResponse,
     ProjectUpdateRequest,
 )
+from viewport.services.account_deletion import trigger_gallery_cleanup
 from viewport.services.project_presence import get_active_viewer_counts
 from viewport.services.redis_service import RedisService
 
@@ -473,18 +472,9 @@ async def update_project(
             cover_photo_id = None  # explicit clear
         else:
             try:
-                parsed = uuid.UUID(str(request.cover_photo_id))
+                cover_photo_id = uuid.UUID(str(request.cover_photo_id))
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail="Invalid cover_photo_id") from exc
-            cover_photo_id = parsed
-            photo = await repo.get_photo_by_id_for_project(
-                project_id,
-                parsed,
-                owner_id=current_user.id,
-                listed_only=False,
-            )
-            if not photo:
-                raise HTTPException(status_code=404, detail="Project or cover photo not found")
 
     project = await repo.update_project(
         project_id,
@@ -501,7 +491,8 @@ async def update_project(
         title_position=request.title_position,
     )
     if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
+        detail = "Project or cover photo not found" if isinstance(cover_photo_id, uuid.UUID) else "Project not found"
+        raise HTTPException(status_code=404, detail=detail)
     return await _build_project_response(project, repo, gallery_repo, s3_client, redis)
 
 
@@ -541,14 +532,15 @@ async def request_project_publication_photos(
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project(
     project_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     repo: ProjectRepository = Depends(get_project_repository),
     current_user: User = Depends(get_current_user),
 ) -> None:
     deleted_gallery_ids = await repo.delete_project(project_id, current_user.id)
     if deleted_gallery_ids is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    for gallery_id in deleted_gallery_ids:
-        await run_in_threadpool(delete_gallery_data_task.delay, str(gallery_id))
+    if deleted_gallery_ids:
+        background_tasks.add_task(trigger_gallery_cleanup, deleted_gallery_ids)
 
 
 @router.put("/{project_id}/galleries/reorder", status_code=status.HTTP_204_NO_CONTENT)
@@ -572,6 +564,8 @@ async def reorder_project_galleries(
         await gallery_repo.reorder_project_galleries(project_id, current_user.id, ordered_gallery_ids)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ProjectDeletedError as exc:
+        raise HTTPException(status_code=404, detail="Project not found") from exc
 
 
 @router.post("/{project_id}/galleries", response_model=ProjectGallerySummaryResponse, status_code=status.HTTP_201_CREATED)
@@ -586,16 +580,21 @@ async def create_project_gallery(
     project = await project_repo.get_project_by_id_and_owner(project_id, current_user.id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    # Membership retries can roll back the session and expire the loaded project.
+    project_name = project.name
 
-    gallery = await gallery_repo.create_gallery(
-        current_user.id,
-        request.name,
-        request.shooting_date,
-        public_sort_by=request.public_sort_by,
-        public_sort_order=request.public_sort_order,
-        project_id=project.id,
-        project_position=request.project_position,
-        project_visibility=GalleryProjectVisibility(request.project_visibility.value),
-    )
-    gallery_responses = await _build_project_gallery_responses([gallery], gallery_repo, s3_client, project_name=project.name)
+    try:
+        gallery = await gallery_repo.create_gallery(
+            current_user.id,
+            request.name,
+            request.shooting_date,
+            public_sort_by=request.public_sort_by,
+            public_sort_order=request.public_sort_order,
+            project_id=project_id,
+            project_position=request.project_position,
+            project_visibility=GalleryProjectVisibility(request.project_visibility.value),
+        )
+    except ProjectDeletedError as exc:
+        raise HTTPException(status_code=404, detail="Project not found") from exc
+    gallery_responses = await _build_project_gallery_responses([gallery], gallery_repo, s3_client, project_name=project_name)
     return gallery_responses[0]

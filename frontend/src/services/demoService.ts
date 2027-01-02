@@ -28,6 +28,7 @@ import type {
   PhotoResponse,
   PhotoUploadProgress,
   PhotoUploadResponse,
+  UploadControl,
   ShareLink,
   ShareLinkAnalyticsResponse,
   ShareLinkDailyPoint,
@@ -702,8 +703,9 @@ class DemoServiceStore {
       photoUrl: demoPhotoUrl,
       commit: () => {
         this.recalculateStorageUsed();
-        this.persistState();
+        return this.persistState();
       },
+      rollbackStorageUsage: () => this.recalculateStorageUsed(),
       notFound: (message) => this.createNotFoundError(message),
     });
     this.galleries = (restored?.galleries || seedState()).map((galleryState) => ({
@@ -736,8 +738,8 @@ class DemoServiceStore {
           },
     );
 
-  private persistState(): void {
-    this.session.save({
+  private persistState(): boolean {
+    return this.session.save({
       appearanceTemplates: this.appearanceTemplates,
       galleries: this.galleries,
       projects: this.projects,
@@ -3152,8 +3154,13 @@ class DemoServiceStore {
     files: UploadPreparedFile[],
     onProgress?: (progress: PhotoUploadProgress) => void,
     signal?: AbortSignal,
+    control?: UploadControl,
   ): Promise<PhotoUploadResponse> {
-    return this.media.uploadPhotosPresigned(galleryId, files, onProgress, signal);
+    try {
+      return await this.media.uploadPhotosPresigned(galleryId, files, onProgress, signal, control);
+    } finally {
+      control?.onSettled?.();
+    }
   }
 
 
@@ -3162,8 +3169,9 @@ class DemoServiceStore {
     failedFiles: UploadPreparedFile[],
     onProgress?: (progress: PhotoUploadProgress) => void,
     signal?: AbortSignal,
+    control?: UploadControl,
   ): Promise<PhotoUploadResponse> {
-    return this.uploadPhotosPresigned(galleryId, failedFiles, onProgress, signal);
+    return this.uploadPhotosPresigned(galleryId, failedFiles, onProgress, signal, control);
   }
 
   private downloadScope(photos: GalleryPhoto[], includeVideos: boolean, privateScope: boolean) {

@@ -24,7 +24,7 @@ def create_celery_app(settings: CelerySettings | None = None) -> Celery:
     if settings is None:
         settings = CelerySettings()
 
-    includes = ["viewport.background_tasks", "viewport.rotation_tasks", "viewport.publication_tasks"]
+    includes = ["viewport.background_tasks", "viewport.rotation_tasks", "viewport.publication_tasks", "viewport.services.upload_dispatch"]
     if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
         includes.append("viewport.worker_metrics")
     app = Celery("viewport", include=includes)
@@ -65,6 +65,10 @@ def create_celery_app(settings: CelerySettings | None = None) -> Celery:
 
     # Schedule periodic tasks
     app.conf.beat_schedule = {
+        "recover-upload-dispatch-every-15-seconds": {
+            "task": "recover_upload_dispatch",
+            "schedule": 15.0,
+        },
         "cleanup-deleted-accounts-every-minute": {
             "task": "cleanup_deleted_accounts",
             "schedule": crontab(),

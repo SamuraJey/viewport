@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import AsyncMock
 
 import boto3
 import docker
@@ -686,6 +687,8 @@ def client(db_session: AsyncSession, app_client: TestClient, _db_session_holder:
 
     admission = ZipAdmission(get_redis_service(), namespace=f"viewport:zip:{{test-{uuid.uuid4().hex}}}")
     monkeypatch.setitem(app_client.app.dependency_overrides, get_zip_admission, lambda: admission)
+    # API tests can assert committed acceptance before processing.
+    monkeypatch.setattr("viewport.api.photo.dispatch_accepted_uploads", AsyncMock())
     _db_session_holder["session"] = db_session
     default_headers = dict(app_client.headers)
     app_client.headers.clear()

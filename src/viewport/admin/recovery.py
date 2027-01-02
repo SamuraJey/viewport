@@ -17,6 +17,8 @@ from viewport.rotation_tasks import rotate_photo_task
 
 
 def retry_action(photo: Photo, now: datetime) -> str | None:
+    if photo.multipart_operation == "cleaning":
+        return None
     if photo.status == Status.SUCCESSFUL and photo.media_type == "image" and photo.rotation_status == "failed":
         return "rotate"
     if photo.multipart_upload_id:
@@ -75,6 +77,7 @@ async def recover(db: AsyncSession, actor: UUID, target: UUID, action: str, form
         photo.status, photo.processing_error = Status.PROCESSING, None
     if action == "retry":
         photo.processing_attempt = uuid4()
+        photo.upload_dispatch_at = None  # This attempt supersedes the original upload.
         photo.retry_dispatch_at = now
     attempt = photo.processing_attempt
     db.add(event)

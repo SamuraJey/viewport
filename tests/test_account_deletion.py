@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from viewport.background_tasks import cleanup_deleted_accounts_task
@@ -62,3 +62,16 @@ def test_delete_account_and_sweep_late_uploads(authenticated_client, test_user_d
     assert not s3.list_objects_v2(Bucket=bucket, Prefix=prefix).get("Contents")
     with Session(sync_engine) as db:
         assert db.scalar(select(AccountCleanup)) is None
+
+
+def test_account_delete_queues_more_than_postgres_parameter_limit(authenticated_client, test_user_data, sync_engine):
+    owner = UUID(authenticated_client.get("/me").json()["id"])
+    with sync_engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO galleries (id, owner_id, name, created_at, shooting_date) SELECT gen_random_uuid(), :owner, 'Gallery', now(), CURRENT_DATE FROM generate_series(1, 65536)"),
+            {"owner": owner},
+        )
+    assert authenticated_client.post("/me/delete", json=test_user_data).status_code == 204
+    with sync_engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM account_cleanup")) == 65536
+        assert conn.scalar(text("SELECT count(*) FROM galleries")) == 0

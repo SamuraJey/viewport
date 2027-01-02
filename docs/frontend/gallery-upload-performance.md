@@ -57,6 +57,16 @@ per-file progress objects between immutable full snapshots and optionally
 provides `changedFilenames` for consumers. Demo/other callers without this hint
 still work through the full-snapshot path.
 
+The owner workspace keeps the transfer hook alive when navigating between owner
+routes. Minimizing unmounts the review cards and releases their preview URLs, not
+the transfer workers. Recovery initializes IndexedDB with an owner-scoped session
+header and indexed file metadata rows. Only changed filenames are inspected on
+progress updates; unchanged checkpoint fields do not write. A single writer drains
+pending rows, replacing older pending updates by index. Final flush and dismissal
+are ordered. Original and decoded image bytes are never stored by upload recovery.
+Resized source identities and derivative digests permit safe
+reselection without retaining the original in memory after resizing.
+
 ## Owner gallery
 
 `GalleryPhotoSection` gives cards stable callbacks that forward to the latest

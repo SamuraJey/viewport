@@ -144,6 +144,8 @@ def assert_batch_counts(result, successful=0, failed=0, skipped=0):
 
 def test_create_thumbnails_batch_task_creates_thumbnail(engine: Engine, s3_container) -> None:
     with photo_context(engine, "celery-test", "celery-original.jpg", status=PhotoUploadStatus.PROCESSING) as ctx:
+        with session_scope(engine) as session:
+            session.get(Photo, ctx.photo_id).upload_dispatch_at = datetime.now(UTC).replace(tzinfo=None) + timedelta(seconds=30)
         result = _execute_thumbnail_task(str(ctx.photo_id), ctx.object_key)
 
         assert_batch_counts(result, successful=1)
@@ -155,6 +157,7 @@ def test_create_thumbnails_batch_task_creates_thumbnail(engine: Engine, s3_conta
             assert updated_photo.width is not None and updated_photo.height is not None
 
             assert updated_photo.status == PhotoUploadStatus.SUCCESSFUL
+            assert updated_photo.upload_dispatch_at is None
             assert updated_photo.publication_object_key is None and updated_photo.publication_file_size is None
             s3_client = get_s3_client()
             bucket = S3Settings().bucket
@@ -164,6 +167,8 @@ def test_create_thumbnails_batch_task_creates_thumbnail(engine: Engine, s3_conta
 
 def test_create_thumbnails_batch_task_skips_missing_object(engine: Engine, s3_container) -> None:
     with photo_context(engine, "missing-test", "missing.jpg", status=PhotoUploadStatus.PROCESSING) as ctx:
+        with session_scope(engine) as session:
+            session.get(Photo, ctx.photo_id).upload_dispatch_at = datetime.now(UTC).replace(tzinfo=None) + timedelta(seconds=30)
         s3_client = get_s3_client()
         bucket = S3Settings().bucket
         s3_client.delete_object(Bucket=bucket, Key=ctx.object_key)
@@ -172,6 +177,10 @@ def test_create_thumbnails_batch_task_skips_missing_object(engine: Engine, s3_co
 
         assert_batch_counts(result, failed=1)
         assert any(r["message"] == "File not found in S3" for r in result["results"])
+        with session_scope(engine) as session:
+            photo = session.get(Photo, ctx.photo_id)
+            assert photo.status == PhotoUploadStatus.FAILED
+            assert photo.upload_dispatch_at is None
 
 
 def test_create_thumbnails_batch_task_skips_deleted_during_processing(engine: Engine, s3_container, monkeypatch) -> None:
@@ -239,7 +248,7 @@ def test_batch_update_photo_metadata_failure(monkeypatch):
     @contextmanager
     def _failing_session():
         class DummySession:
-            def scalar(self, *args, **kwargs):
+            def scalars(self, *args, **kwargs):
                 raise RuntimeError("db down")
 
         yield DummySession()
@@ -684,7 +693,7 @@ def test_delete_gallery_data_task_deletes_gallery_and_objects(engine: Engine, s3
         session.add(user)
         session.flush()
 
-        gallery = Gallery(owner_id=user.id, name="gallery-to-delete")
+        gallery = Gallery(owner_id=user.id, name="gallery-to-delete", is_deleted=True)
         session.add(gallery)
         session.flush()
 
@@ -755,7 +764,7 @@ def test_delete_gallery_data_task_handles_empty_gallery(engine: Engine, s3_conta
         session.add(user)
         session.flush()
 
-        gallery = Gallery(owner_id=user.id, name="empty-gallery")
+        gallery = Gallery(owner_id=user.id, name="empty-gallery", is_deleted=True)
         session.add(gallery)
         session.flush()
 
@@ -778,6 +787,8 @@ def test_delete_gallery_data_task_handles_pagination(engine: Engine, s3_containe
 
     with photo_context(engine, "paginated-gallery", "photo1.jpg") as ctx:
         gallery_id_str = str(ctx.gallery_id)
+        with session_scope(engine) as session:
+            session.get(Gallery, ctx.gallery_id).is_deleted = True
 
         # Mock S3 list_objects_v2 to return paginated results
         s3_client = get_s3_client()
@@ -818,6 +829,7 @@ def test_delete_gallery_data_task_deletes_sharelinks(engine: Engine, s3_containe
         with session_scope(engine) as session:
             gallery = session.get(Gallery, ctx.gallery_id)
             assert gallery is not None
+            gallery.is_deleted = True
             sharelink = ShareLink(gallery_id=gallery.id)
             session.add(sharelink)
             session.flush()
@@ -842,7 +854,7 @@ def test_delete_gallery_data_task_batches_deletions(engine: Engine, s3_container
         session.add(user)
         session.flush()
 
-        gallery = Gallery(owner_id=user.id, name="batch-gallery")
+        gallery = Gallery(owner_id=user.id, name="batch-gallery", is_deleted=True)
         session.add(gallery)
         session.flush()
 
@@ -884,6 +896,8 @@ def test_delete_gallery_data_task_exception_retry(engine: Engine, s3_container, 
 
     with photo_context(engine, "error-gallery", "photo.jpg") as ctx:
         gallery_id_str = str(ctx.gallery_id)
+        with session_scope(engine) as session:
+            session.get(Gallery, ctx.gallery_id).is_deleted = True
 
         # Mock S3 to raise an error
         s3_client = get_s3_client()
@@ -964,53 +978,6 @@ def test_is_valid_image_accepts_valid_jpeg() -> None:
     """A real JPEG returns True."""
 
     assert _is_valid_image(_create_dummy_jpeg_bytes()) is True
-
-
-# ── _release_reserved_for_photos ─────────────────────────────────────────
-def test_release_reserved_for_photos_decrements_storage(engine: Engine) -> None:
-    """Calling _release_reserved_for_photos decrements storage_reserved for the owner."""
-    from viewport.background_tasks import _release_reserved_for_photos
-
-    user_id = None
-    photo_id = None
-    gallery_id = None
-
-    with session_scope(engine) as session:
-        user = User(email=f"reserved-{uuid4()}@example.com", password_hash="h", display_name="r", storage_reserved=5000)
-        session.add(user)
-        session.flush()
-        user_id = user.id
-
-        gallery = Gallery(owner_id=user.id, name="reserved-gallery")
-        session.add(gallery)
-        session.flush()
-        gallery_id = gallery.id
-
-        photo = Photo(gallery_id=gallery.id, object_key="k", thumbnail_object_key="k", file_size=3000, status=PhotoUploadStatus.PENDING)
-        session.add(photo)
-        session.flush()
-        photo_id = photo.id
-
-        _release_reserved_for_photos(session, [str(photo_id)])
-
-    with session_scope(engine) as session:
-        refreshed = session.get(User, user_id)
-        assert refreshed is not None
-        assert refreshed.storage_reserved == 2000  # 5000 - 3000
-
-    # Cleanup
-    with session_scope(engine) as session:
-        session.query(Photo).filter(Photo.id == photo_id).delete()
-        session.query(Gallery).filter(Gallery.id == gallery_id).delete()
-        session.query(User).filter(User.id == user_id).delete()
-
-
-def test_release_reserved_for_photos_empty_list_is_noop(engine: Engine) -> None:
-    """Passing an empty list does nothing."""
-    from viewport.background_tasks import _release_reserved_for_photos
-
-    with session_scope(engine) as session:
-        _release_reserved_for_photos(session, [])  # should not raise
 
 
 # ── _decrement_used_for_owner_totals ─────────────────────────────────────
@@ -1453,6 +1420,8 @@ def test_delete_gallery_data_task_partial_delete_errors_retry(engine: Engine, s3
 
     with photo_context(engine, "partial-del", "pd.jpg") as ctx:
         gallery_id_str = str(ctx.gallery_id)
+        with session_scope(engine) as session:
+            session.get(Gallery, ctx.gallery_id).is_deleted = True
 
         s3_client = get_s3_client()
 
@@ -2068,6 +2037,8 @@ def test_stale_video_attempt_cannot_publish_delete_or_release_quota(engine, s3_c
             photo = db.get(Photo, ctx.photo_id)
             photo.media_type = "video"
             photo.processing_attempt = attempt
+            dispatch_at = datetime.now(UTC).replace(tzinfo=None) + timedelta(seconds=30)
+            photo.retry_dispatch_at = dispatch_at
             db.get(User, ctx.user_id).storage_used = photo.file_size
 
         s3 = Mock()
@@ -2088,14 +2059,41 @@ def test_stale_video_attempt_cannot_publish_delete_or_release_quota(engine, s3_c
         with session_scope(engine) as db:
             photo = db.get(Photo, ctx.photo_id)
             assert photo.status == PhotoUploadStatus.PROCESSING and photo.playback_object_key is None
+            assert photo.retry_dispatch_at == dispatch_at
             assert db.get(User, ctx.user_id).storage_used == photo.file_size
             assert not db.query(AdminEvent).filter_by(target_id=photo.id).count()
 
         task.run([{**payload, "processing_attempt": str(attempt)}])
         with session_scope(engine) as db:
-            assert db.get(Photo, ctx.photo_id).status == PhotoUploadStatus.FAILED
+            photo = db.get(Photo, ctx.photo_id)
+            assert photo.status == PhotoUploadStatus.FAILED
+            assert photo.retry_dispatch_at is None
             assert db.get(User, ctx.user_id).storage_used == 0
             assert db.query(AdminEvent).filter_by(target_id=ctx.photo_id).one().action == "video_error"
+
+
+def test_invalid_initial_video_clears_dispatch_markers_during_worker_cleanup(engine, s3_container, monkeypatch):
+    with photo_context(engine, "invalid-video", "source.mp4", status=PhotoUploadStatus.PROCESSING) as ctx:
+        now = datetime.now(UTC).replace(tzinfo=None)
+        with session_scope(engine) as db:
+            photo = db.get(Photo, ctx.photo_id)
+            photo.media_type = "video"
+            photo.upload_dispatch_at = now + timedelta(seconds=30)
+            photo.retry_dispatch_at = now
+            db.get(User, ctx.user_id).storage_used = photo.file_size
+
+        monkeypatch.setattr(background_tasks, "_ffprobe_streams", lambda _: {"streams": []})
+        result = background_tasks.process_videos_batch_task.run([{"photo_id": str(ctx.photo_id), "object_key": ctx.object_key}])
+        assert_batch_counts(result, failed=1)
+
+        with session_scope(engine) as db:
+            photo = db.get(Photo, ctx.photo_id)
+            assert photo.status == PhotoUploadStatus.FAILED
+            assert photo.upload_dispatch_at is None and photo.retry_dispatch_at is None
+            assert db.get(User, ctx.user_id).storage_used == 0
+        with pytest.raises(ClientError) as error:
+            get_s3_client().head_object(Bucket=get_s3_settings().bucket, Key=ctx.object_key)
+        assert error.value.response["ResponseMetadata"]["HTTPStatusCode"] == 404
 
 
 def test_delete_photo_removes_current_publication_object(engine, s3_container):

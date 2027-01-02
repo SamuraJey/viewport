@@ -25,6 +25,7 @@ Testcontainers start their own PostgreSQL, RustFS and Valkey instances as needed
 
 ## Troubleshoot local setup
 
+- **Login returns `502` from Vite:** A browser request to `/api/auth/login` on the frontend port is expected, including when opening Vite from another device on the LAN. Vite strips `/api` and sends `/auth/login` to the local API. Compose does not start that API: check `http://localhost:8000/docs` on the machine running Vite and start Uvicorn if it is down. Keep `VITE_API_URL` unset in development; if the API runs at a different address, set `VITE_DEV_SERVER_TARGET` and restart Vite. The API can stay on loopback when it and Vite run on the same machine.
 - **Database migrations target the wrong host:** Alembic reads `sqlalchemy.url` from [`alembic.ini`](../../alembic.ini), not the API's `POSTGRES_*` settings. Check that the two point to the same development database before running `uv run alembic upgrade head`.
 - **Uploads work but processing stalls:** Check `docker compose logs celery_worker celery_video_worker`. Both workers read the local `.env.prod`; container addresses differ from the host API's `.env`. Confirm the `viewport` bucket exists and look at [S3 credential diagnostics](../s3-credentials.md) for signed URL failures.
 - **Need request, queue or storage metrics:** Use the [local Grafana and Prom++ overlay](../local-observability.md). Keep its listeners private; do not use it as a production configuration.

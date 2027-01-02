@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { UploadQueueList } from '../../../components/upload/UploadQueueList';
 import type { UploadJob } from '../../../types';
 import { createImageThumbnail } from '../../../lib/imageThumbnail';
+import { ApiError } from '../../../lib/errorHandling';
 
 vi.mock('../../../lib/imageThumbnail', () => ({
   createImageThumbnail: vi.fn().mockResolvedValue({
@@ -292,6 +293,13 @@ describe('UploadQueueList', () => {
     } finally {
       rectSpy.mockRestore();
     }
+  });
+
+  it('shows normalized feedback rather than a raw server message', () => {
+    const job = { ...makeJob('failed', 'failed'), error: 'internal server text', feedback: { error: new ApiError(429, 'internal server text', undefined, 3), fallback: 'An unexpected error occurred.' as const } };
+    render(<UploadQueueList jobs={[job]} onReorder={vi.fn()} onRetry={vi.fn()} onRemove={vi.fn()} />);
+    expect(screen.getByText('Too many attempts. Wait at least 3 seconds before trying again.')).toBeVisible();
+    expect(screen.queryByText('internal server text')).not.toBeInTheDocument();
   });
 
   it('renders per-file progress and retries only the selected row', async () => {

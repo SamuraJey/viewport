@@ -11,6 +11,9 @@ import { KeyboardShortcutsDialog } from './components/a11y/KeyboardShortcutsDial
 import { CommandPalette } from './components/command/CommandPalette';
 import { RouteTransition } from './components/RouteTransition';
 import { t, useLocale } from './i18n';
+const UploadWorkspace = lazy(() =>
+  import('./components/upload/UploadWorkspace').then((module) => ({ default: module.UploadWorkspace })),
+);
 
 
 const LoginPage = lazy(() =>
@@ -66,7 +69,7 @@ export const RouteFallback = () => (
 );
 
 const ProtectedLayout = () => {
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
   const { isOpen, setIsOpen, paletteOpen, setPaletteOpen } = useKeyboardShortcuts({
     enabled: isAuthenticated,
   });
@@ -77,9 +80,11 @@ const ProtectedLayout = () => {
 
   return (
     <RequireAuth>
-      <Layout onOpenCommandPalette={() => setPaletteOpen(true)}>
-        <Outlet />
-      </Layout>
+      <UploadWorkspace key={user?.id ?? ''} ownerId={user?.id ?? ''}>
+        <Layout onOpenCommandPalette={() => setPaletteOpen(true)}>
+          <Outlet />
+        </Layout>
+      </UploadWorkspace>
       {isAuthenticated && (
         <>
           <KeyboardShortcutsDialog open={isOpen} onClose={() => setIsOpen(false)} />

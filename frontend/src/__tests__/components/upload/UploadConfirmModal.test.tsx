@@ -5,7 +5,7 @@ import { UploadConfirmModal } from '../../../components/upload/UploadConfirmModa
 import { usePhotoUpload } from '../../../hooks/usePhotoUpload';
 import { resizeImageForUpload } from '../../../lib/imageResize';
 import { extractFilesFromEvent, DirectoryReadError } from '../../../features/upload/intake';
-import { MAX_UPLOAD_FILE_SIZE_BYTES } from '../../../constants/upload';
+import { MAX_UPLOAD_FILE_SIZE_BYTES, MAX_VIDEO_UPLOAD_FILE_SIZE_BYTES } from '../../../constants/upload';
 
 vi.mock('../../../hooks/usePhotoUpload', () => ({
   usePhotoUpload: vi.fn(),
@@ -26,6 +26,10 @@ vi.mock('../../../features/upload/intake', async (importOriginal) => {
 const idleUpload = (overrides: Record<string, unknown> = {}) => ({
   isUploading: false,
   progress: null,
+  manualPaused: false,
+  offline: false,
+  setPaused: vi.fn(),
+  jobIds: [],
   result: null,
   setResult: vi.fn(),
   jobs: [],
@@ -52,6 +56,10 @@ describe('UploadConfirmModal', () => {
   beforeEach(() => {
     vi.mocked(usePhotoUpload).mockReturnValue({
       isUploading: true,
+      manualPaused: false,
+      offline: false,
+      setPaused: vi.fn(),
+      jobIds: [],
       progress: {
         loaded: 350,
         total: 1000,
@@ -87,6 +95,30 @@ describe('UploadConfirmModal', () => {
       cancelUpload: vi.fn().mockResolvedValue(null),
       failedFilesRef: { current: [] },
     });
+  });
+
+  it('focuses an enabled close control on restore instead of disabled upload', async () => {
+    render(<UploadConfirmModal isOpen onClose={vi.fn()} files={[]} galleryId="gallery-1" onUploadComplete={vi.fn()} />);
+    const close = await screen.findByRole('button', { name: 'Close upload dialog' });
+    await waitFor(() => expect(close).toHaveFocus());
+    expect(close).toBeEnabled();
+  });
+
+  it('keeps transferring when a failed confirmation overlaps the transferred count', () => {
+    vi.mocked(usePhotoUpload).mockReturnValue(idleUpload({ isUploading: true, progress: {
+      loaded: 200, total: 300, currentFile: 'three.jpg', percentage: 67, failedCount: 1, successCount: 0, transferredFiles: 2, remainingBytes: 100,
+      files: { a: { status: 'failed', percentage: 100 }, b: { status: 'confirming', percentage: 100 }, c: { status: 'uploading', percentage: 0 } },
+    } }));
+    render(<UploadConfirmModal isOpen onClose={vi.fn()} files={[]} galleryId="gallery-1" onUploadComplete={vi.fn()} />);
+    expect(screen.getByTestId('upload-overall-status')).toHaveTextContent('Uploading');
+  });
+
+  it('does not offer bulk resizing a recovered queue', () => {
+    const file = new File(['image'], 'large.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(file, 'size', { value: MAX_UPLOAD_FILE_SIZE_BYTES + 1 });
+    vi.mocked(usePhotoUpload).mockReturnValue(idleUpload({ jobs: [{ id: 'large', file, status: 'invalid' }] }));
+    render(<UploadConfirmModal isOpen onClose={vi.fn()} files={[file]} galleryId="gallery-1" onUploadComplete={vi.fn()} session={{ recovered: [{ file, filename: file.name }], initialize: vi.fn(), checkpoint: vi.fn() }} />);
+    expect(screen.queryByRole('button', { name: 'Resize all oversized images' })).not.toBeInTheDocument();
   });
 
   it('keeps the aggregate progress above the scrollable queue', async () => {
@@ -231,6 +263,10 @@ describe('UploadConfirmModal', () => {
     vi.mocked(resizeImageForUpload).mockResolvedValue(resizedFile);
     vi.mocked(usePhotoUpload).mockReturnValue({
       isUploading: false,
+      manualPaused: false,
+      offline: false,
+      setPaused: vi.fn(),
+      jobIds: ['job-1'],
       progress: null,
       result: null,
       setResult: vi.fn(),
@@ -287,6 +323,21 @@ describe('UploadConfirmModal', () => {
         files,
         items: files.map((file) => ({ kind: 'file', type: file.type, getAsFile: () => file })),
       },
+    });
+
+    it.each(['paste', 'drop'])('filters unsupported and oversized media on %s', async (event) => {
+      const valid = new File(['image'], 'valid.jpg', { type: 'image/jpeg' });
+      const video = new File(['video'], 'big.mp4', { type: 'video/mp4' });
+      Object.defineProperty(video, 'size', { value: MAX_VIDEO_UPLOAD_FILE_SIZE_BYTES + 1 });
+      const files = [valid, video, new File(['text'], 'note.txt')];
+      const onFilesAdded = vi.fn();
+      vi.mocked(usePhotoUpload).mockReturnValue(idleUpload());
+      vi.mocked(extractFilesFromEvent).mockResolvedValue({ files, hadDirectory: false });
+      render(<UploadConfirmModal isOpen onClose={vi.fn()} files={[valid]} galleryId="gallery-1" onUploadComplete={vi.fn()} onFilesAdded={onFilesAdded} />);
+      const { dataTransfer } = makeDropEvent(files);
+      if (event === 'drop') fireEvent.drop(document.querySelector('[data-upload-dropzone="review-queue"]')!, { dataTransfer });
+      else fireEvent.paste(document, { clipboardData: dataTransfer });
+      await waitFor(() => expect(onFilesAdded).toHaveBeenCalledExactlyOnceWith([valid]));
     });
 
     it('appends a dropped directory to the existing queue without reordering it', async () => {

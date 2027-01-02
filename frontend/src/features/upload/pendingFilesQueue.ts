@@ -13,6 +13,7 @@ export const enqueuePendingFiles = (galleryId: string, files: File[]): void => {
   if (!galleryId || files.length === 0) return;
   pendingFilesByGallery.set(galleryId, files);
 };
+export const peekPendingFiles = (galleryId: string): File[] => pendingFilesByGallery.get(galleryId) ?? [];
 
 /**
  * Remove and return the queued files for a gallery. Returns an empty array when

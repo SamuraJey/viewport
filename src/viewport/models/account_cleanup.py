@@ -8,7 +8,7 @@ from viewport.models.db import Base
 
 
 class AccountCleanup(Base):
-    """Gallery prefixes that must survive the owner's cascading delete."""
+    """Gallery prefixes that must survive gallery, project or account deletion."""
 
     __tablename__ = "account_cleanup"
 

@@ -1,11 +1,22 @@
 """Tests for video upload API endpoints: batch-presigned, multipart complete/abort, batch-confirm rejection."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
+import requests
+from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
+from httpx2 import ASGITransport, AsyncClient
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from viewport.models.db import get_db
+from viewport.repositories import multipart_repository
+from viewport.repositories.multipart_repository import VIDEO_PART_SIZE
+from viewport.s3_utils import get_s3_client as get_sync_s3_client
+from viewport.s3_utils import get_s3_settings
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -55,6 +66,7 @@ def _make_mock_s3_client(
     mock.generate_presigned_put = MagicMock(return_value=presigned_put)
 
     mock.complete_multipart_upload = AsyncMock()
+    mock.head_object = AsyncMock()
     mock.abort_multipart_upload = AsyncMock()
 
     # Photo/gallery response building methods (async)
@@ -150,7 +162,7 @@ class TestBatchPresignedVideo:
             assert _storage_snapshot(sync_engine, email) == (0, 0)
             raise RuntimeError("insert failed")
 
-        with patch("viewport.api.photo.GalleryRepository.create_photos_batch", side_effect=fail_insert), pytest.raises(RuntimeError, match="insert failed"):
+        with patch("viewport.repositories.gallery_repository.GalleryRepository.create_photos_batch", side_effect=fail_insert), pytest.raises(RuntimeError, match="insert failed"):
             authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-presigned", json={"files": [_video_file()]})
 
         s3.abort_multipart_upload.assert_awaited_once()
@@ -197,7 +209,7 @@ class TestBatchPresignedVideo:
         mock_s3.generate_presigned_upload_parts = AsyncMock(return_value=["http://s3.example.com/part/1"])
         payload = {
             "files": [
-                _image_file("still.jpg", 2 * 1024 * 1024),
+                {**_image_file("still.jpg", 2 * 1024 * 1024), "client_upload_id": str(uuid4())},
                 _video_file("move.mp4", 16 * 1024 * 1024),
             ]
         }
@@ -222,12 +234,9 @@ class TestBatchPresignedVideo:
         # Exercise a new request so validation reads the persisted upload ID.
         body = {"upload_id": vid["upload_id"]}
         if action == "complete":
+            mock_s3.head_object.return_value = {"ContentLength": vid["file_size"]}
             body["parts"] = [{"part_number": 1, "etag": "test-etag"}]
-        with patch("viewport.api.photo.process_videos_batch_task.delay"):
-            response = authenticated_client.post(
-                f"/galleries/{gallery_id}/photos/{vid['photo_id']}/multipart/{action}",
-                json=body,
-            )
+        response = authenticated_client.post(f"/galleries/{gallery_id}/photos/{vid['photo_id']}/multipart/{action}", json=body)
         assert response.status_code == 200, response.text
         if action == "complete":
             mock_s3.complete_multipart_upload.assert_awaited_once()
@@ -269,7 +278,7 @@ class TestMultipartComplete:
         )
         assert resp.status_code == 404
 
-    def test_valid_finalizes_and_enqueues(self, authenticated_client: TestClient, video_gallery: tuple[str, MagicMock], sync_engine, test_user_data: dict[str, str]):
+    def test_valid_finalizes_and_records_dispatch(self, authenticated_client: TestClient, video_gallery: tuple[str, MagicMock], sync_engine, test_user_data: dict[str, str]):
         """Complete with valid ETags -> photo PROCESSING, multipart_upload_id NULL, quota finalized."""
         gallery_id, mock_s3 = video_gallery
 
@@ -278,6 +287,7 @@ class TestMultipartComplete:
 
         # Create the photo via batch-presigned (video)
         file_size = 32 * 1024 * 1024
+        mock_s3.head_object.return_value = {"ContentLength": file_size}
         initial_used, initial_reserved = _storage_snapshot(sync_engine, test_user_data["email"])
         payload = {"files": [_video_file("final.mp4", file_size)]}
         resp = authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-presigned", json=payload)
@@ -287,25 +297,17 @@ class TestMultipartComplete:
         photo_id = item["photo_id"]
         upload_id = item["upload_id"]
 
-        # Complete multipart (mock process_videos_batch_task.delay)
-        with patch("viewport.api.photo.process_videos_batch_task") as mock_task:
-            mock_task.delay = MagicMock()
-            complete_resp = authenticated_client.post(
-                f"/galleries/{gallery_id}/photos/{photo_id}/multipart/complete",
-                json={
-                    "upload_id": upload_id,
-                    "parts": [
-                        {"ETag": '"etag1"', "PartNumber": 1},
-                        {"ETag": '"etag2"', "PartNumber": 2},
-                    ],
-                },
-            )
-            assert complete_resp.status_code == 200, complete_resp.text
-            data = complete_resp.json()
-            assert data["confirmed_count"] == 1
-            assert data["failed_count"] == 0
-            mock_s3.complete_multipart_upload.assert_awaited_once()
-            mock_task.delay.assert_called_once()
+        complete_resp = authenticated_client.post(
+            f"/galleries/{gallery_id}/photos/{photo_id}/multipart/complete",
+            json={"upload_id": upload_id, "parts": [{"ETag": '"etag1"', "PartNumber": 1}, {"ETag": '"etag2"', "PartNumber": 2}]},
+        )
+        assert complete_resp.status_code == 200, complete_resp.text
+        assert complete_resp.json()["confirmed_count"] == 1
+        mock_s3.complete_multipart_upload.assert_awaited_once()
+        mock_s3.head_object.assert_awaited_once_with(mock_s3.complete_multipart_upload.await_args.args[0])
+        with sync_engine.connect() as conn:
+            row = conn.execute(text("SELECT upload_dispatch_at, multipart_upload_id FROM photos WHERE id = :id"), {"id": photo_id}).one()
+            assert row.upload_dispatch_at is not None and row.multipart_upload_id is None
 
         assert _storage_snapshot(sync_engine, test_user_data["email"]) == (initial_used + file_size, initial_reserved)
 
@@ -317,30 +319,36 @@ class TestMultipartComplete:
         assert len(match) == 1
         assert match[0]["status"] == "processing"
 
-    def test_enqueue_failure_keeps_completed_upload_retryable(self, authenticated_client: TestClient, video_gallery: tuple[str, MagicMock]):
-        """A post-commit enqueue failure leaves PROCESSING state that retries can re-enqueue."""
+    def test_completed_upload_is_replayable_without_repeating_storage_complete(self, authenticated_client: TestClient, video_gallery: tuple[str, MagicMock]):
         gallery_id, mock_s3 = video_gallery
         response = authenticated_client.post(
             f"/galleries/{gallery_id}/photos/batch-presigned",
             json={"files": [_video_file("retry.mp4", 16 * 1024 * 1024)]},
         )
         item = response.json()["items"][0]
+        mock_s3.head_object.return_value = {"ContentLength": item["file_size"]}
         complete_url = f"/galleries/{gallery_id}/photos/{item['photo_id']}/multipart/complete"
         body = {"upload_id": item["upload_id"], "parts": [{"ETag": '"etag"', "PartNumber": 1}]}
 
-        with patch("viewport.api.photo.process_videos_batch_task") as mock_task:
-            mock_task.delay.side_effect = RuntimeError("broker unavailable")
-            failed = authenticated_client.post(complete_url, json=body)
-            assert failed.status_code == 503, failed.text
-            mock_s3.complete_multipart_upload.assert_awaited_once()
+        for _ in range(2):
+            complete = authenticated_client.post(complete_url, json=body)
+            assert complete.status_code == 200, complete.text
+        mock_s3.complete_multipart_upload.assert_awaited_once()
+        mock_s3.head_object.assert_awaited_once()
+        detail = authenticated_client.get(f"/galleries/{gallery_id}")
+        assert next(photo for photo in detail.json()["photos"] if photo["id"] == item["photo_id"])["status"] == "processing"
 
-            detail = authenticated_client.get(f"/galleries/{gallery_id}")
-            assert next(photo for photo in detail.json()["photos"] if photo["id"] == item["photo_id"])["status"] == "processing"
-
-            mock_task.delay.side_effect = None
-            retried = authenticated_client.post(complete_url, json=body)
-            assert retried.status_code == 200, retried.text
-            mock_task.delay.assert_called()
+    def test_replay_adopts_object_completed_before_database_update(self, authenticated_client: TestClient, video_gallery, sync_engine, test_user_data):
+        gallery_id, s3 = video_gallery
+        size = 1024
+        pending = authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-presigned", json={"files": [_video_file(file_size=size)]}).json()["items"][0]
+        s3.complete_multipart_upload.side_effect = ClientError({"Error": {"Code": "NoSuchUpload"}}, "CompleteMultipartUpload")
+        s3.head_object = AsyncMock(return_value={"ContentLength": size})
+        endpoint = f"/galleries/{gallery_id}/photos/{pending['photo_id']}/multipart/complete"
+        completed = authenticated_client.post(endpoint, json={"upload_id": pending["upload_id"], "parts": [{"ETag": '"etag"', "PartNumber": 1}]})
+        assert completed.status_code == 200
+        s3.head_object.assert_awaited_once()
+        assert _storage_snapshot(sync_engine, test_user_data["email"]) == (size, 0)
 
     def test_invalid_etag_returns_502_and_photo_stays_pending(
         self,
@@ -353,6 +361,7 @@ class TestMultipartComplete:
         gallery_id, mock_s3 = video_gallery
 
         mock_s3.complete_multipart_upload = AsyncMock(side_effect=Exception("ETag mismatch"))
+        mock_s3.head_object.side_effect = AssertionError("An ETag rejection is not a completed transfer")
         mock_s3.create_multipart_upload.return_value = "bad-etag-up"
         mock_s3.generate_presigned_upload_parts = AsyncMock(return_value=["http://s3.example.com/p1"])
         # Create photo
@@ -476,3 +485,240 @@ class TestBatchConfirmRejectsVideos:
         match = [p for p in photos if p["id"] == photo_id]
         assert len(match) == 1
         assert match[0]["status"] == "failed"
+
+
+def _multipart_video(client, gallery_id):
+    prefix = f"/galleries/{gallery_id}/photos"
+    response = client.post(f"{prefix}/batch-presigned", json={"files": [_video_file(file_size=1024)]})
+    item = response.json()["items"][0]
+    assert item["success"], response.text
+    return f"{prefix}/{item['photo_id']}/multipart", item
+
+
+@pytest.mark.requires_s3
+def test_storage_accepts_prefix_of_video_but_api_refuses_to_bill_it(authenticated_client, gallery_id_fixture, sync_engine, test_user_data):
+    prefix = f"/galleries/{gallery_id_fixture}/photos"
+    size = VIDEO_PART_SIZE + 1
+    response = authenticated_client.post(f"{prefix}/batch-presigned", json={"files": [_video_file(file_size=size)]})
+    item = response.json()["items"][0]
+    assert item["success"], response.text
+    first = requests.put(item["presigned_urls"][0], data=b"a" * VIDEO_PART_SIZE, timeout=10)
+    first.raise_for_status()
+    parts = [{"ETag": first.headers["ETag"], "PartNumber": 1}]
+    base = f"{prefix}/{item['photo_id']}/multipart"
+    result = authenticated_client.post(f"{base}/complete", json={"upload_id": item["upload_id"], "parts": parts})
+    assert result.status_code == 410, result.text
+    assert _storage_snapshot(sync_engine, test_user_data["email"]) == (0, 0)
+    with sync_engine.connect() as conn:
+        key = conn.scalar(text("SELECT object_key FROM multipart_cleanup WHERE upload_id = :upload_id"), {"upload_id": item["upload_id"]})
+    storage = get_sync_s3_client()
+    bucket = get_s3_settings().bucket
+    assert storage.head_object(Bucket=bucket, Key=key)["ContentLength"] == VIDEO_PART_SIZE
+    multipart_repository.drain_multipart_cleanup()
+    with pytest.raises(ClientError) as deleted:
+        storage.head_object(Bucket=bucket, Key=key)
+    assert deleted.value.response["ResponseMetadata"]["HTTPStatusCode"] == 404
+    with sync_engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM multipart_cleanup WHERE object_key = :key"), {"key": key}) == 0
+
+
+@pytest.mark.parametrize("actual_size", [1024, 32 * 1024 * 1024 + 1, None])
+def test_first_complete_rejects_incomplete_or_missing_object(authenticated_client, video_gallery, sync_engine, test_user_data, actual_size):
+    gallery_id, s3 = video_gallery
+    size = 32 * 1024 * 1024
+    prefix = f"/galleries/{gallery_id}/photos"
+    item = authenticated_client.post(f"{prefix}/batch-presigned", json={"files": [_video_file(file_size=size)]}).json()["items"][0]
+    base = f"{prefix}/{item['photo_id']}/multipart"
+    if actual_size is None:
+        s3.head_object.side_effect = ClientError({"Error": {"Code": "404"}}, "HeadObject")
+    else:
+        s3.head_object.return_value = {"ContentLength": actual_size}
+    # The caller omitted part 2, but the storage service accepted part 1.
+    body = {"upload_id": item["upload_id"], "parts": [{"ETag": "first", "PartNumber": 1}]}
+    with patch("viewport.api.photo.dispatch_accepted_uploads", new_callable=AsyncMock) as dispatch:
+        result = authenticated_client.post(f"{base}/complete", json=body)
+        assert result.status_code == 410, result.text
+        assert authenticated_client.post(f"{base}/complete", json=body).status_code == 410
+        dispatch.assert_not_awaited()
+    s3.complete_multipart_upload.assert_awaited_once()
+    assert authenticated_client.get(f"{base}/status").json() == {"status": "failed"}
+    assert _storage_snapshot(sync_engine, test_user_data["email"]) == (0, 0)
+    with sync_engine.connect() as conn:
+        row = conn.execute(text("SELECT object_key, upload_dispatch_at FROM photos WHERE id = :id"), {"id": item["photo_id"]}).one()
+        assert row.upload_dispatch_at is None
+        assert conn.execute(text("SELECT object_key, upload_id FROM multipart_cleanup")).one() == (row.object_key, item["upload_id"])
+    s3.head_object.assert_awaited_once_with(row.object_key)
+
+
+@pytest.mark.parametrize("failure", [ClientError({"Error": {"Code": "SlowDown"}}, "HeadObject"), TimeoutError()])
+def test_head_outage_after_successful_complete_preserves_reservation_until_replay(authenticated_client, video_gallery, sync_engine, test_user_data, failure):
+    gallery_id, s3 = video_gallery
+    base, item = _multipart_video(authenticated_client, gallery_id)
+    size = item["file_size"]
+    body = {"upload_id": item["upload_id"], "parts": [{"ETag": "part", "PartNumber": 1}]}
+    s3.complete_multipart_upload.side_effect = [None, ClientError({"Error": {"Code": "NoSuchUpload"}}, "CompleteMultipartUpload")]
+    s3.head_object.side_effect = [failure, {"ContentLength": size}]
+    with patch("viewport.api.photo.dispatch_accepted_uploads", new_callable=AsyncMock) as dispatch:
+        first = authenticated_client.post(f"{base}/complete", json=body)
+        assert first.status_code == 502, first.text
+        dispatch.assert_not_awaited()
+        assert authenticated_client.get(f"{base}/status").json() == {"status": "pending"}
+        assert _storage_snapshot(sync_engine, test_user_data["email"]) == (0, size)
+        with sync_engine.connect() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM multipart_cleanup")) == 0
+            assert conn.scalar(text("SELECT upload_dispatch_at FROM photos WHERE id = :id"), {"id": item["photo_id"]}) is None
+        replay = authenticated_client.post(f"{base}/complete", json=body)
+        assert replay.status_code == 200, replay.text
+        dispatch.assert_awaited_once()
+    assert s3.head_object.await_count == 2
+    assert _storage_snapshot(sync_engine, test_user_data["email"]) == (size, 0)
+
+
+def test_multipart_resume_renews_same_reservation_and_replays_acceptance(authenticated_client, video_gallery, sync_engine, test_user_data):
+    gallery_id, s3 = video_gallery
+    base, item = _multipart_video(authenticated_client, gallery_id)
+    with sync_engine.begin() as conn:
+        conn.execute(text("UPDATE photos SET upload_expires_at = now() - interval '1 hour' WHERE id = :id"), {"id": item["photo_id"]})
+    s3.generate_presigned_upload_parts.return_value = ["https://s3.example.com/renewed"]
+    request = {"upload_id": item["upload_id"]}
+    assert authenticated_client.get(f"{base}/status").json() == {"status": "pending"}
+    assert authenticated_client.post(f"{base}/resume", json={"upload_id": "other"}).status_code == 400
+    renewed = authenticated_client.post(f"{base}/resume", json=request).json()
+    assert renewed["photo_id"] == item["photo_id"] and renewed["upload_id"] == item["upload_id"]
+    assert renewed["presigned_urls"] == ["https://s3.example.com/renewed"] and renewed["expires_in"] > 0
+    assert _storage_snapshot(sync_engine, test_user_data["email"]) == (0, 1024)
+    with sync_engine.connect() as conn:
+        assert conn.scalar(text("SELECT upload_expires_at > now() + interval '1 hour' FROM photos WHERE id = :id"), {"id": item["photo_id"]})
+    s3.create_multipart_upload.assert_awaited_once()
+    s3.head_object.return_value = {"ContentLength": item["file_size"]}
+    assert authenticated_client.post(f"{base}/complete", json={**request, "parts": [{"ETag": "tag", "PartNumber": 1}]}).status_code == 200
+    assert authenticated_client.get(f"{base}/status").json() == {"status": "accepted"}
+    accepted = authenticated_client.post(f"{base}/resume", json=request).json()
+    assert accepted["accepted"] and accepted["presigned_urls"] is None
+    assert _storage_snapshot(sync_engine, test_user_data["email"]) == (1024, 0)
+
+
+@pytest.mark.parametrize("operation", ["complete", "abort", "head"])
+async def test_multipart_operation_excludes_competing_requests_without_holding_connection(
+    authenticated_client,
+    video_gallery,
+    app_client,
+    auth_token,
+    async_engine,
+    sync_engine,
+    monkeypatch,
+    operation,
+):
+    gallery_id, s3 = video_gallery
+    base, item = _multipart_video(authenticated_client, gallery_id)
+    sessions = async_sessionmaker(async_engine, expire_on_commit=False)
+
+    async def session_override():
+        async with sessions() as session:
+            yield session
+
+    monkeypatch.setitem(app_client.app.dependency_overrides, get_db, session_override)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def stalled(*args):
+        started.set()
+        await release.wait()
+        return {"ContentLength": item["file_size"]}
+
+    s3.head_object.return_value = {"ContentLength": item["file_size"]}
+    if operation == "head":
+        s3.head_object.side_effect = stalled
+        operation = "complete"
+    else:
+        getattr(s3, f"{operation}_multipart_upload").side_effect = stalled
+    body = {"upload_id": item["upload_id"], "parts": [{"ETag": "tag", "PartNumber": 1}]}
+    async with AsyncClient(transport=ASGITransport(app=app_client.app), base_url="http://testserver", headers={"Authorization": f"Bearer {auth_token}"}) as client:
+        first = asyncio.create_task(client.post(f"{base}/{operation}", json=body))
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            assert async_engine.sync_engine.pool.checkedout() == 0
+            with sync_engine.begin() as conn:
+                conn.execute(text("SELECT id FROM galleries WHERE id = :id FOR UPDATE NOWAIT"), {"id": gallery_id})
+                conn.execute(text("SELECT id FROM photos WHERE id = :id FOR UPDATE NOWAIT"), {"id": item["photo_id"]})
+            assert (await client.get(f"{base}/status")).json()["status"] == ("completing" if operation == "complete" else "aborting")
+            for endpoint in ("complete", "abort", "resume"):
+                response = await asyncio.wait_for(client.post(f"{base}/{endpoint}", json=body), 3)
+                assert response.status_code == 409, response.text
+            confirm = await client.post(f"/galleries/{gallery_id}/photos/batch-confirm", json={"items": [{"photo_id": item["photo_id"]}]})
+            assert confirm.json()["items"][0]["error"] == "multipart_required"
+        finally:
+            release.set()
+            result = await first
+        assert result.status_code == 200, result.text
+        assert s3.complete_multipart_upload.await_count + s3.abort_multipart_upload.await_count == 1
+
+
+async def test_expired_completion_cannot_charge_after_successful_abort(authenticated_client, video_gallery, app_client, auth_token, async_engine, sync_engine, monkeypatch, test_user_data):
+    gallery_id, s3 = video_gallery
+    base, item = _multipart_video(authenticated_client, gallery_id)
+    sessions = async_sessionmaker(async_engine, expire_on_commit=False)
+
+    async def request_session():
+        async with sessions() as session:
+            yield session
+
+    monkeypatch.setitem(app_client.app.dependency_overrides, get_db, request_session)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def stale(*args):
+        started.set()
+        await release.wait()
+
+    s3.complete_multipart_upload.side_effect = stale
+    body = {"upload_id": item["upload_id"], "parts": [{"ETag": "tag", "PartNumber": 1}]}
+    async with AsyncClient(transport=ASGITransport(app=app_client.app), base_url="http://testserver", headers={"Authorization": f"Bearer {auth_token}"}) as client:
+        first = asyncio.create_task(client.post(f"{base}/complete", json=body))
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            with sync_engine.begin() as conn:
+                conn.execute(text("UPDATE photos SET multipart_operation_until = now() - interval '1 minute' WHERE id = :id"), {"id": item["photo_id"]})
+            assert (await client.post(f"{base}/abort", json=body)).status_code == 200
+        finally:
+            release.set()
+            stale_result = await first
+        assert stale_result.status_code == 404
+        assert (await client.get(f"{base}/status")).status_code == 404
+    assert _storage_snapshot(sync_engine, test_user_data["email"]) == (0, 0)
+
+
+def test_multipart_cleanup_survives_sign_and_abort_failure(authenticated_client, video_gallery, sync_engine, monkeypatch):
+    gallery_id, s3 = video_gallery
+    s3.generate_presigned_upload_parts.side_effect = RuntimeError("cannot sign")
+    s3.abort_multipart_upload.side_effect = RuntimeError("cannot abort")
+    response = authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-presigned", json={"files": [_video_file()]})
+    assert not response.json()["items"][0]["success"]
+    key, upload_id = s3.abort_multipart_upload.await_args.args
+    storage = MagicMock()
+    storage.abort_multipart_upload.side_effect = [RuntimeError("retry"), None]
+    monkeypatch.setattr(multipart_repository, "get_s3_client", lambda: storage)
+    for _ in range(2):
+        with sync_engine.begin() as conn:
+            assert conn.execute(text("UPDATE multipart_cleanup SET due_at = now() - interval '1 minute' RETURNING object_key, upload_id")).one() == (key, upload_id)
+        multipart_repository.drain_multipart_cleanup()
+    with sync_engine.begin() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM multipart_cleanup")) == 0
+    assert storage.abort_multipart_upload.call_args.kwargs["UploadId"] == upload_id
+    assert storage.delete_object.call_args.kwargs["Key"] == key
+
+
+@pytest.mark.parametrize("reason", ["wrong_size", "batch_confirm"])
+def test_multipart_cleanup_outlives_rejected_photo(authenticated_client, video_gallery, sync_engine, test_user_data, reason):
+    gallery_id, s3 = video_gallery
+    base, item = _multipart_video(authenticated_client, gallery_id)
+    if reason == "wrong_size":
+        s3.abort_multipart_upload.side_effect = ClientError({"Error": {"Code": "NoSuchUpload"}}, "AbortMultipartUpload")
+        s3.head_object = AsyncMock(return_value={"ContentLength": 1025})
+        assert authenticated_client.post(f"{base}/abort", json={"upload_id": item["upload_id"]}).status_code == 410
+    else:
+        response = authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-confirm", json={"items": [{"photo_id": item["photo_id"]}]})
+        assert response.json()["failed_count"] == 1
+    assert authenticated_client.get(f"{base}/status").json()["status"] == "failed"
+    with sync_engine.begin() as conn:
+        key = conn.scalar(text("DELETE FROM photos WHERE id = :id RETURNING object_key"), {"id": item["photo_id"]})
+        assert conn.execute(text("SELECT object_key, upload_id FROM multipart_cleanup")).one() == (key, item["upload_id"])
+    assert _storage_snapshot(sync_engine, test_user_data["email"]) == (0, 0)

@@ -12,12 +12,14 @@ from viewport.models.project import Project
 from viewport.models.sharelink import ShareLink, ShareScopeType
 from viewport.models.user import User
 from viewport.repositories.base_repository import BaseRepository
+from viewport.repositories.gallery_repository import ProjectDeletedError, lock_project_galleries
 from viewport.repositories.query_utils import LIKE_ESCAPE_CHAR as DEFAULT_LIKE_ESCAPE_CHAR
 from viewport.repositories.query_utils import escape_like_term, literal_like_pattern
 from viewport.schemas.appearance import AppearanceApplyRequest
 from viewport.schemas.gallery import CoverDisplayOption, GalleryPhotoSortBy, PhotoSpacing, PublicColorScheme, SortOrder, TitleFont, TitlePosition
 from viewport.schemas.gallery import ProjectVisibility as ProjectVisibilitySchema
 from viewport.schemas.project import ProjectListSortBy
+from viewport.services.account_deletion import enqueue_gallery_cleanup
 
 _UNSET = object()
 """Module-level sentinel: kwargs=UNSET → "not provided" (diff from None="clear")."""
@@ -146,31 +148,19 @@ class ProjectRepository(BaseRepository):
         title_font: TitleFont | None = None,
         title_position: TitlePosition | None = None,
     ) -> tuple[Project, Gallery] | None:
-        stmt = (
-            select(Gallery)
-            .where(
-                Gallery.id == gallery_id,
-                Gallery.owner_id == owner_id,
-                Gallery.is_deleted.is_(False),
-            )
-            .with_for_update()
-        )
-        gallery = (await self.db.execute(stmt)).scalar_one_or_none()
+        gallery = await self.db.scalar(select(Gallery).where(Gallery.id == gallery_id, Gallery.owner_id == owner_id, Gallery.is_deleted.is_(False)).execution_options(populate_existing=True))
         if gallery is None:
-            return await self._finish_read(None)
-
-        if gallery.project_id is not None:
-            source_stmt = (
-                select(Gallery)
-                .where(
-                    Gallery.project_id == gallery.project_id,
-                    Gallery.owner_id == owner_id,
-                    Gallery.is_deleted.is_(False),
-                )
-                .order_by(Gallery.project_position.asc(), Gallery.created_at.asc(), Gallery.id.asc())
-                .with_for_update()
-            )
-            source_galleries = list((await self.db.execute(source_stmt)).scalars().all())
+            await self._finish_read(None)
+            return None
+        source_id = gallery.project_id
+        try:
+            source_galleries = await lock_project_galleries(self.db, owner_id, {source_id} if source_id else set(), gallery_id=gallery_id)
+        except ProjectDeletedError:
+            return None
+        if gallery not in source_galleries or gallery.project_id != source_id:
+            await self._finish_read(None)
+            return None
+        if source_id is not None:
             for index, source_gallery in enumerate([entry for entry in source_galleries if entry.id != gallery.id]):
                 source_gallery.project_position = index
 
@@ -300,17 +290,25 @@ class ProjectRepository(BaseRepository):
         return await self._finish_read((projects, total))
 
     async def reorder_projects(self, owner_id: uuid.UUID, ordered_project_ids: list[uuid.UUID]) -> None:
-        await self._lock_project_order(owner_id)
+        # Gallery creation holds the project before inserting its owner FK.
+        # Never wait for a project while holding its owner.
         stmt = (
             select(Project)
             .where(
                 Project.owner_id == owner_id,
                 Project.is_deleted.is_(False),
             )
-            .order_by(Project.manual_order.asc(), Project.created_at.asc(), Project.id.asc())
+            .order_by(Project.id)
             .with_for_update()
         )
-        projects = list((await self.db.execute(stmt)).scalars().all())
+        while True:
+            projects = list((await self.db.scalars(stmt.execution_options(populate_existing=True))).all())
+            await self._lock_project_order(owner_id)
+            count = select(func.count()).select_from(Project).where(Project.owner_id == owner_id, Project.is_deleted.is_(False))
+            if len(projects) == await self.db.scalar(count):
+                break
+            await self.db.rollback()
+        projects.sort(key=lambda project: (project.manual_order, project.created_at, project.id))
         projects_by_id = {project.id: project for project in projects}
         requested_ids = set(ordered_project_ids)
 
@@ -355,8 +353,24 @@ class ProjectRepository(BaseRepository):
         title_font: TitleFont | None = None,
         title_position: TitlePosition | None = None,
     ) -> Project | None:
-        project = await self.get_project_by_id_and_owner(project_id, owner_id)
-        if not project:
+        if isinstance(cover_photo_id, uuid.UUID):
+            # Match account deletion and media cleanup: gallery, photo, project.
+            gallery_id = await self.db.scalar(
+                select(Gallery.id)
+                .join(Photo, Photo.gallery_id == Gallery.id)
+                .where(Photo.id == cover_photo_id, Gallery.project_id == project_id, Gallery.owner_id == owner_id, Gallery.is_deleted.is_(False))
+                .with_for_update(of=Gallery, read=True)
+            )
+            cover = select(Photo.id).where(Photo.id == cover_photo_id, Photo.gallery_id == gallery_id, Photo.multipart_operation.is_distinct_from("cleaning")).with_for_update(read=True)
+            if gallery_id is None or await self.db.scalar(cover) is None:
+                await self._finish_read(None)
+                return None
+
+        project = await self.db.scalar(
+            select(Project).where(Project.id == project_id, Project.owner_id == owner_id, Project.is_deleted.is_(False)).with_for_update().execution_options(populate_existing=True)
+        )
+        if project is None:
+            await self._finish_read(None)
             return None
 
         updated = False
@@ -392,8 +406,11 @@ class ProjectRepository(BaseRepository):
             updated = True
 
         if updated:
+            # The locked row already has all response fields; a concurrent
+            # account deletion can remove it as soon as commit releases the locks.
             await self.db.commit()
-            await self.db.refresh(project)
+        else:
+            await self._finish_read(None)
         return project
 
     async def get_project_photos(
@@ -466,12 +483,21 @@ class ProjectRepository(BaseRepository):
         return await self._finish_read(photo)
 
     async def delete_project(self, project_id: uuid.UUID, owner_id: uuid.UUID) -> list[uuid.UUID] | None:
-        project = await self.get_project_by_id_and_owner(project_id, owner_id)
-        if not project:
-            return None
-
-        galleries = await self.get_project_folders_by_owner(project_id, owner_id)
-        gallery_ids = [gallery.id for gallery in galleries]
+        members = select(Gallery).where(Gallery.project_id == project_id, Gallery.owner_id == owner_id, Gallery.is_deleted.is_(False))
+        parent = select(Project).where(Project.id == project_id, Project.owner_id == owner_id, Project.is_deleted.is_(False))
+        # Lock galleries first: photo deletion may clear the project cover via
+        # its FK. A concurrent insert can finish while we wait for the project.
+        # Restart rather than waiting for a new gallery under the parent lock.
+        while True:
+            galleries = (await self.db.scalars(members.order_by(Gallery.id).with_for_update())).all()
+            project = await self.db.scalar(parent.with_for_update())
+            if project is None:
+                await self._finish_read(None)
+                return None
+            gallery_ids = [gallery.id for gallery in galleries]
+            if len(galleries) == await self.db.scalar(select(func.count()).select_from(members.subquery())):
+                break
+            await self.db.rollback()
         await self.db.execute(
             delete(ShareLink).where(
                 ShareLink.project_id == project_id,
@@ -481,6 +507,7 @@ class ProjectRepository(BaseRepository):
         for gallery in galleries:
             gallery.is_deleted = True
         project.is_deleted = True
+        await enqueue_gallery_cleanup(self.db, gallery_ids)
         await self.db.commit()
         return gallery_ids
 

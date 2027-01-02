@@ -112,6 +112,17 @@ export const getUploadValidationError = (file: File): string | null => {
   return null;
 };
 
+export function filterUploadIntake(files: File[]) {
+  const supported = files.filter(isSupportedUploadFile);
+  const acceptedFiles = supported.filter((file) => !isOversizedUploadVideo(file) && file.size > 0);
+  const error = supported.length < files.length
+    ? t('Some files were skipped. Use JPG, PNG, or a supported video format.')
+    : supported.some(isOversizedUploadVideo)
+      ? t('Video files may be up to {maxVideoUploadFileSizeMb} MB.', { maxVideoUploadFileSizeMb: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB) })
+      : acceptedFiles.length < supported.length ? t('This file is empty.') : '';
+  return { acceptedFiles, error };
+}
+
 export const prepareUploadSelection = (
   currentFiles: File[],
   incomingFiles: File[],

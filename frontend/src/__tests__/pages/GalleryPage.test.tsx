@@ -9,6 +9,8 @@ import { useAuthStore } from '../../stores/authStore';
 import { photoService } from '../../services/photoService';
 import { appearanceService } from '../../services/appearanceService';
 import { galleryService } from '../../services/galleryService';
+import { UploadWorkspaceContext } from '../../components/upload/UploadWorkspace';
+import { enqueuePendingFiles, peekPendingFiles } from '../../features/upload/pendingFilesQueue';
 
 const mockNavigate = vi.fn();
 let mockRouteParams: { id?: string; projectId?: string; galleryId?: string } = { id: '1' };
@@ -534,6 +536,25 @@ describe('GalleryPage', () => {
     unmount();
     await act(() => vi.runOnlyPendingTimersAsync());
     vi.useRealTimers();
+  });
+
+  it('keeps folder files until the workspace accepts the handoff', async () => {
+    const file = new File(['image'], 'folder.jpg', { type: 'image/jpeg' });
+    enqueuePendingFiles('1', [file]);
+    const stage = vi.fn().mockReturnValueOnce(0).mockReturnValueOnce(1);
+    const page = (canStage: boolean) => (
+      <UploadWorkspaceContext.Provider value={{ canStage, stage, restore: vi.fn(), subscribe: () => () => {}, busy: !canStage, visible: false }}>
+        <GalleryPageWrapper />
+      </UploadWorkspaceContext.Provider>
+    );
+    const { rerender } = render(page(true));
+    await waitFor(() => expect(stage).toHaveBeenCalledOnce());
+    expect(peekPendingFiles('1')).toEqual([file]);
+    rerender(page(false));
+    expect(stage).toHaveBeenCalledOnce();
+    rerender(page(true));
+    await waitFor(() => expect(peekPendingFiles('1')).toEqual([]));
+    expect(stage).toHaveBeenCalledTimes(2);
   });
 
   it('keeps upload intake mounted while the Appearance tab is active', async () => {
