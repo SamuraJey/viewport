@@ -14,6 +14,8 @@ import type {
 import { t } from '../i18n';
 import { createUploadPauseGate } from '../features/upload/pauseGate';
 import { metadataFor, type UploadFileMetadata } from '../features/upload/sessionMetadata';
+import { newUuid } from '../lib/uuid';
+import type { UploadControl } from '../types';
 
 export type UploadProgress = PhotoUploadProgress;
 const EMPTY_FILENAMES: string[] = [];
@@ -69,12 +71,21 @@ const mergeUploadResults = (
   };
 };
 
+export interface UploadSessionOptions {
+  recovered?: UploadPreparedFile[];
+  initialize: (files: UploadFileMetadata[]) => Promise<boolean | void>;
+  checkpoint: (rows: ReadonlyMap<number, UploadFileMetadata>) => Promise<void>;
+  onStarted?: () => void;
+  onSettled?: () => void;
+  onAccepted?: () => void;
+}
+
 export const usePhotoUpload = (
   galleryId: string,
   files: File[],
   existingFilenames: string[] = EMPTY_FILENAMES,
   onFilesChange?: (files: File[]) => void,
-  session?: { recovered?: UploadPreparedFile[]; initialize: (files: UploadFileMetadata[]) => Promise<void>; checkpoint: (rows: ReadonlyMap<number, UploadFileMetadata>) => Promise<void> },
+  session?: UploadSessionOptions,
 ) => {
   const [gate] = useState(createUploadPauseGate);
   const [manualPaused, setManualPaused] = useState(false);
@@ -100,7 +111,7 @@ export const usePhotoUpload = (
   const [result, setResult] = useState<PhotoUploadResponse | null>(null);
   const [jobStateById, setJobStateById] = useState<Record<string, UploadJobState>>({});
   const abortControllerRef = useRef<AbortController | null>(null);
-  const activeUploadPromiseRef = useRef<Promise<PhotoUploadResponse> | null>(null);
+  const activeUploadPromiseRef = useRef<Promise<PhotoUploadResponse | null> | null>(null);
   const failedFilesRef = useRef<UploadPreparedFile[]>([]);
   const sessionResultRef = useRef<PhotoUploadResponse | null>(null);
   const nextRunGenerationRef = useRef(0);
@@ -162,21 +173,26 @@ export const usePhotoUpload = (
     () => new Map(preparedFiles.map((item) => [item.filename, item])),
     [preparedFiles],
   );
-  const persistPrepared = useCallback((filenames: Iterable<string>) => {
+  const persistPrepared = useCallback((items: readonly UploadPreparedFile[]) => {
     if (!session) return;
     const changes = new Map<number, UploadFileMetadata>();
-    for (const filename of filenames) {
-      const checkpoint = checkpoints.current.get(filename);
-      const item = preparedByFilename.get(filename);
-      if (!checkpoint || !item) continue;
+    for (const item of items) {
+      const checkpoint = checkpoints.current.get(item.filename);
+      if (!checkpoint) continue;
       const next = metadataFor(item);
       const previous = checkpoint.row;
-      if (previous.client_upload_id === next.client_upload_id && previous.photo_id === next.photo_id && previous.transferred === next.transferred && previous.accepted === next.accepted) continue;
+      if (previous.client_upload_id === next.client_upload_id && previous.photo_id === next.photo_id && previous.transferred === next.transferred && previous.accepted === next.accepted && previous.presignPending === next.presignPending && previous.upload_id === next.upload_id && previous.upload_mode === next.upload_mode && previous.parts_etags?.length === next.parts_etags?.length && previous.parts_etags?.every((part, index) => part.ETag === next.parts_etags![index].ETag && part.PartNumber === next.parts_etags![index].PartNumber) !== false) continue;
       checkpoint.row = next;
       changes.set(checkpoint.index, next);
     }
     return session.checkpoint(changes);
-  }, [session, preparedByFilename]);
+  }, [session]);
+  const createControl = useCallback((): UploadControl => {
+    if (!session) return gate.control;
+    session.onStarted?.();
+    return { ...gate.control, onCheckpoint: persistPrepared, onAccepted: session.onAccepted, onSettled: session.onSettled };
+  }, [gate, session, persistPrepared]);
+  const retryMetrics = useRef(new Map<string, UploadProgress>());
 
   const preparedById = useMemo(
     () => new Map(preparedFiles.map((item) => [getUploadFileKey(item.file), item])),
@@ -242,7 +258,8 @@ export const usePhotoUpload = (
   const applyProgress = useCallback(
     (nextProgress: PhotoUploadProgress, runGeneration: number, merge = false) => {
       if (activeRunGenerationRef.current !== runGeneration) return;
-      void persistPrepared(nextProgress.changedFilenames ?? Object.keys(nextProgress.files));
+      if (merge) retryMetrics.current.set(nextProgress.currentFile, nextProgress);
+      const metrics = merge ? new Map(retryMetrics.current) : undefined;
       setProgress((current) => {
         if (!merge) return nextProgress;
         const files = { ...current?.files, ...nextProgress.files };
@@ -271,8 +288,19 @@ export const usePhotoUpload = (
           (sum, item) => sum + (item.file.size * (files[item.filename]?.percentage ?? 0)) / 100,
           0,
         );
+        let remainingBytes = 0;
+        let bytesPerSecond = 0;
+        for (const item of preparedFiles) {
+          const state = files[item.filename];
+          if (state.status !== 'queued' && state.status !== 'uploading') continue;
+          const sample = metrics?.get(item.filename);
+          remainingBytes += sample?.remainingBytes ?? item.file.size * (1 - state.percentage / 100);
+          bytesPerSecond += sample?.bytesPerSecond ?? 0;
+        }
         return {
           ...nextProgress,
+          remainingBytes, bytesPerSecond,
+          etaSeconds: remainingBytes && bytesPerSecond ? Math.ceil(remainingBytes / bytesPerSecond) : undefined,
           files,
           total,
           loaded,
@@ -318,7 +346,7 @@ export const usePhotoUpload = (
         return next;
       });
     },
-    [jobIdByFilename, preparedFiles, persistPrepared],
+    [jobIdByFilename, preparedFiles],
   );
 
   const applyResult = useCallback(
@@ -342,9 +370,9 @@ export const usePhotoUpload = (
       sessionResultRef.current = uploadResult;
       setResult(uploadResult);
       syncFailedFiles(uploadResult);
-      return persistPrepared(updatedFilename ? [updatedFilename] : preparedByFilename.keys());
+      return persistPrepared(updatedFilename ? [preparedByFilename.get(updatedFilename)!] : preparedFiles);
     },
-    [preparedByFilename, syncFailedFiles, persistPrepared],
+    [preparedByFilename, preparedFiles, syncFailedFiles, persistPrepared],
   );
 
   const handleRemoveFile = useCallback(
@@ -431,27 +459,25 @@ export const usePhotoUpload = (
     // Queued/validation states already live in baseJobs. Keep the changing
     // progress table sparse instead of copying thousands of idle entries.
     setJobStateById({});
-    for (const item of preparedFiles) item.client_upload_id ??= crypto.randomUUID();
 
     const runGeneration = ++nextRunGenerationRef.current;
     activeRunGenerationRef.current = runGeneration;
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
 
-    const start = () => photoService.uploadPhotosPresigned(
-      galleryId,
-      preparedFiles,
-      (nextProgress) => applyProgress(nextProgress, runGeneration),
-      abortController.signal,
-      gate.control,
-    );
-    const persisted = initialize();
-    const uploadPromise = persisted ? persisted.then(start) : start();
+    const uploadPromise = (async () => {
+      for (const item of preparedFiles) item.client_upload_id ??= newUuid();
+      const initialized = session ? await initialize() : undefined;
+      if (initialized === false || abortController.signal.aborted) return null;
+      return photoService.uploadPhotosPresigned(
+        galleryId, preparedFiles, (nextProgress) => applyProgress(nextProgress, runGeneration),
+        abortController.signal, createControl(),
+      );
+    })();
     activeUploadPromiseRef.current = uploadPromise;
-
     try {
       const uploadResult = await uploadPromise;
-      await applyResult(uploadResult, runGeneration);
+      if (uploadResult) await applyResult(uploadResult, runGeneration);
     } catch {
       if (!abortController.signal.aborted) {
         const failedResult: PhotoUploadResponse = {
@@ -480,7 +506,7 @@ export const usePhotoUpload = (
         }
       }
     }
-  }, [applyProgress, applyResult, galleryId, hasValidFiles, isUploading, preparedFiles, gate, initialize]);
+  }, [applyProgress, applyResult, galleryId, hasValidFiles, isUploading, preparedFiles, createControl, initialize, session]);
 
   const retryPreparedFiles = useCallback(
     async (items: UploadPreparedFile[]) => {
@@ -495,12 +521,14 @@ export const usePhotoUpload = (
       if (retryTasksRef.current.size === 0) {
         activeRunGenerationRef.current = ++nextRunGenerationRef.current;
         retryJobStateSnapshotRef.current = {};
+        retryMetrics.current.clear();
         setProgress(null);
       }
       const runGeneration = activeRunGenerationRef.current!;
       setIsUploading(true);
       const promises = eligible.map((item) => {
         const id = getUploadFileKey(item.file);
+        retryMetrics.current.delete(item.filename);
         retryJobStateSnapshotRef.current![id] = jobStateById[id];
         setJobStateById((current) => ({
           ...current,
@@ -535,7 +563,7 @@ export const usePhotoUpload = (
               [item],
               (nextProgress) => applyProgress(nextProgress, runGeneration, true),
               controller.signal,
-              gate.control,
+              createControl(),
             );
           } catch {
             retryResult = {
@@ -553,6 +581,17 @@ export const usePhotoUpload = (
             };
           }
           if (activeRunGenerationRef.current === runGeneration) {
+            const outcome = retryResult.results[0];
+            if (outcome) {
+              const sample = retryMetrics.current.get(item.filename);
+              if (sample && ['queued', 'uploading', 'confirming'].includes(sample.files[item.filename]?.status)) {
+                applyProgress({
+                  ...sample,
+                  changedFilenames: [item.filename],
+                  files: { [item.filename]: { status: outcome.success ? 'success' : 'failed', percentage: outcome.success ? 100 : 0, error: outcome.error } },
+                }, runGeneration, true);
+              }
+            }
             await applyResult(
               mergeUploadResults(sessionResultRef.current, retryResult),
               runGeneration,
@@ -583,7 +622,7 @@ export const usePhotoUpload = (
       });
       await Promise.all(promises);
     },
-    [applyProgress, applyResult, galleryId, jobStateById, gate],
+    [applyProgress, applyResult, galleryId, jobStateById, createControl],
   );
 
   const handleRetryFile = useCallback(
@@ -642,7 +681,7 @@ export const usePhotoUpload = (
 
     try {
       const partialResult = await activeUploadPromise;
-      return partialResult.successful_uploads > 0 ? partialResult : null;
+      return partialResult && partialResult.successful_uploads > 0 ? partialResult : null;
     } catch {
       return null;
     } finally {

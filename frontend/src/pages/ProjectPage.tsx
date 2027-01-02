@@ -1,5 +1,5 @@
 import { CalendarField } from '../components/ui/CalendarField';
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { FolderPlus, ListChecks, LoaderCircle, PencilLine } from 'lucide-react';
 import { ProjectOverview } from '../components/project-page/ProjectOverview';
@@ -7,7 +7,8 @@ import { ShareLinksSection } from '../components/gallery/ShareLinksSection';
 import { AppDialog, AppDialogDescription, AppDialogTitle } from '../components/ui/AppDialog';
 import { AppTabs } from '../components/ui/AppTabs';
 import { GALLERY_NAME_MAX_LENGTH } from '../constants/gallery';
-import { filterTopLevelFiles, isSupportedUploadFile } from '../features/upload/intake';
+import { filterTopLevelFiles, filterUploadIntake } from '../features/upload/intake';
+import { UploadWorkspaceContext } from '../components/upload/UploadWorkspace';
 import { ShareLinkEditorModal } from '../components/share-links/ShareLinkEditorModal';
 import { ShareLinkSettingsModal } from '../components/share-links/ShareLinkSettingsModal';
 import { useConfirmation } from '../features/confirmation/useConfirmation';
@@ -103,6 +104,14 @@ export const ProjectPage = () => {
   const appearanceEditor = useModal<HTMLElement>();
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const workspace = useContext(UploadWorkspaceContext);
+  const openFolderPicker = () => {
+    if (workspace && !workspace.canStage) {
+      toast.warning(t('Finish or restore the current upload first.'));
+      return;
+    }
+    folderInputRef.current?.click();
+  };
   const [folderPickerSupported] = useState(() => {
     if (typeof document === 'undefined') return false;
     const input = document.createElement('input');
@@ -223,18 +232,24 @@ export const ProjectPage = () => {
   const handleUploadFolder = async (event: React.ChangeEvent<HTMLInputElement>) => {
     event.preventDefault();
     const input = folderInputRef.current;
+    if (workspace && !workspace.canStage) {
+      if (input) input.value = '';
+      toast.warning(t('Finish or restore the current upload first.'));
+      return;
+    }
     const fileList = input?.files;
     if (!fileList || fileList.length === 0) return;
 
     const files = Array.from(fileList);
     // The webkitdirectory picker collects the whole tree natively; keep only
     // top-level files so folder intake stays consistent with directory drops.
-    const supportedFiles = filterTopLevelFiles(files).filter(isSupportedUploadFile);
+    const { acceptedFiles: supportedFiles, error } = filterUploadIntake(filterTopLevelFiles(files));
     if (supportedFiles.length === 0) {
       setError('No supported photos or videos in that folder. Use JPG, PNG, or a supported video.');
       if (input) input.value = '';
       return;
     }
+    if (error) toast.warning(error);
 
     const folderName =
       (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath?.split('/')[0] ||
@@ -702,7 +717,7 @@ export const ProjectPage = () => {
       isReorderingGallery={isReorderingGallery}
       requiresReorderConfirmation={projectSelectionWarningSummary.linkCount > 0}
       openGalleryDialog={openGalleryDialog}
-      onUploadFolder={folderPickerSupported ? () => folderInputRef.current?.click() : undefined}
+      onUploadFolder={folderPickerSupported ? openFolderPicker : undefined}
       isUploadingFolder={isUploadingFolder}
       handleConfirmRename={(name) => void handleConfirmRename(name)}
       cancelInlineRename={cancelInlineRename}
@@ -785,7 +800,7 @@ export const ProjectPage = () => {
         onDelete={requestDeleteProject}
         onUploadFolder={
           folderPickerSupported && project.galleries.length > 0
-            ? () => folderInputRef.current?.click()
+            ? openFolderPicker
             : undefined
         }
         isUploadingFolder={isUploadingFolder}

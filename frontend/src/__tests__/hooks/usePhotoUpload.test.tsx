@@ -31,15 +31,20 @@ describe('usePhotoUpload', () => {
     const checkpoint = async (rows: ReadonlyMap<number, UploadFileMetadata>) => {
       if (rows.size) batches.push(new Map(rows));
     };
-    vi.mocked(photoService.uploadPhotosPresigned).mockImplementation(async (_id, items, report) => {
+    vi.mocked(photoService.uploadPhotosPresigned).mockImplementation(async (_id, items, report, _signal, control) => {
       const item = items[249];
       const emit = (percentage: number) => report?.({ loaded: percentage, total: 100, percentage, currentFile: item.filename, successCount: 0, failedCount: 0, changedFilenames: [item.filename], files: { [item.filename]: { status: 'uploading', percentage } } });
       item.photo_id = 'p249';
+      control?.onCheckpoint?.([item]);
       emit(1);
       for (let percentage = 2; percentage < 100; percentage++) emit(percentage);
       item.transferred = true;
+      control?.onCheckpoint?.([item]);
+      expect(batches[1].get(249)).toMatchObject({ photo_id: 'p249', transferred: true });
       emit(100);
       item.accepted = true;
+      control?.onCheckpoint?.([item]);
+      control?.onSettled?.();
       return { results: [{ filename: item.filename, success: true }], total_files: 1, successful_uploads: 1, failed_uploads: 0 };
     });
     const { result } = renderHook(() => usePhotoUpload('gallery-1', files, undefined, undefined, { initialize, checkpoint }));
@@ -48,6 +53,74 @@ describe('usePhotoUpload', () => {
     expect(initialize.mock.calls[0][0]).toHaveLength(500);
     expect(batches.map((batch) => [...batch.keys()])).toEqual([[249], [249], [249]]);
     expect(batches[2].get(249)).toMatchObject({ photo_id: 'p249', transferred: true, accepted: true });
+  });
+
+  it('checkpoints multipart parts before any progress event and preserves late acceptance after cancel', async () => {
+    const file = new File(['video'], 'clip.mp4', { type: 'video/mp4' });
+    let flush!: () => void;
+    const drain = new Promise<void>((resolve) => { flush = resolve; });
+    const checkpoint = vi.fn().mockReturnValueOnce(drain).mockResolvedValue(undefined);
+    let partWritten = false;
+    const onAccepted = vi.fn();
+    const onSettled = vi.fn();
+    let accept!: () => void;
+    vi.mocked(photoService.uploadPhotosPresigned).mockImplementation(async (_id, [item], _progress, signal, control) => {
+      Object.assign(item, { photo_id: 'p', upload_mode: 'multipart', upload_id: 'u', parts_etags: [{ ETag: 'one', PartNumber: 1 }] });
+      await control?.onCheckpoint?.([item]);
+      partWritten = true;
+      accept = () => {
+        item.accepted = true;
+        control?.onCheckpoint?.([item]);
+        control?.onAccepted?.(item);
+        control?.onSettled?.();
+      };
+      await new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve()));
+      return { total_files: 1, successful_uploads: 0, failed_uploads: 0, results: [] };
+    });
+    const { result } = renderHook(() => usePhotoUpload('gallery-1', [file], [], undefined, { initialize: async () => true, checkpoint, onAccepted, onSettled }));
+    await act(async () => { void result.current.handleUpload(); });
+    expect(partWritten).toBe(false);
+    await act(async () => { flush(); });
+    expect(partWritten).toBe(true);
+    expect(checkpoint.mock.calls[0][0].get(0)).toMatchObject({ upload_id: 'u', parts_etags: [{ ETag: 'one', PartNumber: 1 }] });
+    await act(async () => { await result.current.cancelUpload(); });
+    expect(onSettled).not.toHaveBeenCalled();
+    accept();
+    expect(checkpoint.mock.calls[1][0].get(0)).toMatchObject({ accepted: true });
+    expect(onAccepted).toHaveBeenCalledOnce();
+    expect(onSettled).toHaveBeenCalledOnce();
+  });
+
+  it('aggregates retry ETA across independent transfers instead of using the last file', async () => {
+    const files = [makeFile('a.jpg'), makeFile('b.jpg')];
+    vi.mocked(photoService.uploadPhotosPresigned).mockResolvedValue({ total_files: 2, successful_uploads: 0, failed_uploads: 2, results: files.map(({ name }) => ({ filename: name, success: false })) });
+    const finish: (() => void)[] = [];
+    vi.mocked(photoService.retryFailedUploads).mockImplementation(async (_gallery, [item], report) => {
+      const first = item.filename === 'a.jpg';
+      report?.({ loaded: 1, total: 10, percentage: 10, currentFile: item.filename, successCount: 0, failedCount: 0, remainingBytes: first ? 8 : 4, bytesPerSecond: first ? 1 : 3, etaSeconds: first ? 8 : 2, files: { [item.filename]: { status: 'uploading', percentage: 10 } } });
+      await new Promise<void>((resolve) => finish.push(resolve));
+      return { total_files: 1, successful_uploads: 1, failed_uploads: 0, results: [{ filename: item.filename, success: true }] };
+    });
+    const { result } = renderHook(() => usePhotoUpload('gallery-1', files));
+    await act(async () => { await result.current.handleUpload(); });
+    await act(async () => { void result.current.handleRetryFailed(); });
+    expect(result.current.progress).toMatchObject({ bytesPerSecond: 4, remainingBytes: 12, etaSeconds: 3 });
+    await act(async () => { finish[0](); });
+    expect(result.current.progress).toMatchObject({ bytesPerSecond: 3, remainingBytes: 4, etaSeconds: 2 });
+    await act(async () => { finish[1](); });
+  });
+
+  it('uses a UUID on HTTP and releases the busy state when initialization throws', async () => {
+    const file = makeFile('http.jpg');
+    const initialize = vi.fn().mockRejectedValueOnce(new Error('failed'));
+    const { result } = renderHook(() => usePhotoUpload('gallery-1', [file], [], undefined, { initialize, checkpoint: vi.fn() }));
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      await act(async () => { await result.current.handleUpload(); });
+      expect(initialize.mock.calls[0][0][0].client_upload_id).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+      expect(result.current.isUploading).toBe(false);
+      expect(result.current.result?.failed_uploads).toBe(1);
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('preserves unchanged job objects across full progress snapshots', async () => {

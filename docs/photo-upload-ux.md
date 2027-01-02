@@ -58,19 +58,18 @@ to the backend.
 **Upload folder** is in the project’s gallery empty state or **Project options**
 when galleries exist. It creates a listed gallery named after the selected
 folder (truncated to the gallery-name limit) and inherits the project shooting
-date. A folder with no supported top-level media does not create a gallery.
+date. A folder with no eligible top-level media does not create a gallery.
 `ProjectPage` puts supported files in the in-memory `pendingFilesQueue`, keyed
-by the new gallery ID, then navigates to the gallery. The gallery consumes the
-entry once and stages the files via `PhotoUploader.handleExternalFiles` when
-the uploader is ready. The handoff does not serialize files and cannot survive
-a reload.
+by the new gallery ID, then navigates to the gallery. A busy workspace prevents
+starting another folder upload. The gallery keeps the pending files until the
+uploader accepts them for review. This handoff cannot survive a reload.
 
 ## Review and transfer
 
 - JPG/JPEG and PNG are limited to 10 MB; MP4, MOV, M4V, WEBM, MKV, AVI,
   MPEG/MPG, and 3GP to 1500 MB (binary units). Resolve missing or unsupported
-  browser MIME types from supported filename extensions. Keep empty files
-  invalid, skip unsupported files and oversized videos, and keep oversized
+  browser MIME types from supported filename extensions. Skip empty files,
+  unsupported files and oversized videos, and keep oversized
   supported images in review for individual or batch resize (10 MB target,
   4096 px maximum long edge) or removal. See [client-side resize](frontend/client-side-image-resize.md).
 - Before transfer, reorder the full queue with a pointer or use the dedicated
@@ -94,22 +93,24 @@ a reload.
   connectivity returning resumes only when the manual pause is off. Cancel still
   interrupts paused work. Minimize the dialog to continue working on owner routes;
   the progress panel names the destination and restores the same queue.
-- Reload recovery is owner- and gallery-scoped. IndexedDB contains only file
-  identity, destination, upload IDs and transfer/acceptance flags; never originals,
-  URLs or tokens. Select the original files or folder again; ambiguous or mismatched
-  selections are rejected. Resized images are regenerated from their original
-  identity and checked against the saved derivative digest before reuse. If the
-  browser produces a different derivative, discard and stage a new upload instead.
-  Accepted files are skipped; transferred files are confirmed without another PUT.
-  Recovery is unavailable when browser storage is blocked, but the live queue works.
-  Discard first settles known image reservations, including confirmation of files
-  already transferred; if the request fails the recovery remains available for
-  retry. Unaccepted multipart videos restart from the original selection.
+- Reload recovery is owner- and gallery-scoped. IndexedDB stores file identity,
+  destination, upload IDs, transfer and acceptance flags, and completed video
+  parts with their ETags. It never stores originals, URLs or tokens. Select the
+  originals again, together or in separate picks. Ambiguous or mismatched
+  selections are rejected. Resized images are regenerated and checked against
+  the saved derivative digest. If the derivative differs, discard and stage a
+  new upload instead. Closing review before resuming leaves recovery available.
+- Accepted files are skipped. Transferred images are confirmed without another
+  PUT. Multipart videos resume from verified parts or retry completion. Done
+  and cancellation retain unresolved reservations for recovery. Discard settles
+  outstanding reservations first; a failed request leaves recovery available.
+  If another tab has changed the upload, review the current session before
+  continuing. Blocked browser storage prevents recovery but not a new live upload.
 - Deleting a gallery or its project does not require cancelling an upload first.
   Once deletion succeeds, the matching queue closes, transfers stop and recovery
   records are removed, including for minimized or completed uploads. Other uploads
-  and uploads whose destination deletion failed are left alone. New recovery records
-  include the project ID; older records use the gallery lookup after project deletion.
+  and uploads whose destination deletion failed are left alone. After project
+  deletion the browser checks the gallery itself, since it may have moved.
   Resuming or discarding checks that the gallery is still available. If it was
   removed elsewhere, the browser clears recovery without retrying transfers or
   confirmations. A connection failure leaves recovery available to retry.

@@ -646,6 +646,9 @@ describe('photoService', () => {
     const fileA = createFile('a.jpg', 2000);
     const fileB = createFile('b.jpg', 3000);
     const controller = new AbortController();
+    const onAccepted = vi.fn();
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => { settle = resolve; });
 
     vi.mocked(api.post).mockImplementation((url, body) => {
       if (url === '/galleries/gallery-1/photos/batch-presigned') {
@@ -692,18 +695,16 @@ describe('photoService', () => {
       [fileA, fileB],
       undefined,
       controller.signal,
+      { paused: () => false, waitUntilResumed: async () => {}, onAccepted, onSettled: settle },
     );
 
     await vi.waitFor(() => expect(MockXMLHttpRequest.instances).toHaveLength(2));
     controller.abort();
 
-    const result = await uploadPromise;
-
-    expect(result).toMatchObject({
-      total_files: 1,
-      successful_uploads: 1,
-      failed_uploads: 0,
-    });
+    await uploadPromise;
+    await settled;
+    expect(onAccepted).toHaveBeenCalledOnce();
+    expect(onAccepted).toHaveBeenCalledWith(fileA);
     expect(vi.mocked(api.post).mock.calls.filter(([url]) => url.endsWith('/batch-confirm'))
       .flatMap(([, body]) => body.items)).toEqual([
       { photo_id: 'photo-a', success: true }, { photo_id: 'photo-b', success: false },
@@ -1016,7 +1017,7 @@ describe('photoService', () => {
     );
   });
 
-  it('retries a video with a fresh multipart upload intent', async () => {
+  it('signs a new multipart upload only after the previous reservation is definitively gone', async () => {
     const failedFile: UploadPreparedFile = {
       ...createFile('retry-fresh.mp4', 5, 'video/mp4'),
       photo_id: 'stale-video-photo',
@@ -1027,6 +1028,7 @@ describe('photoService', () => {
     };
 
     vi.mocked(api.post).mockImplementation((url) => {
+      if (url.endsWith('/stale-video-photo/multipart/resume')) return Promise.reject({ response: { status: 410 } });
       if (url === '/galleries/gallery-1/photos/batch-presigned') {
         return Promise.resolve({
           data: {
@@ -1288,13 +1290,210 @@ describe('photoService', () => {
     await expect(upload).resolves.toMatchObject({ successful_uploads: 220 });
   });
 
+  it('checkpoints successful PUTs immediately even while large-queue progress and confirmation are stalled', async () => {
+    vi.useFakeTimers();
+    const files = imageQueue(25);
+    const transferred = new Set<string>();
+    let reply!: () => void;
+    vi.mocked(api.post).mockImplementation(async (url, body) => url.endsWith('/batch-confirm')
+      ? new Promise((resolve) => { reply = () => resolve(confirmReply(body)); })
+      : { headers: {}, data: { items: body.files.map(({ filename }: UploadPreparedFile) => signedImage(filename)) } });
+    const onProgress = vi.fn<(progress: PhotoUploadProgress) => void>();
+    const upload = photoService.uploadPhotosPresigned('gallery-1', files, onProgress, undefined, {
+      paused: () => false, waitUntilResumed: async () => {},
+      onCheckpoint: (changes) => { for (const file of changes) if (file.transferred && !file.accepted) transferred.add(file.filename); },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transferred).toEqual(new Set(files.map(({ filename }) => filename)));
+    expect(files.every(({ accepted }) => !accepted)).toBe(true);
+    while (reply) {
+      const respond = reply;
+      reply = undefined!;
+      respond();
+      await vi.runAllTimersAsync();
+    }
+    await expect(upload).resolves.toMatchObject({ successful_uploads: files.length });
+    expect(onProgress.mock.lastCall?.[0].remainingBytes).toBe(0);
+  });
+
+  it('drains every restored transfer after cancel without waiting for the first stalled confirmation', async () => {
+    vi.useFakeTimers();
+    const files = imageQueue(147).map((file) => ({ ...file, transferred: true, photo_id: `id:${file.filename}` }));
+    const controller = new AbortController();
+    const events: string[] = [];
+    const submitted: ConfirmPhotoUploadItem[][] = [];
+    let reply!: () => void;
+    vi.mocked(api.post).mockImplementation(async (_url, body) => {
+      submitted.push(body.items);
+      if (submitted.length === 1) return new Promise((resolve) => { reply = () => resolve(confirmReply(body)); });
+      return confirmReply(body);
+    });
+    controller.abort();
+    await photoService.uploadPhotosPresigned('gallery-1', files, undefined, controller.signal, {
+      paused: () => false, waitUntilResumed: async () => {},
+      onAccepted: ({ filename }) => events.push(filename), onSettled: () => events.push('settled'),
+    });
+    expect(submitted).toHaveLength(1);
+    expect(events).toEqual([]);
+    reply();
+    await vi.runAllTimersAsync();
+    expect(submitted.every((items) => items.length <= 100 && items.every(({ success }) => success))).toBe(true);
+    expect(submitted.flatMap((items) => items.map(({ photo_id }) => photo_id))).toEqual(files.map(({ photo_id }) => photo_id));
+    expect(events).toEqual([...files.map(({ filename }) => filename), 'settled']);
+  });
+
+  it('renews expired multipart URLs for the same reservation and does not resend saved parts', async () => {
+    vi.useFakeTimers();
+    const video: UploadPreparedFile = { ...createFile('renew.mp4', 2, 'video/mp4'), photo_id: 'video', upload_mode: 'multipart', upload_id: 'upload',
+      part_size: 1, presigned_urls: ['https://s3/part-one', 'https://s3/old-two'], presigned_expires_at: Date.now() + 900_000,
+      parts_etags: [{ ETag: 'previous', PartNumber: 1 }] };
+    const partsAtComplete: unknown[] = [];
+    const onCheckpoint = vi.fn();
+    MockXMLHttpRequest.sendQueue = [{ type: 'load', status: 403, body: 'ExpiredToken' }, { type: 'load', status: 200 }];
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url.endsWith('/multipart/resume')) {
+        return { headers: {}, data: { success: true, photo_id: 'video', upload_mode: 'multipart', upload_id: 'upload', part_size: 1,
+          presigned_urls: ['https://s3/new-one', 'https://s3/new-two'], expires_in: 900 } };
+      }
+      expect(url).toContain('/video/multipart/complete');
+      expect(video.transferred).toBe(true);
+      expect(onCheckpoint).toHaveBeenCalled();
+      partsAtComplete.push(body.parts);
+      return { headers: {}, data: {} };
+    });
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [video], undefined, undefined, { paused: () => false, waitUntilResumed: async () => {}, onCheckpoint });
+    await vi.runAllTimersAsync();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 1 });
+    expect(api.post).toHaveBeenCalledWith('/galleries/gallery-1/photos/video/multipart/resume', { upload_id: 'upload' }, expect.any(Object));
+    expect(MockXMLHttpRequest.instances.map(({ url }) => url)).toEqual(['https://s3/old-two', 'https://s3/new-two']);
+    expect(partsAtComplete).toEqual([[{ ETag: 'previous', PartNumber: 1 }, { ETag: '"etag-2"', PartNumber: 2 }]]);
+  });
+
+  it('retains multipart recovery metadata after a lost completion response and resumes without another PUT', async () => {
+    vi.useFakeTimers();
+    const video = createFile('complete-replay.mp4', 1, 'video/mp4');
+    mockMultipartUploadApi(video.filename, 1);
+    const sign = vi.mocked(api.post).getMockImplementation()!;
+    vi.mocked(api.post).mockImplementation((url, ...args) => url.endsWith('/multipart/complete') ? Promise.reject(new Error('Response lost')) : sign(url, ...args));
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [video]);
+    await vi.runAllTimersAsync();
+    await expect(upload).resolves.toMatchObject({ failed_uploads: 1 });
+    expect(video).toMatchObject({ photo_id: 'video-photo', upload_id: 'video-upload', transferred: true, parts_etags: [{ PartNumber: 1 }] });
+    vi.mocked(api.get).mockResolvedValue({ headers: {}, data: { status: 'accepted' } });
+    const postCount = vi.mocked(api.post).mock.calls.length;
+    await expect(photoService.retryFailedUploads('gallery-1', [video])).resolves.toMatchObject({ successful_uploads: 1 });
+    expect(vi.mocked(api.post).mock.calls).toHaveLength(postCount);
+    expect(MockXMLHttpRequest.instances).toHaveLength(1);
+  });
+
+  it('waits for the final multipart checkpoint without blocking other uploads', async () => {
+    vi.useFakeTimers();
+    const video = createFile('durable.mp4', 1, 'video/mp4');
+    const image = createFile('independent.jpg', 1);
+    mockMultipartUploadApi(video.filename, 1);
+    const multipart = vi.mocked(api.post).getMockImplementation()!;
+    vi.mocked(api.post).mockImplementation((url, body, config) => {
+      if (url.endsWith('/batch-confirm')) return Promise.resolve(confirmReply(body));
+      if (url.endsWith('/batch-presigned') && body.files[0].filename === image.filename) {
+        return Promise.resolve({ headers: {}, data: { items: [signedImage(image.filename)] } });
+      }
+      return multipart(url, body, config);
+    });
+    let commit!: () => void;
+    const durable = new Promise<void>((resolve) => { commit = resolve; });
+    const onCheckpoint = vi.fn((files: readonly UploadPreparedFile[]) =>
+      files[0] === video && video.transferred && !video.accepted ? durable : undefined);
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [video, image], undefined, undefined, {
+      paused: () => false, waitUntilResumed: async () => {}, onCheckpoint,
+    });
+    await vi.runAllTimersAsync();
+    expect(onCheckpoint).toHaveBeenCalledWith([expect.objectContaining({ photo_id: 'video-photo', upload_id: 'video-upload', transferred: true,
+      parts_etags: [{ ETag: '"etag-1"', PartNumber: 1 }] })]);
+    expect(image.accepted).toBe(true);
+    expect(video.accepted).toBeUndefined();
+    expect(vi.mocked(api.post).mock.calls.some(([url]) => url.endsWith('/multipart/complete'))).toBe(false);
+    commit();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 2 });
+  });
+
+  it('returns on cancel while the final multipart checkpoint is pending, then reconciles only after it drains', async () => {
+    vi.useFakeTimers();
+    const video = createFile('checkpoint-cancel.mp4', 1, 'video/mp4');
+    mockMultipartUploadApi(video.filename, 1);
+    vi.mocked(api.get).mockResolvedValue({ headers: {}, data: { status: 'pending' } });
+    const controller = new AbortController();
+    let commit!: () => void;
+    const durable = new Promise<void>((resolve) => { commit = resolve; });
+    const onSettled = vi.fn();
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [video], undefined, controller.signal, {
+      paused: () => false, waitUntilResumed: async () => {}, onSettled,
+      onCheckpoint: () => video.transferred && !video.accepted ? durable : undefined,
+    });
+    await vi.runAllTimersAsync();
+    expect(video.transferred).toBe(true);
+    controller.abort();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 0 });
+    expect(onSettled).not.toHaveBeenCalled();
+    expect(vi.mocked(api.post).mock.calls.some(([url]) => url.endsWith('/multipart/complete'))).toBe(false);
+    commit();
+    await vi.runAllTimersAsync();
+    expect(video.accepted).toBe(true);
+    expect(onSettled).toHaveBeenCalledOnce();
+  });
+
+  it('returns on cancel while multipart abort is stalled, keeping the ID until cleanup is acknowledged', async () => {
+    vi.useFakeTimers();
+    const video = createFile('abort-stall.mp4', 1, 'video/mp4');
+    mockMultipartUploadApi(video.filename, 1);
+    const sign = vi.mocked(api.post).getMockImplementation()!;
+    let release!: () => void;
+    vi.mocked(api.post).mockImplementation((url, ...args) => url.endsWith('/multipart/abort')
+      ? new Promise((resolve) => { release = () => resolve({ headers: {}, data: {} }); }) : sign(url, ...args));
+    MockXMLHttpRequest.sendQueue = [{ type: 'manual' }];
+    const controller = new AbortController();
+    const onSettled = vi.fn();
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [video], undefined, controller.signal, { paused: () => false, waitUntilResumed: async () => {}, onSettled });
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    await upload;
+    expect(video.photo_id).toBe('video-photo');
+    expect(onSettled).not.toHaveBeenCalled();
+    release();
+    await vi.runAllTimersAsync();
+    expect(video.photo_id).toBeUndefined();
+    expect(onSettled).toHaveBeenCalledOnce();
+  });
+
+  it('reports late multipart completion after cancel but before settlement', async () => {
+    vi.useFakeTimers();
+    const video = createFile('complete-stall.mp4', 1, 'video/mp4');
+    mockMultipartUploadApi(video.filename, 1);
+    const sign = vi.mocked(api.post).getMockImplementation()!;
+    let complete!: () => void;
+    vi.mocked(api.post).mockImplementation((url, ...args) => url.endsWith('/multipart/complete')
+      ? new Promise((resolve) => { complete = () => resolve({ headers: {}, data: {} }); }) : sign(url, ...args));
+    const controller = new AbortController();
+    const events: string[] = [];
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [video], undefined, controller.signal, {
+      paused: () => false, waitUntilResumed: async () => {}, onAccepted: ({ filename }) => events.push(filename), onSettled: () => events.push('settled'),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 0 });
+    expect(video).toMatchObject({ photo_id: 'video-photo', transferred: true });
+    expect(events).toEqual([]);
+    complete();
+    await vi.runAllTimersAsync();
+    expect(events).toEqual([video.filename, 'settled']);
+  });
+
   it('restores accepted photos without creating throughput or issuing any requests', async () => {
     const files = imageQueue(800).map((file) => ({ ...file, photo_id: file.filename, accepted: true }));
     const progress = vi.fn();
     const result = await photoService.uploadPhotosPresigned('gallery-1', files, progress);
     expect(result.successful_uploads).toBe(800);
     expect(progress).toHaveBeenCalledTimes(1);
-    expect(progress).toHaveBeenCalledWith(expect.objectContaining({ bytesPerSecond: 0, confirmedFiles: 800 }));
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({ bytesPerSecond: 0, confirmedFiles: 800, remainingBytes: 0 }));
     expect(api.post).not.toHaveBeenCalled();
   });
 
@@ -1346,6 +1545,91 @@ describe('photoService', () => {
     expect(result.results.every(({ error }) => error === 'quota_exceeded')).toBe(true);
     expect(api.post).toHaveBeenCalledTimes(1);
     expect(MockXMLHttpRequest.instances).toHaveLength(0);
+  });
+
+  it('replays existing image intents without reserving more quota after a 507', async () => {
+    const pending = { ...createFile('pending.jpg', 1), client_upload_id: 'old-key', presignPending: true };
+    const fresh = createFile('fresh.jpg', 1);
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url.endsWith('/batch-confirm')) return confirmReply(body);
+      if (!body.replay_only) throw { response: { status: 507 } };
+      return { headers: {}, data: { items: [signedImage(pending.filename)] } };
+    });
+    const result = await photoService.uploadPhotosPresigned('gallery-1', [pending, fresh]);
+    expect(vi.mocked(api.post).mock.calls.filter(([, body]) => body.replay_only).map(([, body]) => body.files)).toEqual([
+      [expect.objectContaining({ filename: pending.filename, client_upload_id: 'old-key' })],
+    ]);
+    expect(result.results).toMatchObject([{ filename: pending.filename, success: true }, { filename: fresh.filename, success: false, error: 'quota_exceeded' }]);
+    expect(pending.presignPending).toBeUndefined();
+  });
+
+  it('refreshes URLs for an active reservation after a concurrent batch exhausts quota', async () => {
+    vi.useFakeTimers();
+    const reserved: UploadPreparedFile = { ...createFile('reserved.jpg', 1), client_upload_id: 'existing-key', photo_id: 'reserved-id',
+      presigned_data: { url: 'https://s3/expired', headers: {} }, presigned_expires_at: Date.now() + 900_000 };
+    const fresh = createFile('new.jpg', 1);
+    MockXMLHttpRequest.sendQueue = [{ type: 'load', status: 403, body: 'ExpiredToken' }, { type: 'load', status: 200 }];
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url.endsWith('/batch-confirm')) return confirmReply(body);
+      if (!body.replay_only) throw { response: { status: 507 } };
+      return { headers: {}, data: { items: [{ ...signedImage(reserved.filename), photo_id: 'reserved-id' }] } };
+    });
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [reserved, fresh]);
+    await vi.runAllTimersAsync();
+    expect(vi.mocked(api.post).mock.calls.filter(([, body]) => body.replay_only).map(([, body]) => body.files)).toEqual([
+      [expect.objectContaining({ filename: reserved.filename, client_upload_id: 'existing-key' })],
+    ]);
+    await expect(upload).resolves.toMatchObject({ results: [
+      { filename: reserved.filename, success: true }, { filename: fresh.filename, success: false, error: 'quota_exceeded' },
+    ] });
+    expect(MockXMLHttpRequest.instances.map(({ url }) => url)).toEqual(['https://s3/expired', 'https://s3/reserved.jpg']);
+  });
+
+  it('keeps the original reservation when refreshing an active PUT exhausts HTTP retries', async () => {
+    vi.useFakeTimers();
+    const file: UploadPreparedFile = { ...createFile('refresh-unavailable.jpg', 1), client_upload_id: 'original-key', photo_id: 'original-id',
+      presigned_data: { url: 'https://s3/expired', headers: {} }, presigned_expires_at: Date.now() + 900_000 };
+    MockXMLHttpRequest.sendQueue = [{ type: 'load', status: 403, body: 'ExpiredToken' }];
+    vi.mocked(api.post).mockRejectedValue({ response: { status: 503 } });
+    const upload = photoService.uploadPhotosPresigned('gallery-1', [file]);
+    await vi.runAllTimersAsync();
+    await expect(upload).resolves.toMatchObject({ failed_uploads: 1 });
+    expect(file).toMatchObject({ client_upload_id: 'original-key', photo_id: 'original-id' });
+    expect(vi.mocked(api.post).mock.calls.every(([url]) => url.endsWith('/batch-presigned'))).toBe(true);
+  });
+
+  it('keeps the original ID when a replay is temporarily refused', async () => {
+    const file = { ...createFile('temporary.jpg', 1), client_upload_id: 'existing-key', photo_id: 'existing-id' };
+    vi.mocked(api.post).mockResolvedValue({ headers: {}, data: { items: [{ success: false, error: 'Presigning failed temporarily' }] } });
+    await expect(photoService.retryFailedUploads('gallery-1', [file])).resolves.toMatchObject({ failed_uploads: 1 });
+    expect(file).toMatchObject({ client_upload_id: 'existing-key', photo_id: 'existing-id' });
+    expect(vi.mocked(api.post).mock.calls.map(([url]) => url)).toEqual(['/galleries/gallery-1/photos/batch-presigned']);
+  });
+
+  it('checks multipart status before deciding between completion, abort, or leaving accepted media alone', async () => {
+    const base = { name: 'video.mp4', type: 'video/mp4', upload_mode: 'multipart' as const, upload_id: 'upload' };
+    vi.mocked(api.get).mockImplementation(async (url) => ({ headers: {}, data: { status: url.includes('/accepted/') ? 'accepted' : 'pending' } }));
+    vi.mocked(api.post).mockResolvedValue({ headers: {}, data: {} });
+    await photoService.discardUploadSession('gallery-1', [
+      { ...base, photo_id: 'accepted' },
+      { ...base, photo_id: 'transferred', transferred: true, parts_etags: [{ ETag: 'complete-etag', PartNumber: 1 }] },
+      { ...base, photo_id: 'partial', parts_etags: [{ ETag: 'partial-etag', PartNumber: 1 }] },
+    ]);
+    expect(vi.mocked(api.post).mock.calls.map(([url, body]) => [url, body])).toEqual([
+      ['/galleries/gallery-1/photos/transferred/multipart/complete', { upload_id: 'upload', parts: [{ ETag: 'complete-etag', PartNumber: 1 }] }],
+      ['/galleries/gallery-1/photos/partial/multipart/abort', { upload_id: 'upload' }],
+    ]);
+  });
+
+  it('replays an unknown presign during discard without creating any reservation', async () => {
+    vi.mocked(api.post).mockImplementation(async (url, body) => url.endsWith('/batch-confirm')
+      ? confirmReply(body) : { headers: {}, data: { items: [signedImage('pending.jpg')] } });
+    await photoService.discardUploadSession('gallery-1', [{ name: 'source.jpg', filename: 'pending.jpg', size: 100,
+      type: 'image/jpeg', client_upload_id: 'pending-key', presignPending: true }]);
+    expect(vi.mocked(api.post).mock.calls.map(([, body]) => body)).toEqual([
+      { replay_only: true, files: [{ filename: 'pending.jpg', file_size: 100, content_type: 'image/jpeg', client_upload_id: 'pending-key' }] },
+      { items: [{ photo_id: 'id:pending.jpg', success: false }] },
+    ]);
   });
 
   it('discards known image reservations in bounded batches without cancelling transferred or accepted photos', async () => {
@@ -1460,7 +1744,7 @@ describe('photoService', () => {
       'demo-gallery-fashion',
       [completedFile, pendingFile],
       (progress) => {
-        if (progress.successCount === 1) controller.abort();
+        if (progress.transferredFiles === 1 && progress.confirmedFiles === 0) controller.abort();
       },
       controller.signal,
     );

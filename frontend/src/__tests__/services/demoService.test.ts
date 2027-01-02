@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DemoSession } from '../../services/demo/session';
+import { newUuid } from '../../lib/uuid';
 
 vi.mock('../../lib/demoMode', () => ({
   isDemoModeEnabled: vi.fn(() => true),
@@ -333,7 +334,7 @@ describe('demoService', () => {
     let removedBeforeAbort = false;
     const upload = service.uploadPhotosPresigned(galleryId, files, (progress) => {
       if (progress.currentFile) reported.add(progress.currentFile);
-      if (progress.successCount === 1) {
+      if (progress.transferredFiles === 1 && progress.confirmedFiles === 0) {
         removedBeforeAbort = removeListener.mock.calls.some(([event]) => event === 'abort');
         controller.abort();
       }
@@ -346,6 +347,58 @@ describe('demoService', () => {
     const gallery = await service.getGallery(galleryId);
     expect(gallery.photos.some((photo) => photo.filename === 'completed.png')).toBe(true);
     expect(gallery.photos.some((photo) => photo.filename === 'cancelled.png')).toBe(false);
+  });
+
+  it('publishes acceptance only after one durable snapshot and recognizes the same client ID after reload', async () => {
+    const galleryId = 'demo-project-porto-photos';
+    const { getDemoService } = await import('../../services/demoService');
+    const service = getDemoService();
+    const storage = localStorage;
+    const write = vi.fn(storage.setItem.bind(storage));
+    vi.stubGlobal('localStorage', { getItem: storage.getItem.bind(storage), setItem: write });
+    const files = ['atomic-a.jpg', 'atomic-b.jpg'].map((filename) => ({
+      filename, file: new File(['jpeg'], filename, { type: 'image/jpeg' }), client_upload_id: crypto.randomUUID(),
+    }));
+    const acceptedSnapshots: string[] = [];
+    const upload = service.uploadPhotosPresigned(galleryId, files, undefined, undefined, {
+      paused: () => false, waitUntilResumed: async () => {},
+      onAccepted: () => { acceptedSnapshots.push(localStorage.getItem(DEMO_STATE_STORAGE_KEY) ?? ''); },
+    });
+    await vi.runAllTimersAsync();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 2 });
+    expect(write.mock.calls.filter(([key]) => key === DEMO_STATE_STORAGE_KEY)).toHaveLength(1);
+    expect(acceptedSnapshots).toHaveLength(2);
+    expect(acceptedSnapshots.every((snapshot) => snapshot.includes('atomic-a.jpg') && snapshot.includes('atomic-b.jpg'))).toBe(true);
+
+    vi.resetModules();
+    const reloaded = (await import('../../services/demoService')).getDemoService();
+    const restored = await reloaded.uploadPhotosPresigned(galleryId, files.map(({ filename, file, client_upload_id }) => ({ filename, file, client_upload_id })));
+    expect(restored.successful_uploads).toBe(2);
+    const gallery = await reloaded.getGallery(galleryId, { limit: 100, offset: 0 });
+    expect(gallery.photos.filter(({ filename }) => /^atomic-/.test(filename))).toHaveLength(2);
+  });
+
+  it('rolls back demo upload state and never emits acceptance when storage rejects the snapshot', async () => {
+    const { getDemoService } = await import('../../services/demoService');
+    const service = getDemoService();
+    const galleryId = 'demo-project-porto-photos';
+    const before = await service.getGallery(galleryId);
+    const onAccepted = vi.fn();
+    const storage = localStorage;
+    vi.stubGlobal('localStorage', { getItem: storage.getItem.bind(storage), setItem: () => { throw new DOMException('Full', 'QuotaExceededError'); } });
+    const upload = service.uploadPhotosPresigned(galleryId, [{ filename: 'unsaved.jpg', file: new File(['jpeg'], 'unsaved.jpg') }], undefined, undefined, {
+      paused: () => false, waitUntilResumed: async () => {}, onAccepted,
+    });
+    await vi.runAllTimersAsync();
+    await expect(upload).resolves.toMatchObject({ successful_uploads: 0, failed_uploads: 1 });
+    expect(onAccepted).not.toHaveBeenCalled();
+    expect(await service.getGallery(galleryId)).toMatchObject({ total_photos: before.total_photos });
+  });
+
+  it('creates UUIDs on HTTP when randomUUID is unavailable', async () => {
+    const getRandomValues = crypto.getRandomValues.bind(crypto);
+    vi.stubGlobal('crypto', { getRandomValues });
+    expect(newUuid()).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
   });
 
   it('reports no upload progress for an already cancelled batch', async () => {

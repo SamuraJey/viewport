@@ -29,6 +29,7 @@ interface AppDialogProps extends PropsWithChildren {
   panelClassName?: string;
   panelProps?: HTMLAttributes<HTMLDivElement> & DataAttributes;
   initialFocusRef?: FocusRef;
+  focusControlOnMobile?: boolean;
 }
 
 export const AppDialog = ({
@@ -42,11 +43,13 @@ export const AppDialog = ({
   panelClassName,
   panelProps,
   initialFocusRef,
+  focusControlOnMobile = false,
   children,
 }: AppDialogProps) => {
   const viewport = useOverlayViewport(open);
   const panelRef = useRef<HTMLDivElement>(null);
   const usePanelAsInitialFocus =
+    !focusControlOnMobile &&
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(max-width: 767px), (pointer: coarse)').matches;

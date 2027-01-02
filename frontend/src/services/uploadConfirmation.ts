@@ -1,4 +1,4 @@
-import { api } from '../lib/api';
+import { uploadTransportService } from './uploadTransportService';
 import type { BatchConfirmUploadResponse, UploadControl } from '../types';
 import {
   isTransientUploadStatus, retryDelay, uploadStatus, waitForUploadDelay, waitForUploadOnline,
@@ -27,10 +27,8 @@ export const confirmUploadDecisions = async <T extends ConfirmDecision>(
         }
       }
       // An upload cancellation must not cancel confirmation or cleanup.
-      const { data } = await api.post<BatchConfirmUploadResponse>(`/galleries/${galleryId}/photos/batch-confirm`, {
-        items: pending.map(({ id, success }) => ({ photo_id: id, success })),
-      }, { signal: undefined });
-      const replies = new Map(data.items?.map((reply) => [reply.photo_id, reply]));
+      const items = await uploadTransportService.confirm(galleryId, pending.map(({ id, success }) => ({ photo_id: id, success })));
+      const replies = new Map(items?.map((reply) => [reply.photo_id, reply]));
       pending = pending.filter((item) => {
         const reply = replies.get(item.id);
         return typeof reply?.success !== 'boolean' || !onReply(item, reply);

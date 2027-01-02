@@ -56,12 +56,12 @@ def _publish_rotation(photo_id: uuid.UUID, revision: int, key: str | None, thumb
         if gallery is None:
             return False
         photo = db.scalar(select(Photo).where(Photo.id == photo_id).with_for_update())
-        if photo is None or photo.rotation_revision != revision or photo.rotation_status != "processing":
+        if photo is None or photo.multipart_operation == "cleaning" or photo.rotation_revision != revision or photo.rotation_status != "processing":
             return False
         angle = photo.requested_rotation - photo.rotation
         if gallery.cover_photo_id == photo.id:
             gallery.cover_focal_x, gallery.cover_focal_y = rotate_focal_point(gallery.cover_focal_x, gallery.cover_focal_y, angle)
-        projects = db.scalars(select(Project).where(Project.cover_photo_id == photo.id).with_for_update()).all()
+        projects = db.scalars(select(Project).where(Project.cover_photo_id == photo.id).order_by(Project.id).with_for_update()).all()
         for project in projects:
             project.cover_focal_x, project.cover_focal_y = rotate_focal_point(project.cover_focal_x, project.cover_focal_y, angle)
         if photo.rotated_object_key != key:
@@ -88,6 +88,7 @@ def rotate_photo_task(self, photo_id: str, revision: int) -> None:
                 Photo.id == photo_uuid,
                 Photo.rotation_revision == revision,
                 Photo.rotation_status == "pending",
+                Photo.multipart_operation.is_distinct_from("cleaning"),
                 Photo.gallery_id.in_(live_gallery),
             )
             .values(rotation_status="processing", rotation_updated_at=datetime.now(UTC).replace(tzinfo=None))
@@ -130,7 +131,7 @@ def rotate_photo_task(self, photo_id: str, revision: int) -> None:
         with task_db_session() as db:
             changed = db.scalar(
                 update(Photo)
-                .where(Photo.id == photo_uuid, Photo.rotation_revision == revision, Photo.rotation_status == "processing")
+                .where(Photo.id == photo_uuid, Photo.rotation_revision == revision, Photo.rotation_status == "processing", Photo.multipart_operation.is_distinct_from("cleaning"))
                 .values(
                     rotation_status="pending" if retry else "failed",
                     rotation_error=None if retry else "Could not save rotation. Please retry.",
@@ -157,6 +158,7 @@ def reconcile_photo_rotations_task() -> None:
             .join(Photo.gallery)
             .where(
                 Gallery.is_deleted.is_(False),
+                Photo.multipart_operation.is_distinct_from("cleaning"),
                 Photo.rotation_status == "pending",
                 Photo.rotation_updated_at < now - timedelta(minutes=10),
             )

@@ -7,7 +7,7 @@ import { UploadWorkspaceContext } from './upload/UploadWorkspace';
 import { UploadDropzone } from './upload/UploadDropzone';
 import {
   isOversizedUploadVideo,
-  isSupportedUploadFile,
+  filterUploadIntake,
   prepareUploadSelection,
   filterTopLevelFiles,
 } from '../features/upload/intake';
@@ -25,6 +25,7 @@ interface PhotoUploaderProps {
   projectId?: string | null;
   galleryName?: string;
   onUploadComplete: (result: PhotoUploadResponse) => void;
+  onAccepted?: () => void;
   existingFilenames?: string[];
   showDropzone?: boolean;
   onModalStateChange?: (isOpen: boolean) => void;
@@ -70,6 +71,7 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
       projectId,
       galleryName = galleryId,
       onUploadComplete,
+      onAccepted,
       existingFilenames,
       showDropzone = true,
       onModalStateChange,
@@ -80,7 +82,7 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
     const completionRef = useRef(onUploadComplete);
     useEffect(() => { completionRef.current = onUploadComplete; }, [onUploadComplete]);
     const subscribe = workspace?.subscribe;
-    useEffect(() => subscribe?.(galleryId, (result) => completionRef.current(result)), [subscribe, galleryId]);
+    useEffect(() => subscribe?.(galleryId, (result) => completionRef.current(result), onAccepted), [subscribe, galleryId, onAccepted]);
     const visible = workspace?.visible ?? false;
     const managed = Boolean(workspace);
     useEffect(() => { if (managed) onModalStateChange?.(visible); }, [managed, visible, onModalStateChange]);
@@ -117,20 +119,8 @@ export const PhotoUploader = forwardRef<PhotoUploaderHandle, PhotoUploaderProps>
           return 0;
         }
         const rawFiles = Array.from(fileList);
-        const supportedFiles = rawFiles.filter(isSupportedUploadFile);
-        const acceptedFiles = supportedFiles.filter((file) => !isOversizedUploadVideo(file));
-
-        if (rawFiles.length > supportedFiles.length) {
-          setError(t('Some files were skipped. Use JPG, PNG, or a supported video format.'));
-        } else if (acceptedFiles.length < supportedFiles.length) {
-          setError(
-            t('Video files may be up to {maxVideoUploadFileSizeMb} MB.', {
-              maxVideoUploadFileSizeMb: String(MAX_VIDEO_UPLOAD_FILE_SIZE_MB),
-            }),
-          );
-        } else {
-          setError('');
-        }
+        const { acceptedFiles, error } = filterUploadIntake(rawFiles);
+        setError(error);
 
         if (acceptedFiles.length === 0) return 0;
         if (workspace) return workspace.stage(galleryId, galleryName, existingFilenames ?? [], acceptedFiles, projectId);

@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from botocore.exceptions import ClientError
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 from starlette.concurrency import run_in_threadpool
@@ -16,6 +15,7 @@ from viewport.filename_utils import build_content_disposition, sanitize_filename
 from viewport.models.gallery import MediaType, Photo, PhotoUploadStatus
 from viewport.models.user import User
 from viewport.repositories.gallery_repository import GalleryRepository
+from viewport.repositories.multipart_repository import VIDEO_PART_PRESIGN_EXPIRY, VIDEO_PART_SIZE, MultipartRepository, multipart_busy, sign_multipart_parts
 from viewport.repositories.user_repository import UserRepository
 from viewport.rotation_tasks import rotate_photo_task
 from viewport.s3_service import AsyncS3Client
@@ -32,6 +32,7 @@ from viewport.schemas.photo import (
     CompleteMultipartUploadRequest,
     ConfirmPhotoUploadResult,
     GalleryPhotoResponse,
+    MultipartStatusResponse,
     PhotoRenameRequest,
     PhotoResponse,
     PhotoRotationRequest,
@@ -39,13 +40,12 @@ from viewport.schemas.photo import (
     PhotoRotationResult,
     PhotoUploadIntentRequest,
     PresignedUploadData,
+    ResumeMultipartUploadRequest,
 )
 from viewport.services.upload_dispatch import dispatch_accepted_uploads
 
 MAX_IMAGE_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 MAX_VIDEO_FILE_SIZE = 1500 * 1024 * 1024  # 1500 MB
-VIDEO_PART_SIZE = 16 * 1024 * 1024  # 16 MiB
-VIDEO_PART_PRESIGN_EXPIRY = 3600  # 1 hour — must cover slow uploads of all parts
 IMAGE_PRESIGN_EXPIRY = 900
 UPLOAD_LEASE_GRACE = timedelta(minutes=15)
 IMAGE_CONTENT_TYPES = {"image/jpeg", "image/jpg", "image/png"}
@@ -63,11 +63,6 @@ logger = logging.getLogger(__name__)
 def _is_video(filename: str, content_type: str) -> bool:
     """Return True if the file appears to be a video based on extension or MIME type."""
     return video_extension(filename) is not None or content_type.lower().startswith("video/")
-
-
-def _part_count(file_size: int, part_size: int) -> int:
-    """Calculate number of parts for a multipart upload."""
-    return (file_size + part_size - 1) // part_size
 
 
 router = APIRouter(prefix="/galleries", tags=["photos"])
@@ -222,9 +217,14 @@ def _signed_upload(item: BatchPresignedUploadItem, started: datetime, seconds: i
 def _presign_image(s3_client: AsyncS3Client, file: PhotoUploadIntentRequest, photo_id: UUID, object_key: str) -> _SignedUpload | None:
     started = _upload_now()
     try:
-        data = PresignedUploadData.model_validate(s3_client.generate_presigned_put(
-            object_key=object_key, content_type=file.content_type, content_length=file.file_size, expires_in=IMAGE_PRESIGN_EXPIRY,
-        ))
+        data = PresignedUploadData.model_validate(
+            s3_client.generate_presigned_put(
+                object_key=object_key,
+                content_type=file.content_type,
+                content_length=file.file_size,
+                expires_in=IMAGE_PRESIGN_EXPIRY,
+            )
+        )
     except Exception as exc:
         logger.warning("Failed to generate presigned PUT for %s: %s", object_key, exc)
         return None
@@ -241,7 +241,7 @@ def _matches_upload(file: PhotoUploadIntentRequest, filename: str, file_size: in
 
 
 def _replay_upload(file: PhotoUploadIntentRequest, photo: Photo | None, signed: _SignedUpload | None) -> BatchPresignedUploadItem:
-    if photo is None or photo.status == PhotoUploadStatus.FAILED:
+    if photo is None or photo.status == PhotoUploadStatus.FAILED or photo.multipart_operation == "cleaning":
         return _rejected_upload(file, "Upload intent is no longer available")
     if photo.status != PhotoUploadStatus.PENDING:
         return BatchPresignedUploadItem(filename=photo.display_name, file_size=file.file_size, success=True, accepted=True, photo_id=photo.id)
@@ -250,13 +250,6 @@ def _replay_upload(file: PhotoUploadIntentRequest, photo: Photo | None, signed: 
     if photo.upload_expires_at is None or signed.lease_until > photo.upload_expires_at:
         photo.upload_expires_at = signed.lease_until
     return signed.for_photo(photo)
-
-
-async def _abort_unissued_multipart(s3_client: AsyncS3Client, object_key: str, upload_id: str) -> None:
-    try:
-        await s3_client.abort_multipart_upload(object_key, upload_id)
-    except Exception:
-        logger.warning("Failed to abort unissued multipart upload for %s", object_key, exc_info=True)
 
 
 @router.post("/{gallery_id}/photos/batch-presigned", response_model=BatchPresignedUploadsResponse)
@@ -274,6 +267,12 @@ async def batch_presigned_uploads(
     items: dict[int, BatchPresignedUploadItem] = {}
     valid: dict[int, MediaType] = {}
     for index, file in enumerate(request.files):
+        if "\x00" in file.filename:
+            items[index] = _rejected_upload(file, "Filename contains a NUL character")
+            continue
+        if request.replay_only and (file.client_upload_id is None or file.content_type not in IMAGE_CONTENT_TYPES):
+            items[index] = _rejected_upload(file, "Upload intent is no longer available")
+            continue
         if file.content_type in IMAGE_CONTENT_TYPES:
             media_type, maximum = MediaType.IMAGE, MAX_IMAGE_FILE_SIZE
         elif _is_video(file.filename, file.content_type):
@@ -318,7 +317,7 @@ async def batch_presigned_uploads(
         key = request.files[i].client_upload_id
         if key is not None and key in snapshot:
             target = snapshot[key]
-        elif key is not None and keyed[key] != i:
+        elif request.replay_only or (key is not None and keyed[key] != i):
             continue
         else:
             photo_id = uuid4()
@@ -330,12 +329,11 @@ async def batch_presigned_uploads(
     async def sign_images(targets: dict[int, tuple[UUID, str]]) -> dict[int, _SignedUpload | None]:
         if not targets:
             return {}
-        return await run_in_threadpool(lambda: {
-            i: _presign_image(s3_client, request.files[i], photo_id, object_key) for i, (photo_id, object_key) in targets.items()
-        })
+        return await run_in_threadpool(lambda: {i: _presign_image(s3_client, request.files[i], photo_id, object_key) for i, (photo_id, object_key) in targets.items()})
 
     signed = await sign_images(image_targets)
-    multipart_uploads: dict[str, str] = {}
+    multipart_uploads: dict[str, tuple[str, datetime]] = {}
+    multipart = MultipartRepository(repo, s3_client)
     try:
         for i, media_type in valid.items():
             if media_type != MediaType.VIDEO:
@@ -343,25 +341,31 @@ async def batch_presigned_uploads(
             photo_id, object_key = new_targets[i]
             file = request.files[i]
             try:
-                upload_id = await s3_client.create_multipart_upload(object_key, file.content_type)
+                upload_id, lease = await multipart.initialize(object_key, file.content_type)
             except Exception:
                 logger.warning("Failed to initiate multipart upload for %s", object_key, exc_info=True)
                 items[i] = _rejected_upload(file, "Failed to initiate multipart upload")
                 continue
-            multipart_uploads[object_key] = upload_id
-            part_sizes = [min(VIDEO_PART_SIZE, file.file_size - part * VIDEO_PART_SIZE) for part in range(_part_count(file.file_size, VIDEO_PART_SIZE))]
+            multipart_uploads[object_key] = (upload_id, lease)
             try:
                 started = _upload_now()
-                urls = await s3_client.generate_presigned_upload_parts(object_key=object_key, upload_id=upload_id, part_sizes=part_sizes, expires_in=VIDEO_PART_PRESIGN_EXPIRY)
+                urls = await sign_multipart_parts(s3_client, object_key, upload_id, file.file_size)
             except Exception:
                 logger.warning("Failed to sign multipart upload for %s", object_key, exc_info=True)
-                await _abort_unissued_multipart(s3_client, object_key, upload_id)
+                await multipart.discard(object_key, upload_id)
                 del multipart_uploads[object_key]
                 items[i] = _rejected_upload(file, "Failed to generate presigned part URLs")
                 continue
             item = BatchPresignedUploadItem(
-                filename=filenames[i], file_size=file.file_size, success=True, photo_id=photo_id, upload_mode="multipart",
-                upload_id=upload_id, part_size=VIDEO_PART_SIZE, presigned_urls=urls, expected_total_size=file.file_size,
+                filename=filenames[i],
+                file_size=file.file_size,
+                success=True,
+                photo_id=photo_id,
+                upload_mode="multipart",
+                upload_id=upload_id,
+                part_size=VIDEO_PART_SIZE,
+                presigned_urls=urls,
+                expected_total_size=file.file_size,
             )
             signed[i] = _signed_upload(item, started, VIDEO_PART_PRESIGN_EXPIRY)
 
@@ -371,10 +375,9 @@ async def batch_presigned_uploads(
                 raise HTTPException(404, "Gallery not found")
             intents = await repo.get_upload_intents(gallery_id, list(keyed))
             now = _upload_now()
-            claimed = await repo.claim_upload_intents(gallery_id, {
-                key: request.files[i] for key, i in keyed.items()
-                if key not in intents and (upload := signed.get(i)) is not None and upload.valid_until > now
-            })
+            claimed = await repo.claim_upload_intents(
+                gallery_id, {key: request.files[i] for key, i in keyed.items() if not request.replay_only and key not in intents and (upload := signed.get(i)) is not None and upload.valid_until > now}
+            )
             # A competing insert can win only after the first read. Fetch just
             # those keys again, without locking any established intent rows.
             missing = [key for key in keyed if key not in intents and key not in claimed]
@@ -391,10 +394,12 @@ async def batch_presigned_uploads(
                         items[i] = _rejected_upload(file, "Upload intent metadata does not match")
                         continue
                     photo = existing.get(intent.photo_id) if intent.photo_id is not None else None
-                    if photo is not None and photo.status == PhotoUploadStatus.PENDING and image_targets.get(i) != (photo.id, photo.object_key):
+                    if photo is not None and photo.status == PhotoUploadStatus.PENDING and photo.multipart_operation != "cleaning" and image_targets.get(i) != (photo.id, photo.object_key):
                         collisions[i] = (photo.id, photo.object_key)
                     else:
                         items[i] = _replay_upload(file, photo, upload)
+                elif request.replay_only:
+                    items[i] = _rejected_upload(file, "Upload intent is no longer available")
                 elif key is not None and keyed[key] != i:
                     items[i] = _rejected_upload(file, "Upload intent metadata does not match")
                 elif upload is not None and upload.valid_until > now and (key is None or key in claimed):
@@ -405,15 +410,25 @@ async def batch_presigned_uploads(
             if new_indices:
                 if not await user_repo.reserve_storage(current_user.id, sum(request.files[i].file_size for i in new_indices)):
                     raise HTTPException(507, "Storage quota exceeded")
-                photos = await repo.create_photos_batch([
-                    {
-                        "id": new_targets[i][0], "gallery_id": gallery_id, "object_key": new_targets[i][1], "thumbnail_object_key": new_targets[i][1],
-                        "display_name": filenames[i], "file_size": request.files[i].file_size, "status": PhotoUploadStatus.PENDING,
-                        "media_type": valid[i].value, "source_content_type": request.files[i].content_type,
-                        "multipart_upload_id": upload.item.upload_id, "upload_expires_at": upload.lease_until,
-                    }
-                    for i in new_indices if (upload := signed[i]) is not None
-                ])
+                photos = await repo.create_photos_batch(
+                    [
+                        {
+                            "id": new_targets[i][0],
+                            "gallery_id": gallery_id,
+                            "object_key": new_targets[i][1],
+                            "thumbnail_object_key": new_targets[i][1],
+                            "display_name": filenames[i],
+                            "file_size": request.files[i].file_size,
+                            "status": PhotoUploadStatus.PENDING,
+                            "media_type": valid[i].value,
+                            "source_content_type": request.files[i].content_type,
+                            "multipart_upload_id": upload.item.upload_id,
+                            "upload_expires_at": upload.lease_until,
+                        }
+                        for i in new_indices
+                        if (upload := signed[i]) is not None
+                    ]
+                )
                 by_id = {photo.id: photo for photo in photos}
                 for i in new_indices:
                     photo = by_id[new_targets[i][0]]
@@ -423,11 +438,12 @@ async def batch_presigned_uploads(
                     key = request.files[i].client_upload_id
                     if key is not None:
                         claimed[key].photo_id = photo.id
+                await multipart.hand_off({new_targets[i][1]: multipart_uploads[new_targets[i][1]][1] for i in new_indices if valid[i] == MediaType.VIDEO})
         # An unused multipart upload never belongs to a committed photo row.
         for i in new_indices:
             multipart_uploads.pop(new_targets[i][1], None)
-        for object_key, upload_id in multipart_uploads.items():
-            await _abort_unissued_multipart(s3_client, object_key, upload_id)
+        for object_key, (upload_id, _) in multipart_uploads.items():
+            await multipart.discard(object_key, upload_id)
         multipart_uploads.clear()
 
         if collisions:
@@ -441,8 +457,8 @@ async def batch_presigned_uploads(
                 for i, (photo_id, _) in collisions.items():
                     items[i] = _replay_upload(request.files[i], winning.get(photo_id), signed[i])
     except BaseException:
-        for object_key, upload_id in multipart_uploads.items():
-            await _abort_unissued_multipart(s3_client, object_key, upload_id)
+        for object_key, (upload_id, _) in multipart_uploads.items():
+            await multipart.discard(object_key, upload_id)
         raise
 
     for i, upload in signed.items():
@@ -481,10 +497,13 @@ async def batch_confirm_uploads(
             error = None
             if photo is None:
                 error = "not_found"
+            elif photo.multipart_operation == "cleaning":
+                error = "upload_failed"
             elif photo.media_type == MediaType.VIDEO:
-                if photo.status == PhotoUploadStatus.PENDING:
+                if photo.status == PhotoUploadStatus.PENDING and not multipart_busy(photo):
                     photo.status = PhotoUploadStatus.FAILED
                     bytes_to_release += photo.file_size
+                    await MultipartRepository.queue_abandoned(repo.db, photo)
                 error = "multipart_required"
             elif photo.status == PhotoUploadStatus.FAILED:
                 error = "upload_failed"
@@ -586,6 +605,43 @@ async def rename_photo(
     return await PhotoResponse.from_db_photo(photo, s3_client)
 
 
+@router.get("/{gallery_id}/photos/{photo_id}/multipart/status", response_model=MultipartStatusResponse)
+async def multipart_upload_status(
+    gallery_id: UUID,
+    photo_id: UUID,
+    repo: GalleryRepository = Depends(get_gallery_repository),
+    current_user: User = Depends(get_current_user),
+    s3_client: AsyncS3Client = Depends(get_s3_client),
+) -> MultipartStatusResponse:
+    state = await MultipartRepository(repo, s3_client).status(gallery_id, current_user.id, photo_id)
+    return MultipartStatusResponse(status=state)
+
+
+@router.post("/{gallery_id}/photos/{photo_id}/multipart/resume", response_model=BatchPresignedUploadItem)
+async def resume_multipart_upload(
+    gallery_id: UUID,
+    photo_id: UUID,
+    request: ResumeMultipartUploadRequest,
+    repo: GalleryRepository = Depends(get_gallery_repository),
+    current_user: User = Depends(get_current_user),
+    s3_client: AsyncS3Client = Depends(get_s3_client),
+) -> BatchPresignedUploadItem:
+    upload = await MultipartRepository(repo, s3_client).resume(gallery_id, current_user.id, photo_id, request.upload_id)
+    return BatchPresignedUploadItem(
+        filename=upload.filename,
+        file_size=upload.size,
+        success=True,
+        accepted=upload.urls is None,
+        photo_id=upload.photo_id,
+        upload_mode="multipart",
+        upload_id=upload.upload_id,
+        presigned_urls=upload.urls,
+        expires_in=upload.expires_in,
+        part_size=VIDEO_PART_SIZE if upload.urls is not None else None,
+        expected_total_size=upload.size,
+    )
+
+
 @router.post("/{gallery_id}/photos/{photo_id}/multipart/complete", response_model=BatchConfirmUploadResponse)
 async def complete_multipart_upload(
     gallery_id: UUID,
@@ -593,57 +649,12 @@ async def complete_multipart_upload(
     request: CompleteMultipartUploadRequest,
     background_tasks: BackgroundTasks,
     repo: GalleryRepository = Depends(get_gallery_repository),
-    user_repo: UserRepository = Depends(get_user_repository),
     current_user: User = Depends(get_current_user),
     s3_client: AsyncS3Client = Depends(get_s3_client),
 ) -> BatchConfirmUploadResponse:
-    """Complete once and record video processing in the same transaction as quota."""
-    owner_id = current_user.id
-    await repo.db.commit()
-    async with repo.db.begin():
-        if not await repo.lock_upload_gallery(gallery_id, owner_id):
-            raise HTTPException(404, "Gallery not found")
-        photo = (await repo.lock_upload_photos(gallery_id, [photo_id])).get(photo_id)
-        if photo is None:
-            raise HTTPException(404, "Photo not found")
-        if photo.media_type != MediaType.VIDEO:
-            raise HTTPException(400, "Multipart complete is only applicable to video uploads")
-        if photo.status in (PhotoUploadStatus.PROCESSING, PhotoUploadStatus.SUCCESSFUL):
-            if photo.upload_dispatch_at is not None:
-                background_tasks.add_task(dispatch_accepted_uploads, (photo_id,))
-            return BatchConfirmUploadResponse(confirmed_count=1, failed_count=0)
-        if photo.status != PhotoUploadStatus.PENDING:
-            raise HTTPException(409, "Photo is not in pending state")
-        if photo.multipart_upload_id != request.upload_id:
-            raise HTTPException(400, "Upload ID mismatch")
-        try:
-            await s3_client.complete_multipart_upload(photo.object_key, request.upload_id, request.parts)
-        except Exception as exc:
-            # The storage completion may have succeeded before a previous response or DB commit was lost.
-            if not _multipart_missing(exc) or not await _completed_multipart_exists(s3_client, photo):
-                logger.warning("Failed to complete multipart upload for %s", photo.object_key, exc_info=True)
-                raise HTTPException(502, "Failed to complete multipart upload on S3") from exc
-        photo.status = PhotoUploadStatus.PROCESSING
-        photo.multipart_upload_id = None
-        photo.upload_dispatch_at = datetime.now(UTC).replace(tzinfo=None)
-        await user_repo.finalize_reserved_storage(owner_id, photo.file_size, commit=False)
-    background_tasks.add_task(dispatch_accepted_uploads, (photo_id,))
+    if await MultipartRepository(repo, s3_client).complete(gallery_id, current_user.id, photo_id, request.upload_id, request.parts):
+        background_tasks.add_task(dispatch_accepted_uploads, (photo_id,))
     return BatchConfirmUploadResponse(confirmed_count=1, failed_count=0)
-
-
-def _multipart_missing(exc: Exception) -> bool:
-    error = exc if isinstance(exc, ClientError) else exc.__cause__
-    return isinstance(error, ClientError) and error.response["Error"]["Code"] == "NoSuchUpload"
-
-
-async def _completed_multipart_exists(s3_client: AsyncS3Client, photo: Photo) -> bool:
-    try:
-        metadata = await s3_client.head_object(photo.object_key)
-    except ClientError as exc:
-        if exc.response["Error"]["Code"] in {"404", "NoSuchKey", "NotFound"}:
-            return False
-        raise HTTPException(502, "Failed to verify completed multipart upload") from exc
-    return metadata.get("ContentLength") == photo.file_size
 
 
 @router.post("/{gallery_id}/photos/{photo_id}/multipart/abort", response_model=BatchConfirmUploadResponse)
@@ -652,32 +663,8 @@ async def abort_multipart_upload(
     photo_id: UUID,
     request: AbortMultipartUploadRequest,
     repo: GalleryRepository = Depends(get_gallery_repository),
-    user_repo: UserRepository = Depends(get_user_repository),
     current_user: User = Depends(get_current_user),
     s3_client: AsyncS3Client = Depends(get_s3_client),
 ) -> BatchConfirmUploadResponse:
-    """Serialize abort against completion and release a reservation at most once."""
-    owner_id = current_user.id
-    await repo.db.commit()
-    async with repo.db.begin():
-        if not await repo.lock_upload_gallery(gallery_id, owner_id):
-            raise HTTPException(404, "Gallery not found")
-        photo = (await repo.lock_upload_photos(gallery_id, [photo_id])).get(photo_id)
-        if photo is None:
-            raise HTTPException(404, "Photo not found")
-        if photo.status != PhotoUploadStatus.PENDING:
-            raise HTTPException(409, "Photo is not in pending state")
-        if photo.multipart_upload_id != request.upload_id:
-            raise HTTPException(400, "Upload ID mismatch")
-        try:
-            await s3_client.abort_multipart_upload(photo.object_key, request.upload_id)
-        except Exception as exc:
-            if not _multipart_missing(exc):
-                logger.warning("Failed to abort multipart upload for %s", photo.object_key, exc_info=True)
-                raise HTTPException(502, "Failed to abort multipart upload on S3") from exc
-            if await _completed_multipart_exists(s3_client, photo):
-                raise HTTPException(409, "Multipart upload was already completed on S3") from exc
-        await user_repo.release_reserved_storage(owner_id, photo.file_size, commit=False)
-        await repo.db.delete(photo)
-
+    await MultipartRepository(repo, s3_client).abort(gallery_id, current_user.id, photo_id, request.upload_id)
     return BatchConfirmUploadResponse(confirmed_count=1, failed_count=0)

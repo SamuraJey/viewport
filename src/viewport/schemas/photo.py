@@ -386,6 +386,7 @@ class BatchPresignedUploadsRequest(BaseModel):
     """Request for batch presigned URLs"""
 
     files: list[PhotoUploadIntentRequest] = Field(..., min_length=1, max_length=100)
+    replay_only: bool = False
 
 
 class BatchPresignedUploadsResponse(BaseModel):
@@ -426,6 +427,14 @@ class AbortMultipartUploadRequest(BaseModel):
     """Request to abort a multipart upload"""
 
     upload_id: str
+
+
+class ResumeMultipartUploadRequest(BaseModel):
+    upload_id: str
+
+
+class MultipartStatusResponse(BaseModel):
+    status: Literal["pending", "completing", "aborting", "accepted", "failed"]
 
 
 class BatchDeletePhotosRequest(BaseModel):

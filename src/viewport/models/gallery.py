@@ -161,6 +161,10 @@ class Photo(Base):
 
     # S3 multipart upload ID when status is PENDING (video uploads)
     multipart_upload_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    multipart_operation: Mapped[str | None] = mapped_column(String(12))
+    multipart_operation_token: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    multipart_operation_until: Mapped[datetime | None] = mapped_column(DateTime)
+    multipart_accepted_id: Mapped[str | None] = mapped_column(String(255))
 
     # Non-destructive orientation edits. object_key always remains the upload.
     rotation: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
@@ -198,6 +202,16 @@ class Photo(Base):
             uploaded_at,
         ),
     )
+
+
+class MultipartCleanup(Base):
+    """Unissued or abandoned multipart transfers, independent of photo lifetime."""
+
+    __tablename__ = "multipart_cleanup"
+
+    object_key: Mapped[str] = mapped_column(String, primary_key=True)
+    upload_id: Mapped[str | None] = mapped_column(String(255))
+    due_at: Mapped[datetime] = mapped_column(DateTime, index=True)
 
 
 class PhotoUploadIntent(Base):

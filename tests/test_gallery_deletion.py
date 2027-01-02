@@ -1,12 +1,15 @@
 import asyncio
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from threading import Event
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
 import requests
 from fastapi.testclient import TestClient
 from httpx2 import ASGITransport, AsyncClient
-from sqlalchemy import Engine, select, text, update
+from sqlalchemy import Engine, event, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from sqlalchemy.orm import Session
@@ -16,11 +19,24 @@ from viewport import background_tasks
 from viewport.background_tasks import cleanup_deleted_accounts_task, create_thumbnails_batch_task, delete_gallery_data_task
 from viewport.models import AccountCleanup, Gallery, Photo, Project, User
 from viewport.models.db import get_db
-from viewport.models.gallery import PhotoUploadIntent
+from viewport.models.gallery import PhotoUploadIntent, PhotoUploadStatus
+from viewport.repositories.gallery_repository import GalleryRepository
+from viewport.repositories.project_repository import ProjectRepository
 from viewport.s3_utils import get_s3_client, get_s3_settings
-from viewport.services.upload_dispatch import recover_upload_dispatch_task
+from viewport.services.upload_dispatch import _acknowledge_uploads, _claim_uploads, recover_upload_dispatch_task
+from viewport.task_utils import BatchTaskResult
 
 pytestmark = pytest.mark.requires_s3
+
+
+@contextmanager
+def observe_sql(engine, callback):
+    bind = engine.sync_engine if isinstance(engine, AsyncEngine) else engine
+    event.listen(bind, "before_cursor_execute", callback)
+    try:
+        yield
+    finally:
+        event.remove(bind, "before_cursor_execute", callback)
 
 
 def _quota(engine: Engine) -> tuple[int, int]:
@@ -221,6 +237,249 @@ async def test_simultaneous_gallery_and_project_delete_releases_only_their_bytes
         assert db.get(Gallery, UUID(gallery)) is None
         assert db.get_one(Project, UUID(project)).is_deleted
         assert db.get_one(Gallery, UUID(control)).is_deleted is False
+
+
+@pytest.fixture
+def independent_requests(authenticated_client, async_engine, monkeypatch):
+    sessions = async_sessionmaker(async_engine, expire_on_commit=False)
+
+    async def request_session():
+        async with sessions() as db:
+            await db.execute(text("SET lock_timeout = '3s'"))
+            await db.commit()
+            yield db
+
+    monkeypatch.setattr("viewport.api.user.get_auth_rate_limiter", lambda: AsyncMock())
+    monkeypatch.setitem(authenticated_client.app.dependency_overrides, get_db, request_session)
+    return AsyncClient(transport=ASGITransport(app=authenticated_client.app), base_url="http://testserver", headers=dict(authenticated_client.headers))
+
+
+@pytest.mark.asyncio
+async def test_presign_reservation_and_account_delete_do_not_deadlock(independent_requests, gallery_id_fixture, test_user_data, monkeypatch, async_engine, sync_engine):
+    gallery = gallery_id_fixture
+    holding_gallery = asyncio.Event()
+    deletion_started = asyncio.Event()
+    lock = GalleryRepository.lock_upload_gallery
+
+    async def pause_after_gallery_lock(repo, gallery_id, owner_id):
+        assert await lock(repo, gallery_id, owner_id)
+        holding_gallery.set()
+        await deletion_started.wait()
+        return True
+
+    def observe_delete(conn, cursor, statement, parameters, context, executemany):
+        if "FOR UPDATE" in statement and ("SELECT count(*)" in statement or "FROM users" in statement):
+            deletion_started.set()
+
+    monkeypatch.setattr(GalleryRepository, "lock_upload_gallery", pause_after_gallery_lock)
+    async with independent_requests as client:
+        upload = asyncio.create_task(client.post(f"/galleries/{gallery}/photos/batch-presigned", json={"files": [{"filename": "race.jpg", "file_size": 32, "content_type": "image/jpeg"}]}))
+        try:
+            await asyncio.wait_for(holding_gallery.wait(), 5)
+            with observe_sql(async_engine, observe_delete):
+                deleted = await asyncio.wait_for(client.post("/me/delete", json=test_user_data), 5)
+        finally:
+            deletion_started.set()
+            signed = await asyncio.wait_for(upload, 5)
+    assert signed.status_code == 200 and signed.json()["items"][0]["success"]
+    assert deleted.status_code == 204
+    with Session(sync_engine) as db:
+        assert db.get(AccountCleanup, UUID(gallery)) is not None
+        assert db.scalar(select(Photo.id)) is None
+
+
+@pytest.mark.asyncio
+async def test_photo_storage_delete_overlaps_account_cascade(independent_requests, authenticated_client, gallery_id_fixture, test_user_data, sync_engine, async_engine, monkeypatch):
+    gallery = gallery_id_fixture
+    file = {"filename": "race.jpg", "file_size": 32, "content_type": "image/jpeg", "client_upload_id": str(uuid4())}
+    endpoint = f"/galleries/{gallery}/photos"
+    item = authenticated_client.post(f"{endpoint}/batch-presigned", json={"files": [file]}).json()["items"][0]
+    _put(item, b"x" * 32)
+    owner = authenticated_client.get("/me").json()["id"]
+    finalizing = asyncio.Event()
+    resume = Event()
+    quota_lock = asyncio.Event()
+    account_started = Event()
+    loop = asyncio.get_running_loop()
+    finish = background_tasks._finish_media_cleanup
+
+    def pause_after_storage(*args, **kwargs):
+        loop.call_soon_threadsafe(finalizing.set)
+        assert resume.wait(5)
+        return finish(*args, **kwargs)
+
+    def observe_worker(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("UPDATE users"):
+            loop.call_soon_threadsafe(quota_lock.set)
+            assert account_started.wait(5)
+
+    def observe_account(conn, cursor, statement, parameters, context, executemany):
+        if "FOR UPDATE" in statement and ("SELECT count(*)" in statement or "FROM users" in statement):
+            account_started.set()
+
+    @contextmanager
+    def worker_session():
+        with Session(sync_engine) as db, db.begin():
+            db.execute(text("SET LOCAL lock_timeout = '3s'"))
+            yield db
+
+    monkeypatch.setattr(background_tasks, "task_db_session", worker_session)
+    monkeypatch.setattr(background_tasks, "_finish_media_cleanup", pause_after_storage)
+    async with independent_requests as client:
+        worker = asyncio.create_task(asyncio.to_thread(background_tasks._delete_photo_data_impl, item["photo_id"], gallery, owner))
+        try:
+            await asyncio.wait_for(finalizing.wait(), 5)
+            assert not _keys(gallery)
+            replay = await client.post(f"{endpoint}/batch-presigned", json={"files": [file]})
+            assert replay.status_code == 200 and not replay.json()["items"][0]["success"]
+            confirmation = await client.post(f"{endpoint}/batch-confirm", json={"items": [{"photo_id": item["photo_id"]}]})
+            assert confirmation.status_code == 200 and confirmation.json()["confirmed_count"] == 0
+            with observe_sql(sync_engine, observe_worker):
+                resume.set()
+                await asyncio.wait_for(quota_lock.wait(), 5)
+                with observe_sql(async_engine, observe_account):
+                    deleted = await asyncio.wait_for(client.post("/me/delete", json=test_user_data), 5)
+        finally:
+            resume.set()
+            account_started.set()
+            await asyncio.wait_for(worker, 5)
+    assert deleted.status_code == 204
+    with Session(sync_engine) as db:
+        assert db.get(AccountCleanup, UUID(gallery)) is not None
+        assert db.get(User, UUID(owner)) is None
+        assert db.get(Photo, UUID(item["photo_id"])) is None
+
+
+@pytest.mark.asyncio
+async def test_create_gallery_and_reorder_projects_do_not_deadlock(independent_requests, authenticated_client, monkeypatch, async_engine, sync_engine):
+    projects = [authenticated_client.post("/projects", json={"name": name}).json()["id"] for name in ("One", "Two")]
+    project_held = asyncio.Event()
+    reorder_started = asyncio.Event()
+    members = GalleryRepository._get_project_galleries_for_update
+
+    async def pause_creation(repo, project_id, owner_id):
+        rows = await members(repo, project_id, owner_id)
+        project_held.set()
+        await reorder_started.wait()
+        return rows
+
+    def observe_reorder(conn, cursor, statement, parameters, context, executemany):
+        if "FOR UPDATE" in statement and ("FROM projects" in statement or "FROM users" in statement):
+            reorder_started.set()
+
+    monkeypatch.setattr(GalleryRepository, "_get_project_galleries_for_update", pause_creation)
+    async with independent_requests as client:
+        creation = asyncio.create_task(client.post("/galleries", json={"name": "Concurrent", "project_id": projects[0]}))
+        try:
+            await asyncio.wait_for(project_held.wait(), 5)
+            with observe_sql(async_engine, observe_reorder):
+                reordered = await asyncio.wait_for(client.patch("/projects/reorder", json={"project_ids": projects}), 5)
+        finally:
+            reorder_started.set()
+            created = await asyncio.wait_for(creation, 5)
+        assert reordered.status_code == 204
+        assert created.status_code == 201 and created.json()["project_id"] == projects[0]
+    with Session(sync_engine) as db:
+        assert [str(project_id) for project_id in db.scalars(select(Project.id).order_by(Project.manual_order))] == projects
+
+
+@pytest.mark.asyncio
+async def test_project_delete_and_detach_gallery_do_not_deadlock(independent_requests, authenticated_client, async_engine):
+    project = UUID(authenticated_client.post("/projects", json={"name": "Original"}).json()["id"])
+    owner = UUID(authenticated_client.get("/me").json()["id"])
+    first = UUID(authenticated_client.post("/galleries", json={"name": "First", "project_id": str(project)}).json()["id"])
+    second = UUID(authenticated_client.post("/galleries", json={"name": "Second", "project_id": str(project)}).json()["id"])
+    first, moving = sorted([first, second])
+    sessions = async_sessionmaker(async_engine, expire_on_commit=False)
+    move_locking_members = asyncio.Event()
+
+    def observe_detach(conn, cursor, statement, parameters, context, executemany):
+        if "FROM galleries" in statement and "FOR UPDATE" in statement and "ORDER BY" in statement:
+            move_locking_members.set()
+
+    async with independent_requests as client, sessions() as db:
+        await db.execute(text("SET LOCAL lock_timeout = '3s'"))
+        await db.execute(select(Gallery.id).where(Gallery.id == first).with_for_update())
+        with observe_sql(async_engine, observe_detach):
+            move = asyncio.create_task(client.patch(f"/galleries/{moving}", json={"project_id": None}))
+            try:
+                await asyncio.wait_for(move_locking_members.wait(), 5)
+            finally:
+                # Release the first gallery even if deletion raises, so the
+                # other request cannot outlive the test.
+                try:
+                    deleted = await asyncio.wait_for(ProjectRepository(db).delete_project(project, owner), 5)
+                finally:
+                    await db.rollback()
+                    moved = await asyncio.wait_for(move, 5)
+        assert set(deleted or ()) == {first, moving}
+        assert moved.status_code == 404
+        assert (await client.get(f"/galleries/{moving}")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_thumbnail_results_and_broker_ack_do_not_deadlock(authenticated_client, gallery_id_fixture, sync_engine, monkeypatch):
+    owner = UUID(authenticated_client.get("/me").json()["id"])
+    other = UUID(authenticated_client.post("/galleries", json={"name": "Other"}).json()["id"])
+    gallery_ids = sorted([UUID(gallery_id_fixture), other])
+    photo_ids = sorted([uuid4(), uuid4()])
+    results = BatchTaskResult(2)
+    now = datetime.now(UTC).replace(tzinfo=None)
+    with Session(sync_engine) as db:
+        for gallery_id, photo_id in zip(gallery_ids, reversed(photo_ids), strict=True):
+            key = f"{gallery_id}/{photo_id}.jpg"
+            db.add(Photo(id=photo_id, gallery_id=gallery_id, object_key=key, thumbnail_object_key=key, file_size=8, status=PhotoUploadStatus.PROCESSING, upload_dispatch_at=now))
+            results.add_success(
+                str(photo_id),
+                gallery_id=str(gallery_id),
+                expected_status=PhotoUploadStatus.PROCESSING,
+                rotation_revision=0,
+                delivery_object_key=key,
+                thumbnail_object_key=f"{key}.avif",
+                width=10,
+                height=10,
+            )
+        db.get_one(User, owner).storage_used = 16
+        db.commit()
+        lease, work = _claim_uploads(db, photo_ids)
+        db.commit()
+
+    ack_holding_first = asyncio.Event()
+    worker_locking_first = Event()
+    loop = asyncio.get_running_loop()
+
+    def ack():
+        with Session(sync_engine) as db, db.begin():
+            db.execute(text("SET LOCAL lock_timeout = '3s'"))
+            db.execute(select(Photo.id).where(Photo.id == photo_ids[0]).with_for_update())
+            loop.call_soon_threadsafe(ack_holding_first.set)
+            assert worker_locking_first.wait(5)
+            _acknowledge_uploads(db, lease, work, set(photo_ids))
+
+    def observe_worker(conn, cursor, statement, parameters, context, executemany):
+        if "FROM photos" in statement and "FOR UPDATE" in statement and photo_ids[0] in parameters.values():
+            worker_locking_first.set()
+
+    @contextmanager
+    def worker_session():
+        with Session(sync_engine) as db, db.begin():
+            db.execute(text("SET LOCAL lock_timeout = '3s'"))
+            yield db
+
+    monkeypatch.setattr(background_tasks, "task_db_session", worker_session)
+    acknowledging = asyncio.create_task(asyncio.to_thread(ack))
+    try:
+        await asyncio.wait_for(ack_holding_first.wait(), 5)
+        with observe_sql(sync_engine, observe_worker):
+            await asyncio.wait_for(asyncio.to_thread(background_tasks._batch_update_photo_results, results.results, results), 5)
+    finally:
+        worker_locking_first.set()
+        await asyncio.wait_for(acknowledging, 5)
+    assert results.successful == 2
+    with Session(sync_engine) as db:
+        photos = db.scalars(select(Photo).order_by(Photo.id)).all()
+        assert [(photo.id, photo.status, photo.upload_dispatch_at) for photo in photos] == [(photo_id, PhotoUploadStatus.SUCCESSFUL, None) for photo_id in photo_ids]
+    assert _quota(sync_engine) == (16, 0)
 
 
 def test_cleanup_lease_loss_and_owner_contention_do_not_debit_twice(authenticated_client: TestClient, gallery_id_fixture: str, sync_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -84,6 +84,8 @@ export interface PhotoUploadProgress {
   bytesPerSecond?: number;
   etaSeconds?: number;
   idleWorkerMs?: number;
+  /** Bytes still needed by jobs eligible to transfer, excluding failed and confirming jobs. */
+  remainingBytes?: number;
   files: Record<string, UploadFileProgress>;
   /** Optional delta hint; files remains the complete, immutable snapshot. */
   changedFilenames?: string[];
@@ -94,6 +96,12 @@ export interface UploadControl {
   waitUntilResumed: (signal?: AbortSignal) => Promise<void>;
   offline?: () => boolean;
   waitUntilOnline?: (signal?: AbortSignal) => Promise<void>;
+  /** Reports changed recovery metadata immediately; return a promise that settles when the write drains. */
+  onCheckpoint?: (files: readonly UploadPreparedFile[]) => void | Promise<void>;
+  /** A newly accepted file; may be delivered after cancellation. */
+  onAccepted?: (file: UploadPreparedFile) => void;
+  /** Foreground and detached control requests have settled; unresolved checkpoints remain. */
+  onSettled?: () => void;
 }
 
 // Presigned upload types
@@ -132,6 +140,7 @@ export interface BatchPresignedUploadsResponse {
 
 export interface BatchPresignedUploadsRequest {
   files: PhotoUploadIntentRequest[];
+  replay_only?: boolean;
 }
 
 export interface ConfirmPhotoUploadItem {
@@ -160,6 +169,7 @@ export interface UploadPreparedFile {
   file: File;
   filename: string;
   client_upload_id?: string;
+  presignPending?: boolean;
   transferred?: boolean;
   accepted?: boolean;
   presigned_data?: PresignedUploadData;

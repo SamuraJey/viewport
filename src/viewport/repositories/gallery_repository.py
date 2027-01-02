@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import asc, desc, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from viewport.filename_utils import sanitize_filename, split_name_and_ext
 from viewport.models.gallery import Gallery, MediaType, Photo, PhotoUploadIntent, PhotoUploadStatus, ProjectVisibility
@@ -27,6 +28,23 @@ class ProjectDeletedError(Exception):
     """The target project disappeared before its membership could be changed."""
 
 
+async def lock_project_galleries(db: AsyncSession, owner_id: uuid.UUID, project_ids: set[uuid.UUID], *, gallery_id: uuid.UUID | None = None) -> list[Gallery]:
+    """Lock source and destination together, in UUID order, before any writes."""
+    members = select(Gallery).where(Gallery.owner_id == owner_id, Gallery.is_deleted.is_(False), or_(Gallery.project_id.in_(project_ids), Gallery.id == gallery_id))
+    parents = select(Project.id).where(Project.id.in_(project_ids), Project.owner_id == owner_id, Project.is_deleted.is_(False))
+    while True:
+        rows = (await db.scalars(members.order_by(Gallery.id).with_for_update().execution_options(populate_existing=True))).all()
+        locked = (await db.scalars(parents.order_by(Project.id).with_for_update())).all()
+        if len(locked) != len(project_ids):
+            await db.rollback()
+            raise ProjectDeletedError
+        # A new gallery may have entered the project before the parent lock.
+        # Restart instead of waiting for that gallery under the parent lock.
+        if len(rows) == await db.scalar(select(func.count()).select_from(members.subquery())):
+            return sorted(rows, key=lambda row: (row.project_position, row.created_at, row.id))
+        await db.rollback()
+
+
 class GalleryRepository(BaseRepository):
     LIKE_ESCAPE_CHAR = DEFAULT_LIKE_ESCAPE_CHAR
 
@@ -44,7 +62,7 @@ class GalleryRepository(BaseRepository):
         for item in request.items:
             photo = photos.get(item.photo_id)
             error = None
-            if photo is None:
+            if photo is None or photo.multipart_operation == "cleaning":
                 error = "not_found"
             elif photo.media_type != MediaType.IMAGE or photo.status != PhotoUploadStatus.SUCCESSFUL:
                 error = "not_ready"
@@ -78,6 +96,7 @@ class GalleryRepository(BaseRepository):
             Photo.id == photo_id,
             Photo.gallery_id == gallery_id,
             Photo.status == PhotoUploadStatus.SUCCESSFUL,
+            Photo.multipart_operation.is_distinct_from("cleaning"),
             Photo.thumbnail_object_key.is_not(None),
             or_(
                 Photo.media_type != MediaType.VIDEO.value,
@@ -139,29 +158,8 @@ class GalleryRepository(BaseRepository):
         for index, gallery in enumerate(galleries):
             gallery.project_position = index
 
-    async def _get_project_galleries_for_update(
-        self,
-        project_id: uuid.UUID,
-        owner_id: uuid.UUID,
-    ) -> list[Gallery]:
-        stmt = (
-            select(Gallery)
-            .where(
-                Gallery.project_id == project_id,
-                Gallery.owner_id == owner_id,
-                Gallery.is_deleted.is_(False),
-            )
-            .order_by(Gallery.project_position.asc(), Gallery.created_at.asc(), Gallery.id.asc())
-            .with_for_update()
-        )
-        galleries = list((await self.db.execute(stmt)).scalars().all())
-        # A gallery can be created in an empty project, where no gallery row
-        # protects membership against a concurrent project deletion.
-        project = select(Project.id).where(Project.id == project_id, Project.owner_id == owner_id, Project.is_deleted.is_(False)).with_for_update(read=True)
-        if await self.db.scalar(project) is None:
-            await self.db.rollback()
-            raise ProjectDeletedError
-        return galleries
+    async def _get_project_galleries_for_update(self, project_id: uuid.UUID, owner_id: uuid.UUID) -> list[Gallery]:
+        return await lock_project_galleries(self.db, owner_id, {project_id})
 
     async def reorder_project_galleries(
         self,
@@ -306,15 +304,25 @@ class GalleryRepository(BaseRepository):
         title_font: TitleFont | None = None,
         title_position: TitlePosition | None = None,
     ) -> Gallery | None:
-        gallery = await self.get_gallery_by_id_and_owner(gallery_id, owner_id)
-        if not gallery:
+        gallery = await self.db.scalar(select(Gallery).where(Gallery.id == gallery_id, Gallery.owner_id == owner_id, Gallery.is_deleted.is_(False)).execution_options(populate_existing=True))
+        if gallery is None:
+            await self._finish_read(None)
             return None
 
         active_fields = fields_set or set()
+        if active_fields & {"project_id", "project_position"}:
+            source_project_id = gallery.project_id
+            target_project_id = project_id if "project_id" in active_fields else source_project_id
+            projects = {pid for pid in (source_project_id, target_project_id) if pid is not None}
+            memberships = await lock_project_galleries(self.db, owner_id, projects, gallery_id=gallery_id)
+            if gallery not in memberships or gallery.project_id != source_project_id:
+                await self._finish_read(None)
+                return None
         if "cover_photo_id" in active_fields and cover_photo_id is not None:
             valid_cover_photo_id = (await self.db.execute(select(Photo.id).where(*self._build_cover_photo_filters(gallery_id, cover_photo_id)))).scalar_one_or_none()
             if valid_cover_photo_id is None:
-                return await self._finish_read(None)
+                await self._finish_read(None)
+                return None
 
         updated = False
         if name is not None:
@@ -323,37 +331,17 @@ class GalleryRepository(BaseRepository):
         if shooting_date is not None:
             gallery.shooting_date = shooting_date
             updated = True
-        if "project_id" in active_fields:
-            source_project_id = gallery.project_id
-            target_project_id = project_id
-
-            if source_project_id == target_project_id and "project_position" not in active_fields:
-                gallery.project_id = target_project_id
-                updated = True
-            else:
-                if source_project_id and source_project_id != target_project_id:
-                    source_galleries = await self._get_project_galleries_for_update(source_project_id, owner_id)
-                    self._reindex_project_galleries([entry for entry in source_galleries if entry.id != gallery.id])
-
-                gallery.project_id = target_project_id
-                if target_project_id is None:
-                    gallery.project_position = 0
-                else:
-                    target_galleries = await self._get_project_galleries_for_update(target_project_id, owner_id)
-                    target_galleries = [entry for entry in target_galleries if entry.id != gallery.id]
-                    insert_index = self._bound_project_index(
-                        project_position if "project_position" in active_fields else None,
-                        len(target_galleries),
-                    )
-                    target_galleries.insert(insert_index, gallery)
-                    self._reindex_project_galleries(target_galleries)
-                updated = True
-        elif "project_position" in active_fields and project_position is not None and gallery.project_id is not None:
-            target_galleries = await self._get_project_galleries_for_update(gallery.project_id, owner_id)
-            target_galleries = [entry for entry in target_galleries if entry.id != gallery.id]
-            insert_index = self._bound_project_index(project_position, len(target_galleries))
-            target_galleries.insert(insert_index, gallery)
-            self._reindex_project_galleries(target_galleries)
+        if active_fields & {"project_id", "project_position"}:
+            if source_project_id != target_project_id and source_project_id is not None:
+                self._reindex_project_galleries([entry for entry in memberships if entry.project_id == source_project_id and entry.id != gallery_id])
+            gallery.project_id = target_project_id
+            if target_project_id is None:
+                gallery.project_position = 0
+            elif source_project_id != target_project_id or project_position is not None:
+                target_galleries = [entry for entry in memberships if entry.project_id == target_project_id and entry.id != gallery_id]
+                insert_index = self._bound_project_index(project_position, len(target_galleries))
+                target_galleries.insert(insert_index, gallery)
+                self._reindex_project_galleries(target_galleries)
             updated = True
         if project_visibility is not None:
             gallery.project_visibility = project_visibility.value
@@ -648,7 +636,7 @@ class GalleryRepository(BaseRepository):
     async def lock_upload_photos(self, gallery_id: uuid.UUID, photo_ids: list[uuid.UUID]) -> dict[uuid.UUID, Photo]:
         if not photo_ids:
             return {}
-        stmt = select(Photo).where(Photo.gallery_id == gallery_id, Photo.id.in_(photo_ids)).order_by(Photo.id).with_for_update()
+        stmt = select(Photo).where(Photo.gallery_id == gallery_id, Photo.id.in_(photo_ids)).order_by(Photo.id).with_for_update().execution_options(populate_existing=True)
         return {photo.id: photo for photo in (await self.db.scalars(stmt)).all()}
 
     async def get_upload_intents(self, gallery_id: uuid.UUID, keys: list[uuid.UUID]) -> dict[uuid.UUID, PhotoUploadIntent]:

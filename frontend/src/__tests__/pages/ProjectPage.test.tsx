@@ -12,6 +12,7 @@ import { PENDING_ACTION_KEY } from '../../features/commands/commandActions';
 import { changeLocale } from '../../i18n';
 import { toast } from 'sonner';
 import { ApiError } from '../../lib/errorHandling';
+import { UploadWorkspaceContext } from '../../components/upload/UploadWorkspace';
 
 vi.mock('../../components/project-page/ProjectOverview', async (importOriginal) => {
   const actual =
@@ -402,6 +403,22 @@ describe('ProjectPage', () => {
       '/share/current',
     );
     expect(screen.getByText('1 active project link')).toBeInTheDocument();
+  });
+
+  it('blocks the folder picker and gallery creation while an upload owns the workspace', async () => {
+    Object.defineProperty(HTMLInputElement.prototype, 'webkitdirectory', { configurable: true, value: '' });
+    try {
+      render(<UploadWorkspaceContext.Provider value={{ canStage: false, busy: true, visible: false, stage: vi.fn(), restore: vi.fn(), subscribe: () => () => {} }}>
+        <MemoryRouter initialEntries={['/projects/project-1']}><Routes><Route path="/projects/:id" element={<ProjectPage />} /></Routes></MemoryRouter>
+      </UploadWorkspaceContext.Provider>);
+      await userEvent.click(await screen.findByRole('button', { name: 'Project options' }));
+      const input = screen.getByLabelText('Choose a folder to upload into a new gallery');
+      const click = vi.spyOn(input, 'click');
+      await userEvent.click(screen.getByRole('button', { name: 'Upload folder' }));
+      expect(click).not.toHaveBeenCalled();
+      fireEvent.change(input, { target: { files: [new File(['image'], 'photo.jpg', { type: 'image/jpeg' })] } });
+      expect(projectService.createProjectGallery).not.toHaveBeenCalled();
+    } finally { Reflect.deleteProperty(HTMLInputElement.prototype, 'webkitdirectory'); }
   });
 
   it('uploads a folder into a new gallery when the project already has galleries', async () => {

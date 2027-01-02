@@ -68,7 +68,6 @@ def create_celery_app(settings: CelerySettings | None = None) -> Celery:
         "recover-upload-dispatch-every-15-seconds": {
             "task": "recover_upload_dispatch",
             "schedule": 15.0,
-            "options": {"expires": 15},
         },
         "cleanup-deleted-accounts-every-minute": {
             "task": "cleanup_deleted_accounts",

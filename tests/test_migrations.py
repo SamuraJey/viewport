@@ -56,14 +56,27 @@ def test_alembic_upgrade_and_downgrade(postgres_container) -> None:
             owner, gallery = uuid.uuid4(), uuid.uuid4()
             connection.execute(text("INSERT INTO users (id, email, password_hash, created_at) VALUES (:owner, 'upload-migration@example.com', 'unused', now())"), {"owner": owner})
             connection.execute(text("INSERT INTO galleries (id, owner_id, name, created_at) VALUES (:gallery, :owner, 'Uploads', now())"), {"gallery": gallery, "owner": owner})
-            connection.execute(text("""
+            connection.execute(
+                text("""
                 INSERT INTO photos (id, gallery_id, object_key, thumbnail_object_key, display_name, file_size, uploaded_at, status, media_type, processing_attempt)
                 VALUES (gen_random_uuid(), :gallery, 'old.mp4', 'old.mp4', 'old.mp4', 1, now(), 4, 'video', NULL),
                        (gen_random_uuid(), :gallery, 'admin.jpg', 'admin.jpg', 'admin.jpg', 1, now(), 4, 'image', gen_random_uuid()),
                        (gen_random_uuid(), :gallery, 'pending.jpg', 'pending.jpg', 'pending.jpg', 1, now(), 1, 'image', NULL)
-            """), {"gallery": gallery})
+            """),
+                {"gallery": gallery},
+            )
+            connection.commit()
+            command.upgrade(config, "59e2f7240ebb")
+            missing, queued = uuid.uuid4(), uuid.uuid4()
+            connection.execute(
+                text("INSERT INTO galleries (id, owner_id, name, created_at, is_deleted) VALUES (:missing, :owner, 'Missing', now(), true), (:queued, :owner, 'Queued', now(), true)"),
+                {"owner": owner, "missing": missing, "queued": queued},
+            )
+            connection.execute(text("INSERT INTO account_cleanup (gallery_id, due_at, final_pass) VALUES (:queued, '2030-01-01 UTC', true)"), {"queued": queued})
             connection.commit()
             command.upgrade(config, "head")
+            jobs = connection.execute(text("SELECT gallery_id, final_pass, due_at <= now() FROM account_cleanup")).all()
+            assert set(jobs) == {(missing, False, True), (queued, True, False)}
             marked = connection.scalars(text("SELECT display_name FROM photos WHERE upload_dispatch_at IS NOT NULL")).all()
             assert marked == ["old.mp4"]
 

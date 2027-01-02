@@ -25,8 +25,9 @@ import {
   getUploadContentType,
 } from '../constants/upload';
 import { uploadOwnerPhotos, resetUploadIntent } from './ownerPhotoUpload';
-import { abortMultipartUpload, completeMultipartUpload } from './uploadMultipart';
+import { abortMultipartUpload, completeMultipartUpload, settleMultipartDiscard } from './uploadMultipart';
 import { confirmUploadDecisions, MAX_CONFIRM_ITEMS, UNVERIFIED_CONFIRMATION } from './uploadConfirmation';
+import { uploadTransportService } from './uploadTransportService';
 
 const DOWNLOAD_TARGET_NAME = 'viewport-browser-download';
 
@@ -363,7 +364,7 @@ const retryFailedUploads = async (
   for (const file of files) {
     // Legacy in-memory intents have no idempotency key. Never reuse stale PUT
     // URLs on manual retry; a transferred file still keeps its confirmation ID.
-    if (!file.transferred && !file.accepted && (!file.client_upload_id || isVideoFile(file.file))) {
+    if (!file.transferred && !file.accepted && !file.client_upload_id && !file.upload_id) {
       resetUploadIntent(file);
     }
     file.presigned_expires_at = undefined;
@@ -373,21 +374,52 @@ const retryFailedUploads = async (
 
 const discardUploadSession = async (
   galleryId: string,
-  files: readonly { photo_id?: string; accepted?: boolean; transferred?: boolean; type: string; name: string }[],
+  files: readonly (Pick<UploadPreparedFile, 'photo_id' | 'accepted' | 'transferred' | 'upload_mode' | 'upload_id' | 'parts_etags' | 'client_upload_id' | 'presignPending'> & {
+    type: string; name: string; filename?: string; size?: number;
+  })[],
 ): Promise<void> => {
   if (isDemoModeEnabled()) return;
 
   const accepted = new Set(files.flatMap((file) => file.accepted && file.photo_id ? [file.photo_id] : []));
   const decisions = new Map<string, { id: string; success: boolean }>();
+  const multipart = new Map<string, { uploadId: string; parts?: UploadPreparedFile['parts_etags'] | null }>();
+  const pendingPresigns: { filename: string; file_size: number; content_type: string; client_upload_id: string }[] = [];
+  let unresolved = false;
   for (const file of files) {
     const id = file.photo_id;
-    if (!id || accepted.has(id) || !SUPPORTED_IMAGE_TYPES.includes(getUploadContentType(file))) continue;
+    if (file.accepted || (id && accepted.has(id))) continue;
+    if (file.upload_mode === 'multipart' || SUPPORTED_VIDEO_TYPES.includes(getUploadContentType(file))) {
+      if (id && file.upload_id && (!multipart.has(id) || file.transferred)) {
+        multipart.set(id, { uploadId: file.upload_id, parts: file.transferred ? (file.parts_etags?.length ? file.parts_etags : null) : undefined });
+      }
+      continue;
+    }
+    if (!SUPPORTED_IMAGE_TYPES.includes(getUploadContentType(file))) continue;
+    if (!id) {
+      if (file.presignPending && file.client_upload_id && file.filename && file.size !== undefined) {
+        pendingPresigns.push({ filename: file.filename, file_size: file.size, content_type: getUploadContentType(file), client_upload_id: file.client_upload_id });
+      } else if (file.presignPending) unresolved = true;
+      continue;
+    }
     // Prefer confirmation if more than one checkpoint describes the same ID.
     if (!decisions.get(id)?.success) decisions.set(id, { id, success: !!file.transferred });
   }
 
+  for (let start = 0; start < pendingPresigns.length; start += 50) {
+    const batch = pendingPresigns.slice(start, start + 50);
+    try {
+      const items = await uploadTransportService.presign(galleryId, { files: batch, replay_only: true });
+      for (const [index] of batch.entries()) {
+        const item = items[index];
+        if (item?.success && item.photo_id) {
+          if (!item.accepted && !accepted.has(item.photo_id) && !decisions.has(item.photo_id)) decisions.set(item.photo_id, { id: item.photo_id, success: false });
+        } else if (item?.error !== 'Upload intent is no longer available') unresolved = true;
+      }
+    } catch {
+      unresolved = true;
+    }
+  }
   const items = [...decisions.values()];
-  let unresolved = false;
   for (let start = 0; start < items.length; start += MAX_CONFIRM_ITEMS) {
     const remaining = await confirmUploadDecisions(
       galleryId,
@@ -395,6 +427,13 @@ const discardUploadSession = async (
       (_, reply) => reply.success || reply.error === 'not_found' || reply.error === 'upload_failed',
     );
     if (remaining.length) unresolved = true;
+  }
+  for (const [photoId, { uploadId, parts }] of multipart) {
+    try {
+      await settleMultipartDiscard(galleryId, photoId, uploadId, parts);
+    } catch {
+      unresolved = true;
+    }
   }
   if (unresolved) throw new Error(UNVERIFIED_CONFIRMATION);
 };

@@ -20,6 +20,7 @@ export interface DemoGalleryState extends DemoSelectionState {
   gallery: Gallery;
   photos: (GalleryPhoto & {
     rotation_original?: Pick<GalleryPhoto, 'url' | 'thumbnail_url' | 'width' | 'height'>;
+    client_upload_id?: string;
   })[];
   shareLinks: ShareLink[];
 }
@@ -71,14 +72,16 @@ export class DemoSession {
   private reset = false;
   private readonly generation = readGeneration();
 
-  private write(key: string, value: unknown): void {
-    if (this.reset || this.generation === undefined) return;
+  private write(key: string, value: unknown): boolean {
+    if (this.reset || this.generation === undefined) return false;
     try {
       const serialized = JSON.stringify(value);
       // Another tab can reset and reopen the demo while an upload is in flight.
-      if (readGeneration() === this.generation) window.localStorage.setItem(key, serialized);
+      if (readGeneration() !== this.generation) return false;
+      window.localStorage.setItem(key, serialized);
+      return true;
     } catch {
-      // Ignore storage write failures.
+      return false;
     }
   }
 
@@ -115,8 +118,8 @@ export class DemoSession {
     }
   }
 
-  save(state: DemoPersistedState): void {
-    if (isDemoModeEnabled()) this.write(DEMO_STATE_STORAGE_KEY, state);
+  save(state: DemoPersistedState): boolean {
+    return isDemoModeEnabled() && this.write(DEMO_STATE_STORAGE_KEY, state);
   }
 
   getActiveSelectionToken(shareId: string): string | undefined {

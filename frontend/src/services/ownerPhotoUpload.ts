@@ -1,15 +1,17 @@
 import { MAX_CONCURRENT_FILE_UPLOADS, VIDEO_PART_SIZE, getUploadContentType, isVideoUploadFile } from '../constants/upload';
-import { api } from '../lib/api';
+import { newUuid } from '../lib/uuid';
 import type {
-  BatchPresignedUploadsRequest, BatchPresignedUploadsResponse,
+  BatchPresignedUploadsRequest,
   PhotoUploadProgress, PhotoUploadResponse, PhotoUploadResult, UploadControl, UploadFileProgress, UploadPreparedFile,
 } from '../types';
-import { abortMultipartUpload, completeMultipartUpload, uploadMultipartToS3 } from './uploadMultipart';
+import { abortMultipartUpload, completeMultipartUpload, multipartState, resumeMultipartUpload, settleMultipartDiscard, uploadMultipartToS3 } from './uploadMultipart';
 import {
   isTransientUploadStatus, PutError, putImage, retryDelay, uploadCancelled, uploadStatus,
   waitForUploadDelay, waitForUploadOnline, waitForUploadResume,
 } from './uploadRequests';
 import { confirmUploadDecisions, MAX_CONFIRM_ITEMS, UNVERIFIED_CONFIRMATION } from './uploadConfirmation';
+import { uploadTransportService } from './uploadTransportService';
+import type { UploadPresignItem } from './uploadTransportService';
 
 const BUFFER_LIMIT = 50;
 const REFILL_FLOOR = 12;
@@ -23,14 +25,15 @@ const CONFIRM_BACKLOG_LIMIT = MAX_CONFIRM_ITEMS;
 const STALE_INTENT = 'Upload intent is no longer available';
 const QUOTA_EXCEEDED = 'quota_exceeded';
 
-type Item = BatchPresignedUploadsResponse['items'][number];
-type Job = { file: UploadPreparedFile; bytes: number; result?: PhotoUploadResult; staleRetried?: boolean };
+type Item = UploadPresignItem;
+type Job = { file: UploadPreparedFile; bytes: number; result?: PhotoUploadResult; staleRetried?: boolean; replayable?: boolean; keepReservation?: boolean; completionCheckpoint?: Promise<void> };
 type Confirmation = { job: Job; id: string; success: boolean };
 const DEFAULT_TRANSFER_MS = 500;
 type Refresh = { job: Job; apply: (item: Item) => void; reject: (error: unknown) => void; signal?: AbortSignal; lease: boolean };
 
 export const resetUploadIntent = (file: UploadPreparedFile) => {
   file.client_upload_id = undefined;
+  file.presignPending = undefined;
   file.photo_id = undefined;
   file.transferred = undefined;
   file.accepted = undefined;
@@ -62,10 +65,13 @@ export const uploadOwnerPhotos = async (
   signal?: AbortSignal,
   control?: UploadControl,
 ): Promise<PhotoUploadResponse> => {
-  const root = `/galleries/${galleryId}/photos`;
-  const jobs: Job[] = files.map((file) => ({ file, bytes: 0 }));
+  const jobs: Job[] = files.map((file) => ({ file, bytes: 0, replayable: !!(file.photo_id || file.presignPending) }));
   const total = files.reduce((sum, file) => sum + file.file.size, 0);
+  let remainingBytes = total;
+  const checkpoint = (file: UploadPreparedFile) => control?.onCheckpoint?.([file]);
+  const checkpointForCompletion = (job: Job) => job.completionCheckpoint ??= Promise.resolve(checkpoint(job.file));
   let transferredBytes = 0;
+  let multipartControls = 0;
   let networkTransfers = 0;
   let networkStarted = 0;
   let networkMs = 0;
@@ -101,7 +107,9 @@ export const uploadOwnerPhotos = async (
       loaded, total, percentage: total ? Math.round(100 * loaded / total) : 0,
       currentFile, successCount: confirmedFiles, failedCount: failedFiles,
       files: snapshot, changedFilenames, transferredFiles, confirmedFiles,
-      bytesPerSecond, etaSeconds: bytesPerSecond ? Math.ceil((total - loaded) / bytesPerSecond) : 0,
+      remainingBytes,
+      bytesPerSecond,
+      etaSeconds: remainingBytes === 0 ? 0 : bytesPerSecond ? Math.ceil(remainingBytes / bytesPerSecond) : undefined,
       idleWorkerMs: idleWorkerMs + (idleSince === undefined ? 0 : (lastEmit - idleSince) * idleSlots),
     });
   };
@@ -114,6 +122,7 @@ export const uploadOwnerPhotos = async (
     // Count useful bytes once, even when the same body is retried.
     if (bytes <= job.bytes) return;
     loaded += bytes - job.bytes;
+    remainingBytes -= bytes - job.bytes;
     if (!restored) transferredBytes += bytes - job.bytes;
     job.bytes = bytes;
   };
@@ -124,14 +133,20 @@ export const uploadOwnerPhotos = async (
     report(job, 'confirming');
   };
   const finish = (job: Job, error?: string, retryable?: boolean) => {
+    if (error === undefined && !job.file.accepted) {
+      job.file.accepted = true;
+      job.file.transferred = true;
+      checkpoint(job.file);
+      control?.onAccepted?.(job.file);
+    }
     if (job.result) return;
     const filename = job.file.filename;
     job.result = { filename, original_filename: filename, success: error === undefined, ...(error !== undefined ? { error } : {}), ...(retryable === undefined ? {} : { retryable }) };
     if (error === undefined) {
-      job.file.accepted = true;
       confirmedFiles++;
     } else {
       failedFiles++;
+      remainingBytes -= job.file.file.size - job.bytes;
     }
     report(job, error === undefined ? 'success' : 'failed', error);
   };
@@ -155,11 +170,14 @@ export const uploadOwnerPhotos = async (
       const submitted = pending.length;
       emit(true);
       const unresolved = await confirmUploadDecisions(galleryId, pending, ({ job, id, success }, reply) => {
-        if (job.file.photo_id === id && !reply.success) resetUploadIntent(job.file);
+        if (job.file.photo_id === id && !reply.success) {
+          resetUploadIntent(job.file);
+          checkpoint(job.file);
+        }
         if (!success && job.result) report(job, 'failed', job.result.error);
         if (success) finish(job, reply.success ? undefined : reply.error || 'Upload confirmation rejected');
-        else if (reply.success && !job.result && job.file.photo_id === id) {
-          transfer(job, true);
+        else if (reply.success && job.file.photo_id === id) {
+          if (!job.result) transfer(job, true);
           finish(job);
         }
         return true;
@@ -197,32 +215,60 @@ export const uploadOwnerPhotos = async (
   };
 
   const releasing = new Set<string>();
+  let detached = 0;
   const cleanup = (job: Job) => {
     const file = job.file;
     const id = file.photo_id;
-    if (!id || file.accepted || file.transferred || releasing.has(id)) return;
+    if (!id || file.accepted || releasing.has(id) || (file.transferred && file.upload_mode !== 'multipart')) return;
     releasing.add(id);
     if (file.upload_mode === 'multipart' && file.upload_id) {
-      return abortMultipartUpload(galleryId, id, file.upload_id).then(() => {
-        if (file.photo_id === id) resetUploadIntent(file);
-      }, () => undefined);
+      const uploadId = file.upload_id;
+      detached++;
+      const settlement = file.transferred
+        ? Promise.resolve().then(() => checkpointForCompletion(job)).then(() => settleMultipartDiscard(galleryId, id, uploadId, file.parts_etags?.length ? file.parts_etags : null))
+        : abortMultipartUpload(galleryId, id, uploadId).then(() => 'released' as const, (error) => {
+            const status = uploadStatus(error);
+            if (status === 404 || status === 410) return 'released' as const;
+            return settleMultipartDiscard(galleryId, id, uploadId);
+          });
+      void settlement.then((outcome) => {
+        if (file.photo_id !== id) return;
+        if (outcome === 'accepted') finish(job);
+        else {
+          resetUploadIntent(file);
+          checkpoint(file);
+        }
+      }, () => undefined).finally(() => {
+        detached--;
+        checkDone();
+      });
+      return;
     }
     queueConfirm(job, false);
   };
   const applyPresign = (job: Job, item: Item) => {
     const { file } = job;
+    if (file.presignPending && !item.success && !job.replayable) {
+      file.presignPending = undefined;
+      checkpoint(file);
+    }
     if (!item.success) {
-      if (item.error === STALE_INTENT && !job.staleRetried && !signal?.aborted) {
-        job.staleRetried = true;
+      if (item.error === STALE_INTENT) {
         resetUploadIntent(file);
-        return;
+        job.replayable = false;
+        checkpoint(file);
+        if (!job.staleRetried && !signal?.aborted && !quotaBlocked) {
+          job.staleRetried = true;
+          return;
+        }
+        if (quotaBlocked) throw new Error(QUOTA_EXCEEDED);
       }
-      // A per-file refusal is definitive, unlike a missing/lost response.
-      if (!file.photo_id) resetUploadIntent(file);
+      job.keepReservation = true;
       throw new Error(item.error || 'File rejected by server');
     }
     if (!item.photo_id) throw new Error('Server returned no upload data');
     file.photo_id = item.photo_id;
+    file.presignPending = undefined;
     file.upload_mode = item.upload_mode ?? 'single';
     if (item.accepted) {
       transfer(job, true);
@@ -234,7 +280,8 @@ export const uploadOwnerPhotos = async (
     file.presigned_urls = item.presigned_urls ?? undefined;
     file.expected_total_size = item.expected_total_size ?? undefined;
     file.presigned_data = item.presigned_data ?? undefined;
-    file.presigned_expires_at = Date.now() + (item.expires_in ? item.expires_in * 1000 : URL_TTL_MS);
+    file.presigned_expires_at = Date.now() + (item.expires_in == null ? URL_TTL_MS : item.expires_in * 1000);
+    checkpoint(file);
     if (!file.presigned_data && !file.presigned_urls?.length) throw new Error('Server returned no upload data');
   };
 
@@ -247,44 +294,82 @@ export const uploadOwnerPhotos = async (
   let quotaBlocked = false;
   let signing = false;
   let active = 0;
+  let checkpointing = 0;
   let slots = MAX_CONCURRENT_FILE_UPLOADS;
   let stableTransfers = 0;
   let signMs = 0;
   let transferMs = 0;
   let waiting = false;
   let resolveDone!: () => void;
+  let settled = false;
   // Keep the ES2022 browser target (Promise.withResolvers is ES2024).
   const done = new Promise<void>((resolve) => { resolveDone = resolve; });
 
   const checkDone = () => {
-    if (active || (!signal?.aborted && (signing || ready.length || nextUnsigned < unsigned.length || nextRestored < restoredConfirmations.length))) return;
+    if (signal?.aborted ? active !== multipartControls : active || signing || ready.length || nextUnsigned < unsigned.length || nextRestored < restoredConfirmations.length) return;
     draining = true;
     scheduleConfirm();
     // Cancelling must not wait on blocked API calls; their cleanup continues.
     if (signal?.aborted || (!confirming && !confirmations.length)) resolveDone();
+    if (!settled && !active && !signing && !confirming && !confirmations.length && !detached && nextRestored === restoredConfirmations.length) {
+      settled = true;
+      control?.onSettled?.();
+    }
   };
 
-  const requestPresigns = async (batch: Job[], video: boolean, lease: boolean) => {
-    const request: BatchPresignedUploadsRequest = { files: batch.map((job) => {
+  const multipartControl = async <T>(request: () => Promise<T>): Promise<T> => {
+    multipartControls++;
+    try {
+      const response = request();
+      if (signal?.aborted) checkDone();
+      return await response;
+    } finally {
+      multipartControls--;
+    }
+  };
+
+  const requestPresigns = async (batch: Job[], video: boolean, lease: boolean, replayOnly = false) => {
+    const assigned: UploadPreparedFile[] = [];
+    const request: BatchPresignedUploadsRequest = { ...(replayOnly ? { replay_only: true } : {}), files: batch.map((job) => {
       const { file } = job;
       if (!video && !file.client_upload_id) {
-        file.client_upload_id = crypto.randomUUID();
+        file.client_upload_id = newUuid();
+        if (control?.onCheckpoint) assigned.push(file);
         report(job, 'queued');
       }
       return { filename: file.filename, file_size: file.file.size, content_type: getUploadContentType(file.file),
         ...(video ? {} : { client_upload_id: file.client_upload_id }) };
     }) };
+    if (assigned.length) control?.onCheckpoint?.(assigned);
     emit(true);
     for (let attempt = 0; ; attempt++) {
       if (lease) await waitForUploadOnline(control, signal);
       else await waitForUploadResume(control, signal);
+      const dispatched: UploadPreparedFile[] = [];
+      if (!video && !replayOnly) for (const { file } of batch) {
+        if (!file.photo_id && !file.presignPending) {
+          file.presignPending = true;
+          if (control?.onCheckpoint) dispatched.push(file);
+        }
+      }
+      if (dispatched.length) control?.onCheckpoint?.(dispatched);
       try {
         // Do not abandon a response on cancellation: it may contain reservations to release.
-        const { data } = await api.post<BatchPresignedUploadsResponse>(`${root}/batch-presigned`, request, { signal: undefined });
-        return data.items;
+        const items = await uploadTransportService.presign(galleryId, request);
+        if (!video) for (const [index, job] of batch.entries()) {
+          if (!items[index] || items[index].success) job.replayable = true;
+        }
+        return items;
       } catch (error) {
         const status = uploadStatus(error);
+        if (!isTransientUploadStatus(status)) for (const job of batch) {
+          if (!job.replayable && job.file.presignPending) {
+            job.file.presignPending = undefined;
+            checkpoint(job.file);
+          }
+        }
         if (status === 507) quotaBlocked = true;
+        else if (!video && isTransientUploadStatus(status)) for (const job of batch) job.replayable = true;
         // Videos have no idempotency key and must not be blindly re-presigned.
         if (signal?.aborted || video || !isTransientUploadStatus(status)) throw error;
         if (lease ? control?.offline?.() : control?.paused()) attempt--;
@@ -311,9 +396,10 @@ export const uploadOwnerPhotos = async (
 
   const runPresign = async (batch: Job[], video: boolean, renewals: Refresh[]) => {
     signing = true;
+    const replayOnly = quotaBlocked;
     const begin = Date.now();
     try {
-      const items = await requestPresigns(batch, video, renewals.length > 0 && renewals.every(({ lease }) => lease));
+      const items = await requestPresigns(batch, video, renewals.length > 0 && renewals.every(({ lease }) => lease), replayOnly);
       const latency = Date.now() - begin;
       signMs = signMs ? signMs * 0.75 + latency * 0.25 : latency;
       for (const [index, job] of batch.entries()) {
@@ -338,15 +424,22 @@ export const uploadOwnerPhotos = async (
         } catch (error) {
           if (renewal) renewal.reject(error);
           else {
-            cleanup(job);
+            if (signal?.aborted || !job.keepReservation) cleanup(job);
             if (!signal?.aborted) finish(job, message(error, 'Failed to get presigned URL'));
           }
         }
       }
     } catch (error) {
-      for (const renewal of renewals) renewal.reject(error);
+      if (uploadStatus(error) === 507 && !replayOnly && renewals.length && !signal?.aborted) {
+        refreshes.unshift(...renewals);
+      } else for (const renewal of renewals) renewal.reject(error);
       if (!renewals.length && !signal?.aborted) {
-        for (const job of batch) finish(job, message(error, 'Failed to get presigned URL'));
+        if (uploadStatus(error) === 507 && !video && !replayOnly) {
+          for (const job of batch) {
+            if (job.replayable) unsigned.push(job);
+            else finish(job, QUOTA_EXCEEDED);
+          }
+        } else for (const job of batch) finish(job, message(error, 'Failed to get presigned URL'));
       }
     } finally {
       signing = false;
@@ -360,6 +453,7 @@ export const uploadOwnerPhotos = async (
     for (let attempt = 0; ; attempt++) {
       await waitForUploadResume(control, signal);
       if (!hasFreshUrl(file)) {
+        job.keepReservation = true;
         await refresh(job, (item) => {
           applyPresign(job, item);
           if (signal?.aborted) cleanup(job);
@@ -370,6 +464,7 @@ export const uploadOwnerPhotos = async (
         await waitForUploadResume(control, signal);
         if (!hasFreshUrl(file)) continue;
       }
+      job.keepReservation = false;
       const attemptController = new AbortController();
       const abort = () => attemptController.abort();
       signal?.addEventListener('abort', abort, { once: true });
@@ -379,7 +474,8 @@ export const uploadOwnerPhotos = async (
         leaseTimer = window.setTimeout(() => {
           void waitForUploadOnline(control, attemptController.signal).then(() => refresh(job, (item) => {
             if (attemptController.signal.aborted) {
-              if (item.photo_id && item.photo_id !== file.photo_id && !item.accepted) {
+              if (item.accepted && item.photo_id === file.photo_id) finish(job);
+              else if (item.photo_id && item.photo_id !== file.photo_id && !item.accepted) {
                 cleanup({ bytes: 0, file: { file: file.file, filename: file.filename, photo_id: item.photo_id } });
               }
               return;
@@ -391,7 +487,7 @@ export const uploadOwnerPhotos = async (
           }, attemptController.signal, true)).then(() => {
             if (!attemptController.signal.aborted) renewLease();
           }, () => {
-            if (!attemptController.signal.aborted && !quotaBlocked) renewLease(30_000);
+            if (!attemptController.signal.aborted) renewLease(30_000);
           });
         }, delay);
       };
@@ -431,34 +527,80 @@ export const uploadOwnerPhotos = async (
     report(job, 'uploading');
     emit();
     try {
-      if (file.upload_mode === 'multipart') {
-        if (file.transferred) transfer(job, true);
-        else {
-          await waitForUploadResume(control, signal);
-          if (!hasFreshUrl(file)) {
-            // Multipart signing is not idempotent. Only sign again after the
-            // previous part upload and its reservation have been released.
-            await cleanup(job);
-            if (signal?.aborted) return;
-            if (file.photo_id) throw new Error('Multipart upload URL expired');
-            unsigned.push(job);
-            report(job, 'queued');
+      if (file.upload_mode === 'multipart' && file.photo_id && file.upload_id) {
+        const photoId = file.photo_id;
+        const uploadId = file.upload_id;
+        let refreshRequest: Promise<void> | undefined;
+        const ensureUrls = async (expiredUrl?: string, index = 0): Promise<void> => {
+          if (job.result || (hasFreshUrl(file) && (!expiredUrl || file.presigned_urls?.[index] !== expiredUrl))) return;
+          refreshRequest ??= multipartControl(() => resumeMultipartUpload(galleryId, photoId, uploadId, signal, control))
+            .then((item) => {
+              if (item.photo_id !== photoId || (!item.accepted && item.upload_id !== uploadId)) throw new Error('Multipart reservation changed during resume');
+              applyPresign(job, item);
+            })
+            .finally(() => { refreshRequest = undefined; });
+          await refreshRequest;
+        };
+        if (file.transferred && file.parts_etags?.length) {
+          transfer(job, true);
+          const state = await multipartControl(() => multipartState(galleryId, photoId, signal));
+          if (state === 'accepted') { finish(job); return; }
+          if (state === 'failed') {
+            resetUploadIntent(file);
+            checkpoint(file);
+            finish(job, 'Multipart upload no longer available');
             return;
           }
-          file.parts_etags = await uploadMultipartToS3(file.presigned_urls!, file.file, file.part_size ?? VIDEO_PART_SIZE, (bytes) => {
+        } else {
+          await ensureUrls();
+          if (job.result) return;
+          const partSize = file.part_size ?? VIDEO_PART_SIZE;
+          const parts = file.parts_etags ??= [];
+          setBytes(job, parts.reduce((sum, { PartNumber }) => sum + Math.min(partSize, file.file.size - (PartNumber - 1) * partSize), 0), true);
+          await uploadMultipartToS3(async (index, expiredUrl) => {
+            for (;;) {
+              await ensureUrls(expiredUrl, index);
+              if (job.result) throw uploadCancelled();
+              await waitForUploadResume(control, signal);
+              if (hasFreshUrl(file)) return file.presigned_urls![index];
+            }
+          }, file.file, partSize, parts, (part, bytes) => {
+            parts.push(part);
             setBytes(job, bytes);
-            report(job, 'uploading');
-            emit();
+            if (parts.length < Math.ceil(file.file.size / partSize)) {
+              checkpoint(file);
+              report(job, 'uploading');
+              emit();
+            }
           }, signal, control, trackNetwork);
           transfer(job);
-          emit(true);
         }
-        await completeMultipartUpload(galleryId, file.photo_id!, file.upload_id!, file.parts_etags!, signal, control);
+        // A reload after /complete must be able to reconcile this exact reservation.
+        // Wait only for this video's checkpoint, leaving transfer slots available.
+        try {
+          await multipartControl(async () => {
+            checkpointing++;
+            try {
+              const written = checkpointForCompletion(job);
+              emit();
+              pump();
+              await written;
+            } finally {
+              checkpointing--;
+            }
+          });
+        } catch {
+          if (!signal?.aborted) finish(job, 'Could not save upload checkpoint');
+          return;
+        }
+        const parts = file.parts_etags!.slice().sort((a, b) => a.PartNumber - b.PartNumber);
+        await multipartControl(() => completeMultipartUpload(galleryId, photoId, uploadId, parts, signal, control));
         finish(job);
       } else {
         await processImage(job);
         if (!job.result) {
           transfer(job);
+          checkpoint(file);
           queueConfirm(job, true);
           emit(jobs.length <= 20);
         }
@@ -468,14 +610,19 @@ export const uploadOwnerPhotos = async (
       if (++stableTransfers >= 4 && slots < MAX_CONCURRENT_FILE_UPLOADS) { slots++; stableTransfers = 0; }
     } catch (error) {
       const status = uploadStatus(error);
-      if (signal?.aborted && file.upload_mode === 'multipart' && file.transferred) {
-        // Cancellation may interrupt completion even after the server commits it.
-        // Abort is safe server-side only while the row is still pending.
-        file.transferred = undefined;
-      }
-      if (file.upload_mode === 'multipart' && (status === 404 || status === 409)) resetUploadIntent(file);
-      const release = cleanup(job);
-      if (!signal?.aborted && release) await release;
+      if (job.result) return;
+      if (file.upload_mode === 'multipart') {
+        if (status === 404 || status === 410) {
+          const transferred = file.transferred;
+          resetUploadIntent(file);
+          checkpoint(file);
+          if (!transferred && !job.staleRetried && !signal?.aborted) {
+            job.staleRetried = true;
+            unsigned.push(job);
+            return;
+          }
+        } else if (signal?.aborted) cleanup(job);
+      } else if (signal?.aborted || (!job.keepReservation && status !== 507 && message(error, '') !== QUOTA_EXCEEDED)) cleanup(job);
       if (!signal?.aborted) finish(job, message(error, 'Upload failed'));
     } finally {
       active--;
@@ -488,15 +635,15 @@ export const uploadOwnerPhotos = async (
     const now = Date.now();
     if (idleSince !== undefined) idleWorkerMs += (now - idleSince) * idleSlots;
     idleSince = undefined;
+    while (nextRestored < restoredConfirmations.length && outstandingConfirmations < CONFIRM_BACKLOG_LIMIT) {
+      queueConfirm(restoredConfirmations[nextRestored++], true);
+    }
     if (signal?.aborted) {
       for (const { reject } of refreshes.splice(0)) reject(uploadCancelled());
       for (const job of ready.splice(0)) cleanup(job);
       for (; nextUnsigned < unsigned.length; nextUnsigned++) cleanup(unsigned[nextUnsigned]);
       checkDone();
       return;
-    }
-    while (nextRestored < restoredConfirmations.length && outstandingConfirmations < CONFIRM_BACKLOG_LIMIT) {
-      queueConfirm(restoredConfirmations[nextRestored++], true);
     }
     if (confirmationBlocked) {
       for (const job of ready.splice(0)) {
@@ -514,7 +661,7 @@ export const uploadOwnerPhotos = async (
       return;
     }
     if (control?.paused()) {
-      if (!signing && !control.offline?.() && !quotaBlocked) {
+      if (!signing && !control.offline?.()) {
         const leases = refreshes.filter(({ lease, signal: requestSignal }) => lease && !requestSignal?.aborted);
         if (leases.length) {
           for (const lease of leases) refreshes.splice(refreshes.indexOf(lease), 1);
@@ -527,7 +674,7 @@ export const uploadOwnerPhotos = async (
       }
       return;
     }
-    while (active < slots && ready.length && outstandingConfirmations + active < CONFIRM_BACKLOG_LIMIT && !signal?.aborted && !control?.paused()) {
+    while (active - checkpointing < slots && ready.length && outstandingConfirmations + active < CONFIRM_BACKLOG_LIMIT && !signal?.aborted && !control?.paused()) {
       active++;
       void processFile(ready.shift()!);
     }
@@ -538,17 +685,20 @@ export const uploadOwnerPhotos = async (
       const interval = transferMs || DEFAULT_TRANSFER_MS;
       const target = Math.min(BUFFER_LIMIT, Math.max(1, Math.floor(slots * (URL_TTL_MS - URL_SAFETY_MS) / interval)));
       const floor = Math.min(Math.floor(target * 0.75), Math.max(REFILL_FLOOR, Math.ceil(1.25 * slots * signMs / interval)));
-      if (quotaBlocked) {
-        for (const { reject } of refreshes.splice(0)) reject(new Error(QUOTA_EXCEEDED));
-        while (nextUnsigned < unsigned.length) finish(unsigned[nextUnsigned++], QUOTA_EXCEEDED);
-      } else if (refreshes.length) {
+      if (refreshes.length) {
         const renewals = refreshes.splice(0, BUFFER_LIMIT);
         void runPresign(renewals.map(({ job }) => job), false, renewals);
       } else if (outstandingConfirmations < CONFIRM_BACKLOG_LIMIT && ready.length <= floor && ready.length < target && nextUnsigned < unsigned.length) {
+        if (quotaBlocked) {
+          while (nextUnsigned < unsigned.length && (!unsigned[nextUnsigned].replayable || isVideoUploadFile(unsigned[nextUnsigned].file.file))) {
+            finish(unsigned[nextUnsigned++], QUOTA_EXCEEDED);
+          }
+          if (nextUnsigned === unsigned.length) { checkDone(); return; }
+        }
         const video = isVideoUploadFile(unsigned[nextUnsigned].file.file);
         const capacity = Math.min(target - ready.length, video ? MAX_CONCURRENT_FILE_UPLOADS : BUFFER_LIMIT);
         const batch: Job[] = [];
-        while (batch.length < capacity && nextUnsigned < unsigned.length && isVideoUploadFile(unsigned[nextUnsigned].file.file) === video) {
+        while (batch.length < capacity && nextUnsigned < unsigned.length && isVideoUploadFile(unsigned[nextUnsigned].file.file) === video && (!quotaBlocked || unsigned[nextUnsigned].replayable)) {
           batch.push(unsigned[nextUnsigned++]);
         }
         void runPresign(batch, video, []);
@@ -562,31 +712,27 @@ export const uploadOwnerPhotos = async (
   }
 
   const cancel = () => pump();
-  signal?.addEventListener('abort', cancel, { once: true });
-  if (!signal?.aborted) {
-    for (const job of jobs) {
-      const { file } = job;
-      // A checkpointed accepted file needs neither a local read nor new transport.
-      if (file.accepted) {
-        transfer(job, true);
-        finish(job);
-      } else if (file.transferred && file.photo_id && !isVideoUploadFile(file.file)) {
-        transfer(job, true);
-        restoredConfirmations.push(job);
-      } else {
-        const error = validate(file.file);
-        if (error) finish(job, error, false);
-        else if (hasFreshUrl(file) || (file.transferred && file.upload_mode === 'multipart' && file.parts_etags?.length)) ready.push(job);
-        else unsigned.push(job);
-      }
+  for (const job of jobs) {
+    const { file } = job;
+    // A checkpointed accepted file needs neither a local read nor new transport.
+    if (file.accepted) {
+      transfer(job, true);
+      finish(job);
+    } else if (file.transferred && file.photo_id && !isVideoUploadFile(file.file)) {
+      transfer(job, true);
+      restoredConfirmations.push(job);
+    } else {
+      const error = validate(file.file);
+      if (error) finish(job, error, false);
+      else if (hasFreshUrl(file) || (file.upload_mode === 'multipart' && file.photo_id && file.upload_id)) ready.push(job);
+      else unsigned.push(job);
     }
-    emit(true);
   }
+  signal?.addEventListener('abort', cancel, { once: true });
+  emit(true);
   pump();
   await done;
-  // Collect immediately acknowledged cancellation flushes without waiting for
-  // an outstanding control request or claiming that an unknown ID was accepted.
-  if (signal?.aborted) await Promise.resolve();
+  // Detached requests report late acceptance through onAccepted, not this response.
   signal?.removeEventListener('abort', cancel);
   emit(true);
   stopped = true;

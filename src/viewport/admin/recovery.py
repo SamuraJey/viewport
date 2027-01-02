@@ -17,6 +17,8 @@ from viewport.rotation_tasks import rotate_photo_task
 
 
 def retry_action(photo: Photo, now: datetime) -> str | None:
+    if photo.multipart_operation == "cleaning":
+        return None
     if photo.status == Status.SUCCESSFUL and photo.media_type == "image" and photo.rotation_status == "failed":
         return "rotate"
     if photo.multipart_upload_id:

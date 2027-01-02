@@ -11,7 +11,9 @@ import { KeyboardShortcutsDialog } from './components/a11y/KeyboardShortcutsDial
 import { CommandPalette } from './components/command/CommandPalette';
 import { RouteTransition } from './components/RouteTransition';
 import { t, useLocale } from './i18n';
-import { UploadWorkspace } from './components/upload/UploadWorkspace';
+const UploadWorkspace = lazy(() =>
+  import('./components/upload/UploadWorkspace').then((module) => ({ default: module.UploadWorkspace })),
+);
 
 
 const LoginPage = lazy(() =>

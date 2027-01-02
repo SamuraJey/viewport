@@ -11,12 +11,13 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { PhotoUploadResponse } from '../../types';
-import { usePhotoUpload } from '../../hooks/usePhotoUpload';
+import { usePhotoUpload, type UploadSessionOptions } from '../../hooks/usePhotoUpload';
 import { resizeImageForUpload } from '../../lib/imageResize';
 import { formatFileSize } from '../../lib/utils';
 import { MAX_UPLOAD_FILE_SIZE_MB } from '../../constants/upload';
 import {
   isResizableOversizedImage,
+  filterUploadIntake,
   extractFilesFromEvent,
   transferUploadSourcePath,
 } from '../../features/upload/intake';
@@ -43,7 +44,7 @@ export interface UploadConfirmModalProps {
   galleryName?: string;
   onMinimize?: () => void;
   onRestore?: () => void;
-  session?: Parameters<typeof usePhotoUpload>[4];
+  session?: UploadSessionOptions;
   storageFailed?: boolean;
 }
 
@@ -117,11 +118,12 @@ export const UploadConfirmModal = memo(
     const [isDragOver, setIsDragOver] = useState(false);
     const [isScanningDrop, setIsScanningDrop] = useState(false);
     const uploadButtonRef = useRef<HTMLButtonElement>(null);
+    const closeButtonRef = useRef<HTMLButtonElement>(null);
     const isActiveRef = useRef(true);
 
     const resizableJobs = useMemo(
-      () => jobs.filter((job) => isResizableOversizedImage(job.file)),
-      [jobs],
+      () => session?.recovered ? [] : jobs.filter((job) => isResizableOversizedImage(job.file)),
+      [jobs, session?.recovered],
     );
     const failedFilenames = useMemo(
       () =>
@@ -151,9 +153,15 @@ export const UploadConfirmModal = memo(
       resizingJobId !== null ||
       Boolean(result) ||
       isScanningDrop;
+    const addFiles = useCallback((files: File[]) => {
+      const { acceptedFiles, error } = filterUploadIntake(files);
+      if (error) toast.warning(error);
+      return acceptedFiles.length ? onFilesAdded?.(acceptedFiles) ?? 0 : 0;
+    }, [onFilesAdded]);
+
     const handlePaste = useCallback(
       (pastedFiles: File[]) => {
-        const stagedCount = onFilesAdded?.(pastedFiles) ?? 0;
+        const stagedCount = addFiles(pastedFiles);
         if (stagedCount === 0) return;
         toast.info((stagedCount === 1 ? t('{count} file pasted', { count: stagedCount }) : t('{count} files pasted', { count: stagedCount })), {
           description:
@@ -162,7 +170,7 @@ export const UploadConfirmModal = memo(
               : t('Added to the current upload queue from the clipboard.'),
         });
       },
-      [onFilesAdded],
+      [addFiles],
     );
 
     const handleDragOver = useCallback(
@@ -196,7 +204,7 @@ export const UploadConfirmModal = memo(
         try {
           const { files } = await extractFilesFromEvent(event.nativeEvent as Event);
           if (!isActiveRef.current) return;
-          onFilesAdded?.(files);
+          addFiles(files);
         } catch (error) {
           if (isActiveRef.current) {
             toast.error(t('Could not read the dropped folder'), {
@@ -207,7 +215,7 @@ export const UploadConfirmModal = memo(
           if (isActiveRef.current) setIsScanningDrop(false);
         }
       },
-      [intakeDisabled, onFilesAdded],
+      [intakeDisabled, addFiles],
     );
 
     useEffect(() => {
@@ -345,7 +353,8 @@ export const UploadConfirmModal = memo(
           open={isOpen}
           onClose={handleClose}
           size="5xl"
-          initialFocusRef={uploadButtonRef as React.RefObject<HTMLElement | null>}
+          initialFocusRef={isUploading || result || !hasValidFiles || isResizingAll || resizingJobId ? closeButtonRef : uploadButtonRef}
+          focusControlOnMobile={isUploading || Boolean(result)}
           panelProps={{
             'data-upload-dropzone': 'review-queue',
             onDragEnter: handleDragOver,
@@ -395,6 +404,7 @@ export const UploadConfirmModal = memo(
               <div className="absolute right-0 top-0 flex gap-1 sm:gap-2">
               {onMinimize && (isUploading || result) && <button type="button" onClick={onMinimize} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-1 text-muted hover:text-text focus-visible:ring-[3px] focus-visible:ring-accent dark:bg-surface-dark-1" aria-label={t('Minimize upload')}><Minus className="h-5 w-5" aria-hidden="true" /></button>}
               <button
+                ref={closeButtonRef}
                 type="button"
                 onClick={handleClose}
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-1 text-muted transition-colors hover:bg-surface-2 hover:text-text focus:outline-none focus-visible:ring-[3px] focus-visible:ring-accent dark:bg-surface-dark-1 dark:hover:bg-surface-dark-2"

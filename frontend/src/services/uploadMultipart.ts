@@ -1,11 +1,11 @@
-import { api } from '../lib/api';
+import { uploadTransportService } from './uploadTransportService';
+import type { UploadPart } from './uploadTransportService';
 import type { UploadControl } from '../types';
 import {
   isTransientUploadStatus, PutError, retryDelay, uploadCancelled, uploadStatus,
   waitForUploadDelay, waitForUploadOnline, waitForUploadResume,
 } from './uploadRequests';
 
-type Part = { ETag: string; PartNumber: number };
 const PART_CONCURRENCY = 4;
 const PART_TIMEOUT_MS = 120_000;
 
@@ -13,20 +13,25 @@ export const completeMultipartUpload = async (
   galleryId: string,
   photoId: string,
   uploadId: string,
-  parts: Part[],
+  parts: UploadPart[],
   signal?: AbortSignal,
   control?: UploadControl,
 ): Promise<void> => {
   for (let attempt = 0; ; attempt++) {
     await waitForUploadOnline(control, signal);
     try {
-      await api.post(
-        `/galleries/${galleryId}/photos/${photoId}/multipart/complete`,
-        { upload_id: uploadId, parts }, { signal },
-      );
+      await uploadTransportService.completeMultipart(galleryId, photoId, uploadId, parts, signal);
       return;
     } catch (error) {
-      if (signal?.aborted || !isTransientUploadStatus(uploadStatus(error))) throw error;
+      const status = uploadStatus(error);
+      if (signal?.aborted || (status !== 409 && !isTransientUploadStatus(status))) throw error;
+      if (status === 409) {
+        try {
+          if (await multipartState(galleryId, photoId, signal) === 'accepted') return;
+        } catch (statusError) {
+          if (signal?.aborted || !isTransientUploadStatus(uploadStatus(statusError))) throw statusError;
+        }
+      }
       if (control?.offline?.()) {
         attempt--;
       } else {
@@ -37,13 +42,57 @@ export const completeMultipartUpload = async (
   }
 };
 
-export const abortMultipartUpload = async (
-  galleryId: string,
-  photoId: string,
-  uploadId: string,
-  signal?: AbortSignal,
-): Promise<void> => {
-  await api.post(`/galleries/${galleryId}/photos/${photoId}/multipart/abort`, { upload_id: uploadId }, { signal });
+export const multipartState = async (galleryId: string, photoId: string, signal?: AbortSignal) => {
+  try {
+    return await uploadTransportService.multipartStatus(galleryId, photoId, signal);
+  } catch (error) {
+    if (uploadStatus(error) === 404 || uploadStatus(error) === 410) return 'failed';
+    throw error;
+  }
+};
+
+export const settleMultipartDiscard = async (
+  galleryId: string, photoId: string, uploadId: string, parts?: UploadPart[] | null,
+): Promise<'accepted' | 'released'> => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const status = await multipartState(galleryId, photoId);
+      if (status === 'accepted') return 'accepted';
+      if (status === 'failed') return 'released';
+      if (status === 'pending') {
+        if (parts === null) throw new Error('Missing transferred multipart ETags');
+        if (parts?.length) {
+          await completeMultipartUpload(galleryId, photoId, uploadId, parts.slice().sort((a, b) => a.PartNumber - b.PartNumber));
+          return 'accepted';
+        }
+        await uploadTransportService.abortMultipart(galleryId, photoId, uploadId);
+        return 'released';
+      }
+    } catch (error) {
+      const status = uploadStatus(error);
+      if (status === 404 || status === 410) return 'released';
+      if (status !== 409 && !isTransientUploadStatus(status)) throw error;
+    }
+    if (attempt === 3) throw new Error('Multipart upload could not be settled');
+    await waitForUploadDelay(retryDelay(attempt));
+  }
+};
+
+export const abortMultipartUpload = uploadTransportService.abortMultipart;
+
+export const resumeMultipartUpload = async (
+  galleryId: string, photoId: string, uploadId: string, signal?: AbortSignal, control?: UploadControl,
+) => {
+  for (let attempt = 0; ; attempt++) {
+    await waitForUploadResume(control, signal);
+    try {
+      return await uploadTransportService.resumeMultipart(galleryId, photoId, uploadId, signal);
+    } catch (error) {
+      const status = uploadStatus(error);
+      if (signal?.aborted || attempt === 3 || (status !== 409 && !isTransientUploadStatus(status))) throw error;
+      await waitForUploadDelay(retryDelay(attempt), signal);
+    }
+  }
 };
 
 const putPart = (url: string, blob: Blob, signal?: AbortSignal): Promise<string> =>
@@ -64,7 +113,8 @@ const putPart = (url: string, blob: Blob, signal?: AbortSignal): Promise<string>
     }
     xhr.addEventListener('load', () => {
       if (xhr.status < 200 || xhr.status >= 300) {
-        finish(new PutError(`Part upload failed: ${xhr.status}`, xhr.status));
+        const expired = /ExpiredToken|RequestExpired|Request has expired/i.test(xhr.responseText ?? '');
+        finish(new PutError(`Part upload failed: ${xhr.status}`, xhr.status, expired));
         return;
       }
       const etag = xhr.getResponseHeader('ETag');
@@ -88,27 +138,30 @@ const putPart = (url: string, blob: Blob, signal?: AbortSignal): Promise<string>
   });
 
 export const uploadMultipartToS3 = async (
-  urls: string[], file: File, partSize: number, progress: (bytes: number) => void,
+  getUrl: (index: number, expiredUrl?: string) => Promise<string>, file: File, partSize: number,
+  saved: UploadPart[], onPart: (part: UploadPart, cumulativeBytes: number) => void,
   signal?: AbortSignal, control?: UploadControl, trackNetwork?: (delta: 1 | -1) => void,
-): Promise<Part[]> => {
+): Promise<void> => {
   const total = Math.ceil(file.size / partSize);
-  const parts: Part[] = [];
-  let uploadedBytes = 0;
+  const previous = new Set(saved.map(({ PartNumber }) => PartNumber));
+  let uploadedBytes = saved.reduce((sum, { PartNumber }) => sum + Math.min(partSize, file.size - (PartNumber - 1) * partSize), 0);
   const uploadPart = async (index: number) => {
     const start = index * partSize;
     const blob = file.slice(start, Math.min(start + partSize, file.size));
-    const url = urls[index];
-    if (!url) throw new Error(`Missing presigned URL for part ${index + 1}`);
+    let expiredUrl: string | undefined;
     for (let attempt = 0; ; attempt++) {
       await waitForUploadResume(control, signal);
+      const url = await getUrl(index, expiredUrl);
       try {
         trackNetwork?.(1);
         const ETag = await putPart(url, blob, signal).finally(() => trackNetwork?.(-1));
         uploadedBytes += blob.size;
-        progress(uploadedBytes);
-        return { ETag, PartNumber: index + 1 };
+        onPart({ ETag, PartNumber: index + 1 }, uploadedBytes);
+        return;
       } catch (error) {
-        if (signal?.aborted || !(error instanceof PutError) || !isTransientUploadStatus(error.status)) throw error;
+        if (signal?.aborted || !(error instanceof PutError)) throw error;
+        if ((error.status === 400 || error.status === 403) && error.expired) expiredUrl = url;
+        else if (!isTransientUploadStatus(error.status)) throw error;
         if (control?.paused()) {
           attempt--;
         } else {
@@ -120,12 +173,11 @@ export const uploadMultipartToS3 = async (
   };
   for (let offset = 0; offset < total; offset += PART_CONCURRENCY) {
     const batch = await Promise.allSettled(
-      Array.from({ length: Math.min(PART_CONCURRENCY, total - offset) }, (_, index) => uploadPart(offset + index)),
+      Array.from({ length: Math.min(PART_CONCURRENCY, total - offset) }, (_, index) => offset + index)
+        .filter((index) => !previous.has(index + 1)).map(uploadPart),
     );
     for (const result of batch) {
       if (result.status === 'rejected') throw result.reason;
-      parts.push(result.value);
     }
   }
-  return parts;
 };

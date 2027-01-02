@@ -1,12 +1,18 @@
 """Tests for video upload API endpoints: batch-presigned, multipart complete/abort, batch-confirm rejection."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
 from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
+from httpx2 import ASGITransport, AsyncClient
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from viewport.models.db import get_db
+from viewport.repositories import multipart_repository
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -468,3 +474,153 @@ class TestBatchConfirmRejectsVideos:
         match = [p for p in photos if p["id"] == photo_id]
         assert len(match) == 1
         assert match[0]["status"] == "failed"
+
+
+def _multipart_video(client, gallery_id):
+    prefix = f"/galleries/{gallery_id}/photos"
+    response = client.post(f"{prefix}/batch-presigned", json={"files": [_video_file(file_size=1024)]})
+    item = response.json()["items"][0]
+    return f"{prefix}/{item['photo_id']}/multipart", item
+
+
+def test_multipart_resume_renews_same_reservation_and_replays_acceptance(authenticated_client, video_gallery, sync_engine, test_user_data):
+    gallery_id, s3 = video_gallery
+    base, item = _multipart_video(authenticated_client, gallery_id)
+    with sync_engine.begin() as conn:
+        conn.execute(text("UPDATE photos SET upload_expires_at = now() - interval '1 hour' WHERE id = :id"), {"id": item["photo_id"]})
+    s3.generate_presigned_upload_parts.return_value = ["https://s3.example.com/renewed"]
+    request = {"upload_id": item["upload_id"]}
+    assert authenticated_client.get(f"{base}/status").json() == {"status": "pending"}
+    assert authenticated_client.post(f"{base}/resume", json={"upload_id": "other"}).status_code == 400
+    renewed = authenticated_client.post(f"{base}/resume", json=request).json()
+    assert renewed["photo_id"] == item["photo_id"] and renewed["upload_id"] == item["upload_id"]
+    assert renewed["presigned_urls"] == ["https://s3.example.com/renewed"] and renewed["expires_in"] > 0
+    assert _storage_snapshot(sync_engine, test_user_data["email"]) == (0, 1024)
+    with sync_engine.connect() as conn:
+        assert conn.scalar(text("SELECT upload_expires_at > now() + interval '1 hour' FROM photos WHERE id = :id"), {"id": item["photo_id"]})
+    s3.create_multipart_upload.assert_awaited_once()
+    assert authenticated_client.post(f"{base}/complete", json={**request, "parts": [{"ETag": "tag", "PartNumber": 1}]}).status_code == 200
+    assert authenticated_client.get(f"{base}/status").json() == {"status": "accepted"}
+    accepted = authenticated_client.post(f"{base}/resume", json=request).json()
+    assert accepted["accepted"] and accepted["presigned_urls"] is None
+    assert _storage_snapshot(sync_engine, test_user_data["email"]) == (1024, 0)
+
+
+@pytest.mark.parametrize("operation", ["complete", "abort"])
+async def test_multipart_operation_excludes_competing_requests_without_holding_connection(
+    authenticated_client,
+    video_gallery,
+    app_client,
+    auth_token,
+    async_engine,
+    sync_engine,
+    monkeypatch,
+    operation,
+):
+    gallery_id, s3 = video_gallery
+    base, item = _multipart_video(authenticated_client, gallery_id)
+    sessions = async_sessionmaker(async_engine, expire_on_commit=False)
+
+    async def session_override():
+        async with sessions() as session:
+            yield session
+
+    monkeypatch.setitem(app_client.app.dependency_overrides, get_db, session_override)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def stalled(*args):
+        started.set()
+        await release.wait()
+
+    getattr(s3, f"{operation}_multipart_upload").side_effect = stalled
+    body = {"upload_id": item["upload_id"], "parts": [{"ETag": "tag", "PartNumber": 1}]}
+    async with AsyncClient(transport=ASGITransport(app=app_client.app), base_url="http://testserver", headers={"Authorization": f"Bearer {auth_token}"}) as client:
+        first = asyncio.create_task(client.post(f"{base}/{operation}", json=body))
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            assert async_engine.sync_engine.pool.checkedout() == 0
+            with sync_engine.begin() as conn:
+                conn.execute(text("SELECT id FROM galleries WHERE id = :id FOR UPDATE NOWAIT"), {"id": gallery_id})
+                conn.execute(text("SELECT id FROM photos WHERE id = :id FOR UPDATE NOWAIT"), {"id": item["photo_id"]})
+            assert (await client.get(f"{base}/status")).json()["status"] == ("completing" if operation == "complete" else "aborting")
+            for endpoint in ("complete", "abort", "resume"):
+                response = await asyncio.wait_for(client.post(f"{base}/{endpoint}", json=body), 3)
+                assert response.status_code == 409, response.text
+            confirm = await client.post(f"/galleries/{gallery_id}/photos/batch-confirm", json={"items": [{"photo_id": item["photo_id"]}]})
+            assert confirm.json()["items"][0]["error"] == "multipart_required"
+        finally:
+            release.set()
+            result = await first
+        assert result.status_code == 200, result.text
+        assert s3.complete_multipart_upload.await_count + s3.abort_multipart_upload.await_count == 1
+
+
+async def test_expired_completion_cannot_charge_after_successful_abort(authenticated_client, video_gallery, app_client, auth_token, async_engine, sync_engine, monkeypatch, test_user_data):
+    gallery_id, s3 = video_gallery
+    base, item = _multipart_video(authenticated_client, gallery_id)
+    sessions = async_sessionmaker(async_engine, expire_on_commit=False)
+
+    async def request_session():
+        async with sessions() as session:
+            yield session
+
+    monkeypatch.setitem(app_client.app.dependency_overrides, get_db, request_session)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def stale(*args):
+        started.set()
+        await release.wait()
+
+    s3.complete_multipart_upload.side_effect = stale
+    body = {"upload_id": item["upload_id"], "parts": [{"ETag": "tag", "PartNumber": 1}]}
+    async with AsyncClient(transport=ASGITransport(app=app_client.app), base_url="http://testserver", headers={"Authorization": f"Bearer {auth_token}"}) as client:
+        first = asyncio.create_task(client.post(f"{base}/complete", json=body))
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            with sync_engine.begin() as conn:
+                conn.execute(text("UPDATE photos SET multipart_operation_until = now() - interval '1 minute' WHERE id = :id"), {"id": item["photo_id"]})
+            assert (await client.post(f"{base}/abort", json=body)).status_code == 200
+        finally:
+            release.set()
+            stale_result = await first
+        assert stale_result.status_code == 404
+        assert (await client.get(f"{base}/status")).status_code == 404
+    assert _storage_snapshot(sync_engine, test_user_data["email"]) == (0, 0)
+
+
+def test_multipart_cleanup_survives_sign_and_abort_failure(authenticated_client, video_gallery, sync_engine, monkeypatch):
+    gallery_id, s3 = video_gallery
+    s3.generate_presigned_upload_parts.side_effect = RuntimeError("cannot sign")
+    s3.abort_multipart_upload.side_effect = RuntimeError("cannot abort")
+    response = authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-presigned", json={"files": [_video_file()]})
+    assert not response.json()["items"][0]["success"]
+    key, upload_id = s3.abort_multipart_upload.await_args.args
+    storage = MagicMock()
+    storage.abort_multipart_upload.side_effect = [RuntimeError("retry"), None]
+    monkeypatch.setattr(multipart_repository, "get_s3_client", lambda: storage)
+    for _ in range(2):
+        with sync_engine.begin() as conn:
+            assert conn.execute(text("UPDATE multipart_cleanup SET due_at = now() - interval '1 minute' RETURNING object_key, upload_id")).one() == (key, upload_id)
+        multipart_repository.drain_multipart_cleanup()
+    with sync_engine.begin() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM multipart_cleanup")) == 0
+    assert storage.abort_multipart_upload.call_args.kwargs["UploadId"] == upload_id
+    assert storage.delete_object.call_args.kwargs["Key"] == key
+
+
+@pytest.mark.parametrize("reason", ["wrong_size", "batch_confirm"])
+def test_multipart_cleanup_outlives_rejected_photo(authenticated_client, video_gallery, sync_engine, test_user_data, reason):
+    gallery_id, s3 = video_gallery
+    base, item = _multipart_video(authenticated_client, gallery_id)
+    if reason == "wrong_size":
+        s3.abort_multipart_upload.side_effect = ClientError({"Error": {"Code": "NoSuchUpload"}}, "AbortMultipartUpload")
+        s3.head_object = AsyncMock(return_value={"ContentLength": 1025})
+        assert authenticated_client.post(f"{base}/abort", json={"upload_id": item["upload_id"]}).status_code == 410
+    else:
+        response = authenticated_client.post(f"/galleries/{gallery_id}/photos/batch-confirm", json={"items": [{"photo_id": item["photo_id"]}]})
+        assert response.json()["failed_count"] == 1
+    assert authenticated_client.get(f"{base}/status").json()["status"] == "failed"
+    with sync_engine.begin() as conn:
+        key = conn.scalar(text("DELETE FROM photos WHERE id = :id RETURNING object_key"), {"id": item["photo_id"]})
+        assert conn.execute(text("SELECT object_key, upload_id FROM multipart_cleanup")).one() == (key, item["upload_id"])
+    assert _storage_snapshot(sync_engine, test_user_data["email"]) == (0, 0)

@@ -175,4 +175,6 @@ export default {
   'Resume the recovered upload with the selected original files.': 'Продолжите восстановленную загрузку выбранных исходных файлов.',
   'Could not check the upload destination. Check your connection and try again.': 'Не удалось проверить галерею загрузки. Проверьте подключение и попробуйте снова.',
   'The upload gallery is no longer available.': 'Галерея загрузки больше недоступна.',
+  'This upload changed in another tab. Review the current upload before continuing.': 'Загрузка изменилась в другой вкладке. Проверьте текущую загрузку перед продолжением.',
+  '{count} of {total} files selected. Select the remaining files.': 'Выбрано файлов: {count} из {total}. Выберите остальные файлы.',
 };

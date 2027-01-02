@@ -7,11 +7,14 @@ import freezegun.api
 import pytest
 from botocore.awsrequest import AWSRequest
 from botocore.credentials import Credentials
+from botocore.exceptions import ClientError
 from freezegun.api import FrozenDateTimeFactory
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from viewport import background_tasks
 from viewport.auth_utils import authsettings
-from viewport.background_tasks import cleanup_orphaned_uploads_task
+from viewport.background_tasks import PhotoCleanupBusyError, _delete_photo_data_impl, cleanup_orphaned_uploads_task
 from viewport.models.gallery import Gallery, Photo, PhotoUploadStatus
 from viewport.models.user import User
 from viewport.s3_utils import get_s3_client, get_s3_settings
@@ -221,8 +224,91 @@ class TestCleanupTask:
             assert refreshed_user.storage_reserved == 50
             assert refreshed_user.storage_used == 120
 
+    def test_abort_failure_does_not_starve_later_cleanup_batches(self, engine, s3_container, freezer, monkeypatch):
+        now = datetime(2025, 2, 1, 10, tzinfo=UTC)
+        freezer.move_to(now)
+        s3 = get_s3_client()
+        bucket = get_s3_settings().bucket
+        with Session(engine, expire_on_commit=False) as db:
+            owner = User(email=f"cleanup-{uuid4()}@example.com", password_hash="hashed", storage_reserved=252)
+            db.add(owner)
+            db.flush()
+            gallery = Gallery(owner_id=owner.id, name="Expired uploads")
+            db.add(gallery)
+            db.flush()
+            broken_key = f"{gallery.id}/old.mp4"
+            upload_id = s3.create_multipart_upload(Bucket=bucket, Key=broken_key)["UploadId"]
+            broken = Photo(
+                gallery_id=gallery.id,
+                object_key=broken_key,
+                thumbnail_object_key=broken_key,
+                file_size=1,
+                status=PhotoUploadStatus.PENDING,
+                uploaded_at=now - timedelta(hours=2),
+                multipart_upload_id=upload_id,
+                multipart_operation="completing",
+                multipart_operation_token=uuid4(),
+                multipart_operation_until=now.replace(tzinfo=None) + timedelta(minutes=1),
+            )
+            db.add(broken)
+            db.add_all(
+                Photo(
+                    gallery_id=gallery.id,
+                    object_key=f"{gallery.id}/{i}.jpg",
+                    thumbnail_object_key=f"{gallery.id}/{i}.jpg",
+                    file_size=1,
+                    status=PhotoUploadStatus.PENDING,
+                    upload_expires_at=now.replace(tzinfo=None) + timedelta(minutes=1),
+                    uploaded_at=now - timedelta(hours=1),
+                )
+                for i in range(251)
+            )
+            db.commit()
+
+        abort = s3.abort_multipart_upload
+        calls = []
+
+        def deny_abort(**kwargs):
+            calls.append(kwargs["Key"])
+            raise ClientError({"Error": {"Code": "AccessDenied"}}, "AbortMultipartUpload")
+
+        monkeypatch.setattr(background_tasks, "get_s3_client", lambda: s3)
+        monkeypatch.setattr(s3, "abort_multipart_upload", deny_abort)
+        with pytest.raises(PhotoCleanupBusyError):
+            _delete_photo_data_impl(str(broken.id), str(gallery.id), str(owner.id))
+        # The live completion lease and unexpired image uploads are untouched.
+        assert cleanup_orphaned_uploads_task.run()["deleted_count"] == 0
+        assert calls == []
+
+        freezer.tick(timedelta(minutes=2))
+        assert cleanup_orphaned_uploads_task.run()["deleted_count"] == 251
+        assert calls == [broken_key]
+        with Session(engine) as db:
+            retained = db.get_one(Photo, broken.id)
+            assert retained.multipart_upload_id == upload_id
+            assert retained.multipart_operation == "cleaning"
+            assert db.get_one(User, owner.id).storage_reserved == 1
+            assert db.scalar(select(func.count()).select_from(Photo)) == 1
+        assert cleanup_orphaned_uploads_task.run()["deleted_count"] == 0
+        assert calls == [broken_key]
+
+        monkeypatch.setattr(s3, "abort_multipart_upload", abort)
+        freezer.tick(timedelta(hours=1))
+        assert cleanup_orphaned_uploads_task.run()["deleted_count"] == 1
+        assert not s3.list_multipart_uploads(Bucket=bucket, Prefix=broken_key).get("Uploads")
+        with Session(engine) as db:
+            assert db.get(Photo, broken.id) is None
+            assert db.get_one(User, owner.id).storage_reserved == 0
+
     def test_pending_replay_renews_lease_without_reserving_again_and_cleanup_cannot_resurrect_it(
-        self, authenticated_client, gallery_id_fixture, engine, s3_container, freezer: FrozenDateTimeFactory, monkeypatch, test_user_data,
+        self,
+        authenticated_client,
+        gallery_id_fixture,
+        engine,
+        s3_container,
+        freezer: FrozenDateTimeFactory,
+        monkeypatch,
+        test_user_data,
     ):
         monkeypatch.setattr(authsettings, "access_token_expire_minutes", 120)
         login = authenticated_client.post("/auth/login", json=test_user_data)

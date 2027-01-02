@@ -15,10 +15,13 @@ export const UploadProgressContent = ({ progress, totalCount, retriesAvailable =
   const transferred = progress.transferredFiles ?? confirmed;
   const failed = progress.failedCount;
   const stopped = offline || paused;
-  const confirming = transferred > confirmed;
-  const state = offline ? t('Offline — resumes when connected') : paused ? t('Upload paused') : confirming && transferred + failed >= totalCount ? t('Confirming uploads') : t('Uploading');
+  const confirming = Object.values(progress.files).some((file) => file.status === 'confirming');
+  const transferring = progress.remainingBytes === undefined
+    ? Object.values(progress.files).some((file) => file.status === 'queued' || file.status === 'uploading')
+    : progress.remainingBytes > 0;
+  const state = offline ? t('Offline — resumes when connected') : paused ? t('Upload paused') : confirming && !transferring ? t('Confirming uploads') : t('Uploading');
   const counts = t('{transferred} transferred · {confirmed} confirmed of {total}', { transferred, confirmed, total: totalCount });
-  const seconds = progress.etaSeconds;
+  const seconds = transferring ? progress.etaSeconds : undefined;
   const eta = seconds === undefined || !Number.isFinite(seconds) || stopped ? null : seconds < 60 ? t('About {count} sec left', { count: Math.ceil(seconds) }) : t('About {count} min left', { count: Math.ceil(seconds / 60) });
   return (
     <div data-testid="upload-overall-status" className="space-y-2.5">

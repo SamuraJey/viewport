@@ -8,7 +8,7 @@ from viewport.models.user import User
 from viewport.repositories.refresh_token_repository import RefreshTokenRepository
 from viewport.repositories.user_repository import UserRepository
 from viewport.schemas.auth import ChangePasswordRequest, LoginRequest, MeResponse, UpdateMeRequest
-from viewport.services.account_deletion import delete_account
+from viewport.services.account_deletion import delete_account, lock_account_for_deletion
 from viewport.services.auth_rate_limiter import AuthRateLimitRoute, get_auth_rate_limiter
 
 router = APIRouter(tags=["user"])
@@ -82,6 +82,10 @@ async def delete_me(req: LoginRequest, request: Request, repo: UserRepository = 
     await get_auth_rate_limiter().enforce(request, AuthRateLimitRoute.USER_LOGIN, current_user.email)
     if req.email != current_user.email or not await run_in_threadpool(verify_password, req.password, current_user.password_hash):
         raise HTTPException(status_code=400, detail="Invalid email or password")
-    if not await delete_account(repo.db, current_user.id, expected_email=req.email, expected_password_hash=current_user.password_hash):
+    user_id, password_hash = current_user.id, current_user.password_hash
+    users = await lock_account_for_deletion(repo.db, user_id)
+    user = users.get(user_id)
+    if user is None or user.email != req.email or user.password_hash != password_hash:
         raise HTTPException(status_code=409, detail="Account changed concurrently")
+    await delete_account(repo.db, user_id)
     await repo.db.commit()

@@ -703,8 +703,9 @@ class DemoServiceStore {
       photoUrl: demoPhotoUrl,
       commit: () => {
         this.recalculateStorageUsed();
-        this.persistState();
+        return this.persistState();
       },
+      rollbackStorageUsage: () => this.recalculateStorageUsed(),
       notFound: (message) => this.createNotFoundError(message),
     });
     this.galleries = (restored?.galleries || seedState()).map((galleryState) => ({
@@ -737,8 +738,8 @@ class DemoServiceStore {
           },
     );
 
-  private persistState(): void {
-    this.session.save({
+  private persistState(): boolean {
+    return this.session.save({
       appearanceTemplates: this.appearanceTemplates,
       galleries: this.galleries,
       projects: this.projects,
@@ -3155,7 +3156,11 @@ class DemoServiceStore {
     signal?: AbortSignal,
     control?: UploadControl,
   ): Promise<PhotoUploadResponse> {
-    return this.media.uploadPhotosPresigned(galleryId, files, onProgress, signal, control);
+    try {
+      return await this.media.uploadPhotosPresigned(galleryId, files, onProgress, signal, control);
+    } finally {
+      control?.onSettled?.();
+    }
   }
 
 
