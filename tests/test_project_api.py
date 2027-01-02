@@ -1,50 +1,32 @@
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 from urllib.parse import urlparse
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from redis.asyncio import Redis
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from tests.helpers import upload_photo_via_presigned
-from viewport.api.project import update_project
 from viewport.api.public import PROJECT_VIEW_PENDING_SECONDS
 from viewport.repositories.sharelink_repository import ShareLinkRepository
-from viewport.schemas.project import ProjectUpdateRequest
 
 pytestmark = pytest.mark.requires_s3
 
 
 class TestProjectAPI:
-    @pytest.mark.asyncio
-    async def test_update_project_searches_cover_across_all_project_galleries(self):
-        project_id = uuid4()
-        cover_photo_id = uuid4()
-        user_id = uuid4()
-        repo = MagicMock()
-        repo.get_photo_by_id_for_project = AsyncMock(return_value=None)
+    def test_update_project_only_accepts_covers_from_its_own_galleries(self, authenticated_client: TestClient):
+        project = authenticated_client.post("/projects", json={"name": "Project"}).json()["id"]
+        authenticated_client.post(f"/projects/{project}/galleries", json={"name": "First gallery"})
+        gallery = authenticated_client.post(f"/projects/{project}/galleries", json={"name": "Second gallery"}).json()["id"]
+        other = authenticated_client.post("/projects", json={"name": "Other project"}).json()["id"]
+        photo = upload_photo_via_presigned(authenticated_client, gallery, b"project-cover", "cover.jpg")
 
-        with pytest.raises(HTTPException) as exc_info:
-            await update_project(
-                project_id=project_id,
-                request=ProjectUpdateRequest(cover_photo_id=str(cover_photo_id)),
-                repo=repo,
-                gallery_repo=MagicMock(),
-                current_user=SimpleNamespace(id=user_id),
-                s3_client=MagicMock(),
-            )
-
-        assert exc_info.value.status_code == 404
-        repo.get_photo_by_id_for_project.assert_awaited_once_with(
-            project_id,
-            cover_photo_id,
-            owner_id=user_id,
-            listed_only=False,
-        )
+        selected = authenticated_client.patch(f"/projects/{project}", json={"cover_photo_id": photo})
+        assert selected.status_code == 200 and selected.json()["cover_photo_id"] == photo
+        rejected = authenticated_client.patch(f"/projects/{other}", json={"cover_photo_id": photo})
+        assert rejected.status_code == 404
 
     def test_list_projects_supports_sorting_fields_and_order(self, authenticated_client: TestClient):
         empty_project_resp = authenticated_client.post(

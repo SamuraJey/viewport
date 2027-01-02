@@ -472,18 +472,9 @@ async def update_project(
             cover_photo_id = None  # explicit clear
         else:
             try:
-                parsed = uuid.UUID(str(request.cover_photo_id))
+                cover_photo_id = uuid.UUID(str(request.cover_photo_id))
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail="Invalid cover_photo_id") from exc
-            cover_photo_id = parsed
-            photo = await repo.get_photo_by_id_for_project(
-                project_id,
-                parsed,
-                owner_id=current_user.id,
-                listed_only=False,
-            )
-            if not photo:
-                raise HTTPException(status_code=404, detail="Project or cover photo not found")
 
     project = await repo.update_project(
         project_id,
@@ -500,7 +491,8 @@ async def update_project(
         title_position=request.title_position,
     )
     if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
+        detail = "Project or cover photo not found" if isinstance(cover_photo_id, uuid.UUID) else "Project not found"
+        raise HTTPException(status_code=404, detail=detail)
     return await _build_project_response(project, repo, gallery_repo, s3_client, redis)
 
 
@@ -588,6 +580,8 @@ async def create_project_gallery(
     project = await project_repo.get_project_by_id_and_owner(project_id, current_user.id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    # Membership retries can roll back the session and expire the loaded project.
+    project_name = project.name
 
     try:
         gallery = await gallery_repo.create_gallery(
@@ -596,11 +590,11 @@ async def create_project_gallery(
             request.shooting_date,
             public_sort_by=request.public_sort_by,
             public_sort_order=request.public_sort_order,
-            project_id=project.id,
+            project_id=project_id,
             project_position=request.project_position,
             project_visibility=GalleryProjectVisibility(request.project_visibility.value),
         )
     except ProjectDeletedError as exc:
         raise HTTPException(status_code=404, detail="Project not found") from exc
-    gallery_responses = await _build_project_gallery_responses([gallery], gallery_repo, s3_client, project_name=project.name)
+    gallery_responses = await _build_project_gallery_responses([gallery], gallery_repo, s3_client, project_name=project_name)
     return gallery_responses[0]

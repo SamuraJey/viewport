@@ -1,98 +1,125 @@
 import { uploadTransportService } from './uploadTransportService';
 import type { UploadPart } from './uploadTransportService';
+import { ApiError } from '../lib/errorHandling';
 import type { UploadControl } from '../types';
 import {
-  isTransientUploadStatus, PutError, retryDelay, uploadCancelled, uploadStatus,
-  waitForUploadDelay, waitForUploadOnline, waitForUploadResume,
+  isTransientUploadStatus, PutError, uploadCancelled, uploadStatus,
+  waitForUploadDelay, waitForUploadOnline, waitForUploadResume, waitForUploadRetry,
 } from './uploadRequests';
+import type { ObserveUploadRateLimit } from './uploadRequests';
 
 const PART_CONCURRENCY = 4;
 const PART_TIMEOUT_MS = 120_000;
 
-export const completeMultipartUpload = async (
-  galleryId: string,
-  photoId: string,
-  uploadId: string,
-  parts: UploadPart[],
-  signal?: AbortSignal,
-  control?: UploadControl,
-): Promise<void> => {
-  for (let attempt = 0; ; attempt++) {
-    await waitForUploadOnline(control, signal);
-    try {
-      await uploadTransportService.completeMultipart(galleryId, photoId, uploadId, parts, signal);
-      return;
-    } catch (error) {
-      const status = uploadStatus(error);
-      if (signal?.aborted || (status !== 409 && !isTransientUploadStatus(status))) throw error;
-      if (status === 409) {
-        try {
-          if (await multipartState(galleryId, photoId, signal) === 'accepted') return;
-        } catch (statusError) {
-          if (signal?.aborted || !isTransientUploadStatus(uploadStatus(statusError))) throw statusError;
-        }
-      }
-      if (control?.offline?.()) {
-        attempt--;
-      } else {
-        if (attempt === 2) throw error;
-        await waitForUploadDelay(retryDelay(attempt), signal);
-      }
-    }
-  }
-};
+// The backend operation lease is 60 s. Leave time to observe its expiry.
+const OPERATION_WAIT_MS = 65_000;
+const STATUS_POLL_MS = 2_000;
 
-export const multipartState = async (galleryId: string, photoId: string, signal?: AbortSignal) => {
+const readMultipartState = async (galleryId: string, photoId: string, signal?: AbortSignal) => {
   try {
     return await uploadTransportService.multipartStatus(galleryId, photoId, signal);
   } catch (error) {
-    if (uploadStatus(error) === 404 || uploadStatus(error) === 410) return 'failed';
+    const status = uploadStatus(error);
+    if (status === 404 || status === 410) return 'failed';
     throw error;
   }
 };
 
-export const settleMultipartDiscard = async (
-  galleryId: string, photoId: string, uploadId: string, parts?: UploadPart[] | null,
-): Promise<'accepted' | 'released'> => {
-  for (let attempt = 0; ; attempt++) {
+const multipartOperation = async <T>(
+  galleryId: string, photoId: string, perform: () => Promise<T>,
+  options: { signal?: AbortSignal; gate: () => Promise<void>; inspectFirst?: boolean; observeRateLimit?: ObserveUploadRateLimit },
+): Promise<T | 'accepted' | 'failed'> => {
+  const { signal, gate, observeRateLimit } = options;
+  let inspect = options.inspectFirst;
+  let deadline: number | undefined;
+  let transientAttempts = 0;
+  const waitForLease = () => {
+    deadline ??= Date.now() + OPERATION_WAIT_MS;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new ApiError(409, 'Multipart operation still in progress');
+    return waitForUploadDelay(Math.min(STATUS_POLL_MS, remaining), signal);
+  };
+  for (;;) {
+    await gate();
+    if (deadline !== undefined && Date.now() > deadline) throw new ApiError(409, 'Multipart operation still in progress');
     try {
-      const status = await multipartState(galleryId, photoId);
-      if (status === 'accepted') return 'accepted';
-      if (status === 'failed') return 'released';
-      if (status === 'pending') {
-        if (parts === null) throw new Error('Missing transferred multipart ETags');
-        if (parts?.length) {
-          await completeMultipartUpload(galleryId, photoId, uploadId, parts.slice().sort((a, b) => a.PartNumber - b.PartNumber));
-          return 'accepted';
+      if (inspect) {
+        const state = await readMultipartState(galleryId, photoId, signal);
+        if (state === 'accepted' || state === 'failed') return state;
+        if (state === 'completing' || state === 'aborting') {
+          await waitForLease();
+          continue;
         }
-        await uploadTransportService.abortMultipart(galleryId, photoId, uploadId);
-        return 'released';
+        inspect = false;
       }
+      return await perform();
     } catch (error) {
       const status = uploadStatus(error);
-      if (status === 404 || status === 410) return 'released';
-      if (status !== 409 && !isTransientUploadStatus(status)) throw error;
+      if (signal?.aborted || status === 404 || status === 410) throw error;
+      if (status === 409) {
+        // Inspect instead of repeatedly issuing mutating requests while busy.
+        inspect = true;
+        if (deadline === undefined) deadline = Date.now() + OPERATION_WAIT_MS;
+        else await waitForLease();
+        continue;
+      }
+      if (!isTransientUploadStatus(status) || transientAttempts === 3) throw error;
+      if (deadline !== undefined && error instanceof ApiError && Date.now() + (error.retryAfterSeconds ?? 0) * 1000 > deadline) throw error;
+      await waitForUploadRetry(transientAttempts++, error instanceof ApiError ? error : undefined, signal, observeRateLimit);
     }
-    if (attempt === 3) throw new Error('Multipart upload could not be settled');
-    await waitForUploadDelay(retryDelay(attempt));
+  }
+};
+
+function unavailableMultipart(): ApiError {
+  return new ApiError(410, 'Multipart upload is no longer available');
+}
+
+export const completeMultipartUpload = async (
+  galleryId: string, photoId: string, uploadId: string, parts: UploadPart[], signal?: AbortSignal,
+  control?: UploadControl, observeRateLimit?: ObserveUploadRateLimit, inspectFirst = false,
+): Promise<void> => {
+  const result = await multipartOperation(galleryId, photoId, () =>
+    uploadTransportService.completeMultipart(galleryId, photoId, uploadId, parts, signal), {
+    signal, gate: () => waitForUploadOnline(control, signal), inspectFirst, observeRateLimit,
+  });
+  if (result === 'failed') throw unavailableMultipart();
+};
+
+export const settleMultipartDiscard = async (
+  galleryId: string, photoId: string, uploadId: string, parts?: UploadPart[] | null,
+  signal?: AbortSignal, inspectFirst = true,
+): Promise<'accepted' | 'released'> => {
+  const ordered = parts?.slice().sort((a, b) => a.PartNumber - b.PartNumber);
+  try {
+    const result = await multipartOperation(galleryId, photoId, async () => {
+      if (parts === null) throw new ApiError(400, 'Missing transferred multipart ETags');
+      if (ordered?.length) {
+        await uploadTransportService.completeMultipart(galleryId, photoId, uploadId, ordered, signal);
+        return 'accepted' as const;
+      }
+      await uploadTransportService.abortMultipart(galleryId, photoId, uploadId, signal);
+      return 'released' as const;
+    }, { signal, gate: () => waitForUploadOnline(undefined, signal), inspectFirst });
+    return result === 'accepted' ? 'accepted' : 'released';
+  } catch (error) {
+    const status = uploadStatus(error);
+    if (!signal?.aborted && (status === 404 || status === 410)) return 'released';
+    throw error;
   }
 };
 
 export const abortMultipartUpload = uploadTransportService.abortMultipart;
 
 export const resumeMultipartUpload = async (
-  galleryId: string, photoId: string, uploadId: string, signal?: AbortSignal, control?: UploadControl,
+  galleryId: string, photoId: string, uploadId: string, signal?: AbortSignal,
+  control?: UploadControl, observeRateLimit?: ObserveUploadRateLimit,
 ) => {
-  for (let attempt = 0; ; attempt++) {
-    await waitForUploadResume(control, signal);
-    try {
-      return await uploadTransportService.resumeMultipart(galleryId, photoId, uploadId, signal);
-    } catch (error) {
-      const status = uploadStatus(error);
-      if (signal?.aborted || attempt === 3 || (status !== 409 && !isTransientUploadStatus(status))) throw error;
-      await waitForUploadDelay(retryDelay(attempt), signal);
-    }
-  }
+  const result = await multipartOperation(galleryId, photoId, () =>
+    uploadTransportService.resumeMultipart(galleryId, photoId, uploadId, signal), {
+    signal, gate: () => waitForUploadResume(control, signal), observeRateLimit,
+  });
+  if (result === 'failed') throw unavailableMultipart();
+  return result;
 };
 
 const putPart = (url: string, blob: Blob, signal?: AbortSignal): Promise<string> =>
@@ -114,7 +141,7 @@ const putPart = (url: string, blob: Blob, signal?: AbortSignal): Promise<string>
     xhr.addEventListener('load', () => {
       if (xhr.status < 200 || xhr.status >= 300) {
         const expired = /ExpiredToken|RequestExpired|Request has expired/i.test(xhr.responseText ?? '');
-        finish(new PutError(`Part upload failed: ${xhr.status}`, xhr.status, expired));
+        finish(new PutError(`Part upload failed: ${xhr.status}`, xhr.status, expired, xhr.getResponseHeader('Retry-After')));
         return;
       }
       const etag = xhr.getResponseHeader('ETag');
@@ -140,7 +167,7 @@ const putPart = (url: string, blob: Blob, signal?: AbortSignal): Promise<string>
 export const uploadMultipartToS3 = async (
   getUrl: (index: number, expiredUrl?: string) => Promise<string>, file: File, partSize: number,
   saved: UploadPart[], onPart: (part: UploadPart, cumulativeBytes: number) => void,
-  signal?: AbortSignal, control?: UploadControl, trackNetwork?: (delta: 1 | -1) => void,
+  signal?: AbortSignal, control?: UploadControl, trackNetwork?: (delta: 1 | -1) => void, observeRateLimit?: ObserveUploadRateLimit,
 ): Promise<void> => {
   const total = Math.ceil(file.size / partSize);
   const previous = new Set(saved.map(({ PartNumber }) => PartNumber));
@@ -160,13 +187,12 @@ export const uploadMultipartToS3 = async (
         return;
       } catch (error) {
         if (signal?.aborted || !(error instanceof PutError)) throw error;
-        if ((error.status === 400 || error.status === 403) && error.expired) expiredUrl = url;
-        else if (!isTransientUploadStatus(error.status)) throw error;
-        if (control?.paused()) {
-          attempt--;
-        } else {
+        if ((error.statusCode === 400 || error.statusCode === 403) && error.expired) expiredUrl = url;
+        else if (!isTransientUploadStatus(error.statusCode)) throw error;
+        if (control?.paused() && error.retryAfterSeconds === undefined && error.statusCode !== 429) attempt--;
+        else {
           if (attempt === 4) throw error;
-          await waitForUploadDelay(retryDelay(attempt), signal);
+          await waitForUploadRetry(attempt, error, signal, observeRateLimit);
         }
       }
     }

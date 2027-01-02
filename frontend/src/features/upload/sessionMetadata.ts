@@ -38,17 +38,19 @@ export interface UploadCheckpointWriter {
   /** Claim a new incarnation against the last observed revision. */
   begin(session: UploadSessionMetadata, previousRevision: string | undefined): Promise<boolean>;
   update(changes: ReadonlyMap<number, UploadFileMetadata>): Promise<void>;
-  flush(): Promise<void>;
+  /** Drain checkpoints and return the last committed revision known to this writer. */
+  flush(): Promise<string | undefined>;
   /** Seal checkpoints and drain first; return the new empty revision if still owned. */
-  clear(): Promise<string | undefined>;
+  clear(observedRevision?: string): Promise<string | undefined>;
 }
 
 type SessionHeader = Omit<UploadSessionMetadata, 'files'>;
-type StoredHeader = SessionHeader | { owner: string; sessionId: string; cleared: true };
+type StoredHeader = (SessionHeader | { owner: string; sessionId: string; cleared: true }) & { revision: string };
 
 export const createUploadSessionId = newUuid;
 
 const resizedSources = new WeakMap<File, { source: SourceIdentity; digest: string }>();
+const verifiedDerivatives = new WeakMap<File, { file: File; digest: string }>();
 
 function identityFor(file: File): SourceIdentity {
   return { name: file.name, size: file.size, type: file.type, lastModified: file.lastModified, sourcePath: getUploadSourcePath(file) };
@@ -86,57 +88,90 @@ function identityKey(file: SourceIdentity, includePath = true): string {
   return JSON.stringify([includePath ? file.sourcePath : '', file.name, file.size, file.type, file.lastModified]);
 }
 
-export async function matchSessionFiles(metadata: UploadFileMetadata[], files: File[]): Promise<UploadPreparedFile[] | null> {
-  if (files.length < metadata.length) return null;
-  const selected = new Map<string, File | null>();
-  for (const file of files) {
-    const key = identityKey(identityFor(file));
-    selected.set(key, selected.has(key) ? null : file);
+export async function matchPartialSessionFiles(
+  metadata: readonly UploadFileMetadata[],
+  incoming: readonly File[],
+  retained: readonly File[] = [],
+): Promise<{ files: File[]; prepared: UploadPreparedFile[] | null }> {
+  const selected = new Map<string, { file: File | null; identity: SourceIdentity; retained?: true }>();
+  for (const file of incoming) {
+    const identity = identityFor(file);
+    const key = identityKey(identity);
+    selected.set(key, { file: selected.has(key) ? null : file, identity });
+  }
+  // A re-picked copy cannot make a previously verified selection ambiguous.
+  for (const file of retained) {
+    const identity = identityFor(file);
+    selected.set(identityKey(identity), { file, identity, retained: true });
   }
 
-  const matched = new Array<File>(metadata.length);
-  const used = new Set<File>();
-  const missing = new Map<string, number>();
-  // Reserve exact paths before considering pathless reselections of the same file identity.
-  for (const [index, entry] of metadata.entries()) {
-    const source = entry.resizedFrom ?? entry;
-    const file = selected.get(identityKey(source));
-    if (file === null || (file && used.has(file))) return null;
-    if (file) {
-      matched[index] = file;
-      used.add(file);
-    } else {
-      const key = identityKey(source, false);
-      if (missing.has(key)) return null;
-      missing.set(key, index);
+  const sources = metadata.map((entry) => entry.resizedFrom ?? entry);
+  const exactCounts = new Map<string, number>();
+  for (const source of sources) {
+    const key = identityKey(source);
+    exactCounts.set(key, (exactCounts.get(key) ?? 0) + 1);
+  }
+
+  const matches = new Array<File | undefined>(metadata.length);
+  const missingPathless = new Map<string, number | null>();
+  const missingWithPath = new Map<string, number | null>();
+  for (const [index, source] of sources.entries()) {
+    const key = identityKey(source);
+    const candidate = selected.get(key);
+    const uniqueSource = exactCounts.get(key) === 1;
+    if (uniqueSource && candidate?.file) matches[index] = candidate.file;
+    else {
+      const missing = source.sourcePath ? missingWithPath : missingPathless;
+      const withoutPath = identityKey(source, false);
+      missing.set(withoutPath, uniqueSource && !candidate && !missing.has(withoutPath) ? index : null);
     }
   }
-  if (missing.size) {
-    for (const file of files) {
-      if (used.has(file)) continue;
-      const identity = identityFor(file);
+  if (missingPathless.size || missingWithPath.size) {
+    const fallback = new Map<number, File | null>();
+    const verifiedFallback = new Map<number, File | null>();
+    for (const [key, { file, identity, retained }] of selected) {
+      if (exactCounts.has(key)) continue;
+      // Each fallback pairs a file with a path and a file without one, never two different paths.
+      const missing = identity.sourcePath ? missingPathless : missingWithPath;
       const index = missing.get(identityKey(identity, false));
-      if (index === undefined) continue;
-      const source = metadata[index].resizedFrom ?? metadata[index];
-      if (source.sourcePath && identity.sourcePath) continue;
-      if (matched[index]) return null;
-      matched[index] = file;
+      if (index == null) continue;
+      const candidates = retained ? verifiedFallback : fallback;
+      candidates.set(index, candidates.has(index) ? null : file);
     }
-    for (const index of missing.values()) if (!matched[index]) return null;
+    for (const [index, file] of fallback) if (file && !verifiedFallback.has(index)) matches[index] = file;
+    for (const [index, file] of verifiedFallback) if (file) matches[index] = file;
   }
 
+  const files: File[] = [];
   const prepared: UploadPreparedFile[] = [];
   for (const [index, entry] of metadata.entries()) {
-    let file = matched[index];
+    const selected = matches[index];
+    if (!selected) continue;
+    let file = selected;
     if (entry.resizedFrom) {
-      file = await resizeImageForUpload(file);
-      if (!entry.resizedDigest || identityKey(identityFor(file), false) !== identityKey(entry, false) || await digest(file) !== entry.resizedDigest) return null;
+      if (!entry.resizedDigest) continue;
+      const expected = identityKey(entry, false);
+      const verified = verifiedDerivatives.get(selected);
+      if (verified?.digest === entry.resizedDigest && identityKey(identityFor(verified.file), false) === expected) {
+        file = verified.file;
+      } else {
+        try {
+          file = await resizeImageForUpload(selected);
+          if (identityKey(identityFor(file), false) !== expected || await digest(file) !== entry.resizedDigest) continue;
+        } catch {
+          // An unreadable selection must not discard other files that verified successfully.
+          continue;
+        }
+        verifiedDerivatives.set(selected, { file, digest: entry.resizedDigest });
+      }
       resizedSources.set(file, { source: entry.resizedFrom, digest: entry.resizedDigest });
     }
+    files.push(selected);
     prepared.push({ file, filename: entry.filename, ...checkpointsFor(entry) });
   }
-  for (const [index, entry] of metadata.entries()) setUploadSourcePath(prepared[index].file, entry.sourcePath);
-  return prepared;
+  if (prepared.length !== metadata.length) return { files, prepared: null };
+  for (const [index, item] of prepared.entries()) setUploadSourcePath(item.file, metadata[index].sourcePath);
+  return { files, prepared };
 }
 
 const databaseName = 'viewport-upload-sessions';
@@ -149,7 +184,7 @@ function ownerRows(owner: string): IDBKeyRange {
 async function database(): Promise<IDBDatabase> {
   // A second open queued behind a blocked upgrade does not receive its own `blocked` event.
   if (opening) return opening;
-  const request = indexedDB.open(databaseName, 3);
+  const request = indexedDB.open(databaseName, 4);
   opening = new Promise((resolve, reject) => {
     let unavailable = false;
     // Opens from another tab can also queue behind a blocked request without an event.
@@ -171,8 +206,11 @@ async function database(): Promise<IDBDatabase> {
       headers.onsuccess = () => {
         const cursor = headers.result;
         if (!cursor) return;
-        const { files, ...header } = cursor.value as Omit<SessionHeader, 'sessionId'> & { files?: UploadFileMetadata[] };
-        cursor.update({ ...header, sessionId: createUploadSessionId() });
+        const { files, ...header } = cursor.value as Omit<StoredHeader, 'revision' | 'sessionId'> & {
+          sessionId?: string;
+          files?: UploadFileMetadata[];
+        };
+        cursor.update({ ...header, sessionId: header.sessionId ?? createUploadSessionId(), revision: createUploadSessionId() });
         files?.forEach((metadata, index) => rows.put({ owner: header.owner, index, metadata }));
         cursor.continue();
       };
@@ -207,10 +245,12 @@ export async function readUploadRecovery(owner: string): Promise<{
       const rows = tx.objectStore('files').getAll(ownerRows(owner));
       tx.oncomplete = () => {
         const stored = header.result as StoredHeader | undefined;
-        const session = stored && !('cleared' in stored)
-          ? { ...stored, files: rows.result.map((row) => row.metadata) }
-          : undefined;
-        resolve({ session, revision: stored?.sessionId });
+        if (!stored || 'cleared' in stored) {
+          resolve({ session: undefined, revision: stored?.revision });
+          return;
+        }
+        const { revision, ...session } = stored;
+        resolve({ session: { ...session, files: rows.result.map((row) => row.metadata) }, revision });
       };
       tx.onabort = () => reject(tx.error);
     });
@@ -219,8 +259,8 @@ export async function readUploadRecovery(owner: string): Promise<{
 
 async function mutateOwnedSession(
   owner: string,
-  expectedSessionId: string | undefined,
-  mutate: (sessions: IDBObjectStore, rows: IDBObjectStore) => void,
+  expectedRevision: string | undefined,
+  mutate: (sessions: IDBObjectStore, rows: IDBObjectStore, stored: StoredHeader | undefined) => boolean,
 ): Promise<boolean> {
   const db = await database();
   try {
@@ -231,9 +271,8 @@ async function mutateOwnedSession(
       const header = sessions.get(owner);
       let applied = false;
       header.onsuccess = () => {
-        if ((header.result as StoredHeader | undefined)?.sessionId !== expectedSessionId) return;
-        mutate(sessions, rows);
-        applied = true;
+        const stored = header.result as StoredHeader | undefined;
+        if (stored?.revision === expectedRevision) applied = mutate(sessions, rows, stored);
       };
       tx.oncomplete = () => resolve(applied);
       tx.onabort = () => reject(tx.error);
@@ -249,11 +288,13 @@ export function createUploadCheckpointWriter(owner: string, sessionId: string, o
   let beginning: Promise<boolean> | undefined;
   let sealed = false;
   let failed = false;
+  let ownRevision: string | undefined;
   let clearing: Promise<string | undefined> | undefined;
 
   const enqueue = (write: () => Promise<void>) => {
     tail = tail.then(() => failed ? undefined : write()).catch(() => {
       failed = true;
+      ownRevision = undefined;
       pending.clear();
       onError();
     });
@@ -262,34 +303,42 @@ export function createUploadCheckpointWriter(owner: string, sessionId: string, o
 
   return {
     /** Claim ownership only if the owner still points at the session the caller observed. */
-    begin(session: UploadSessionMetadata, previousSessionId: string | undefined) {
+    begin(session: UploadSessionMetadata, previousRevision: string | undefined) {
       if (beginning) return beginning;
       if (sealed) return Promise.resolve(false);
       const { files, galleryId, projectId, galleryName } = session;
       let applied = false;
       beginning = enqueue(async () => {
-        applied = await mutateOwnedSession(owner, previousSessionId, (sessions, rows) => {
+        applied = await mutateOwnedSession(owner, previousRevision, (sessions, rows) => {
           rows.delete(ownerRows(owner));
-          sessions.put({ owner, sessionId, galleryId, projectId, galleryName } satisfies SessionHeader);
+          sessions.put({ owner, sessionId, revision: sessionId, galleryId, projectId, galleryName } satisfies StoredHeader);
           files.forEach((metadata, index) => rows.put({ owner, index, metadata }));
+          return true;
         });
+        if (applied) ownRevision = sessionId;
       }).then(() => applied);
       return beginning;
     },
     update(changes: ReadonlyMap<number, UploadFileMetadata>) {
-      if (sealed || failed) return tail;
+      if (sealed || failed || !beginning) return tail;
       for (const [index, row] of changes) pending.set(index, row);
       if (!draining && pending.size) {
         draining = true;
         enqueue(async () => {
           try {
-            while (pending.size) {
+            while (ownRevision && pending.size) {
               const batch = pending;
               pending = new Map();
-              await mutateOwnedSession(owner, sessionId, (_, rows) => {
+              const nextRevision = createUploadSessionId();
+              const applied = await mutateOwnedSession(owner, ownRevision, (sessions, rows, stored) => {
+                if (!stored || 'cleared' in stored || stored.sessionId !== sessionId) return false;
                 for (const [index, metadata] of batch) rows.put({ owner, index, metadata });
+                sessions.put({ ...stored, revision: nextRevision });
+                return true;
               });
+              ownRevision = applied ? nextRevision : undefined;
             }
+            if (!ownRevision) pending.clear();
           } finally {
             draining = false;
           }
@@ -297,19 +346,24 @@ export function createUploadCheckpointWriter(owner: string, sessionId: string, o
       }
       return tail;
     },
-    flush: () => tail,
+    flush: () => tail.then(() => ownRevision),
     /** Drain already-queued writes before clearing; reject late checkpoints immediately. */
-    clear() {
+    clear(observedRevision?: string) {
       if (clearing) return clearing;
       sealed = true;
       let revision: string | undefined;
       clearing = enqueue(async () => {
+        const expectedRevision = beginning ? ownRevision : observedRevision;
+        if (!expectedRevision) return;
         const nextRevision = createUploadSessionId();
-        const applied = await mutateOwnedSession(owner, sessionId, (sessions, rows) => {
+        const applied = await mutateOwnedSession(owner, expectedRevision, (sessions, rows, stored) => {
+          if (!stored || 'cleared' in stored || stored.sessionId !== sessionId) return false;
           rows.delete(ownerRows(owner));
-          // Retain a generation even without an active session: absence must not match a stale claim.
-          sessions.put({ owner, sessionId: nextRevision, cleared: true } satisfies StoredHeader);
+          // Retain a revision even without an active session: absence must not match a stale claim.
+          sessions.put({ owner, sessionId, revision: nextRevision, cleared: true } satisfies StoredHeader);
+          return true;
         });
+        ownRevision = undefined;
         if (applied) revision = nextRevision;
       }).then(() => revision);
       return clearing;

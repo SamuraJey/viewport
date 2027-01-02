@@ -11,18 +11,20 @@ from fastapi.testclient import TestClient
 from httpx2 import ASGITransport, AsyncClient
 from sqlalchemy import Engine, event, select, text, update
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 
 from tests.helpers import _build_valid_image_upload, create_test_thumbnail_from_path, upload_photo_via_presigned
 from viewport import background_tasks
 from viewport.background_tasks import cleanup_deleted_accounts_task, create_thumbnails_batch_task, delete_gallery_data_task
+from viewport.dependencies import get_redis
 from viewport.models import AccountCleanup, Gallery, Photo, Project, User
 from viewport.models.db import get_db
 from viewport.models.gallery import PhotoUploadIntent, PhotoUploadStatus
 from viewport.repositories.gallery_repository import GalleryRepository
 from viewport.repositories.project_repository import ProjectRepository
 from viewport.s3_utils import get_s3_client, get_s3_settings
+from viewport.services.account_deletion import delete_account, lock_account_for_deletion
 from viewport.services.upload_dispatch import _acknowledge_uploads, _claim_uploads, recover_upload_dispatch_task
 from viewport.task_utils import BatchTaskResult
 
@@ -381,6 +383,122 @@ async def test_create_gallery_and_reorder_projects_do_not_deadlock(independent_r
         assert created.status_code == 201 and created.json()["project_id"] == projects[0]
     with Session(sync_engine) as db:
         assert [str(project_id) for project_id in db.scalars(select(Project.id).order_by(Project.manual_order))] == projects
+
+
+@pytest.mark.asyncio
+async def test_create_project_gallery_retries_after_concurrent_membership_insert(independent_requests, authenticated_client, async_engine, sync_engine):
+    project_id = UUID(authenticated_client.post("/projects", json={"name": "Named project"}).json()["id"])
+    owner_id = UUID(authenticated_client.get("/me").json()["id"])
+    sessions = async_sessionmaker(async_engine, expire_on_commit=False)
+    locking_project = asyncio.Event()
+
+    def observe_membership(conn, cursor, statement, parameters, context, executemany):
+        if "FROM projects" in statement and "FOR UPDATE" in statement:
+            locking_project.set()
+
+    async with independent_requests as client, sessions() as db:
+        await db.execute(select(Project.id).where(Project.id == project_id).with_for_update())
+        with observe_sql(async_engine, observe_membership):
+            request = asyncio.create_task(client.post(f"/projects/{project_id}/galleries", json={"name": "Requested"}))
+            try:
+                await asyncio.wait_for(locking_project.wait(), 5)
+                db.add(Gallery(owner_id=owner_id, project_id=project_id, name="Concurrent"))
+                await db.commit()
+            finally:
+                await db.rollback()
+                created = await asyncio.wait_for(request, 5)
+
+    assert created.status_code == 201 and created.json()["project_name"] == "Named project"
+    with Session(sync_engine) as db:
+        rows = db.execute(select(Gallery.id, Gallery.name, Gallery.project_position).where(Gallery.project_id == project_id).order_by(Gallery.project_position)).all()
+    assert [(name, position) for _, name, position in rows] == [("Concurrent", 0), ("Requested", 1)]
+    assert str(rows[1].id) == created.json()["id"]
+
+
+@pytest.mark.asyncio
+async def test_project_cover_waits_for_account_delete_without_lock_inversion(independent_requests, authenticated_client, gallery_id_fixture, async_engine, sync_engine):
+    gallery_id = UUID(gallery_id_fixture)
+    photo_id = uuid4()
+    owner_id = UUID(authenticated_client.get("/me").json()["id"])
+    with Session(sync_engine) as db, db.begin():
+        project_id = db.get_one(Gallery, gallery_id).project_id
+        db.add(Photo(id=photo_id, gallery_id=gallery_id, object_key="cover.jpg", thumbnail_object_key="cover.avif", file_size=1, status=PhotoUploadStatus.SUCCESSFUL))
+    sessions = async_sessionmaker(async_engine, expire_on_commit=False)
+    cover_write = asyncio.Event()
+
+    def observe_cover(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("UPDATE projects") or ("FOR SHARE" in statement and "FROM galleries" in statement):
+            cover_write.set()
+
+    async with independent_requests as client, sessions() as db:
+        await db.execute(text("SET LOCAL lock_timeout = '3s'"))
+        await db.execute(select(Gallery.id).where(Gallery.id == gallery_id).with_for_update())
+        await db.execute(select(Photo.id).where(Photo.id == photo_id).with_for_update())
+        with observe_sql(async_engine, observe_cover):
+            request = asyncio.create_task(client.patch(f"/projects/{project_id}", json={"cover_photo_id": str(photo_id)}))
+            try:
+                await asyncio.wait_for(cover_write.wait(), 5)
+                await lock_account_for_deletion(db, owner_id)
+                await delete_account(db, owner_id)
+                await db.commit()
+            finally:
+                await db.rollback()
+                result = await asyncio.wait_for(request, 5)
+
+    assert result.status_code == 404
+    with Session(sync_engine) as db:
+        assert db.get(User, owner_id) is None
+        assert db.get(Project, project_id) is None
+        assert db.get(Photo, photo_id) is None
+
+
+@pytest.mark.asyncio
+async def test_project_cover_returns_committed_response_after_concurrent_account_delete(
+    independent_requests, authenticated_client, gallery_id_fixture, async_engine, sync_engine, test_user_data, monkeypatch
+):
+    gallery_id = UUID(gallery_id_fixture)
+    photo_id = uuid4()
+    with Session(sync_engine) as db, db.begin():
+        project_id = db.get_one(Gallery, gallery_id).project_id
+        db.add(Photo(id=photo_id, gallery_id=gallery_id, object_key="cover.jpg", thumbnail_object_key="cover.avif", file_size=1, status=PhotoUploadStatus.SUCCESSFUL))
+
+    cover_committing = asyncio.Event()
+    deletion_locking = asyncio.Event()
+    deletion_finished = asyncio.Event()
+    update_task = None
+    commit = AsyncSession.commit
+
+    def observe_delete(conn, cursor, statement, parameters, context, executemany):
+        if "FOR UPDATE" in statement and "FROM galleries" in statement:
+            deletion_locking.set()
+
+    async def pause_cover_commit(db):
+        if asyncio.current_task() is update_task and any(isinstance(row, Project) for row in db.dirty):
+            cover_committing.set()
+            await asyncio.wait_for(deletion_locking.wait(), 5)
+            await commit(db)
+            await asyncio.wait_for(deletion_finished.wait(), 5)
+        else:
+            await commit(db)
+
+    async def no_redis():
+        return None
+
+    monkeypatch.setattr(AsyncSession, "commit", pause_cover_commit)
+    monkeypatch.setitem(authenticated_client.app.dependency_overrides, get_redis, no_redis)
+    async with independent_requests as client:
+        update_task = asyncio.create_task(client.patch(f"/projects/{project_id}", json={"cover_photo_id": str(photo_id)}))
+        try:
+            await asyncio.wait_for(cover_committing.wait(), 5)
+            with observe_sql(async_engine, observe_delete):
+                deleted = await asyncio.wait_for(client.post("/me/delete", json=test_user_data), 5)
+        finally:
+            deletion_finished.set()
+            updated = await asyncio.wait_for(update_task, 5)
+
+    assert deleted.status_code == 204
+    assert updated.status_code == 200 and updated.json()["cover_photo_id"] == str(photo_id)
+    assert updated.json()["gallery_count"] == 0
 
 
 @pytest.mark.asyncio

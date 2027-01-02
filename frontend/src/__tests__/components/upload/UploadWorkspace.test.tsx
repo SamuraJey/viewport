@@ -28,6 +28,7 @@ const saved = { owner: 'owner:test', sessionId: 'saved', galleryId: 'gallery-1',
 const begin = vi.fn().mockResolvedValue(true);
 const clear = vi.fn().mockResolvedValue('cleared');
 const update = vi.fn().mockResolvedValue(undefined);
+const flush = vi.fn().mockResolvedValue('checkpoint-2');
 const refresh = vi.fn();
 const recoveryPanel = () => screen.queryByRole('region', { name: 'Recover upload' });
 const original = (name = 'photo.jpg') => new File(['abc'], name, { type: 'image/jpeg', lastModified: 0 });
@@ -48,23 +49,36 @@ beforeEach(() => {
   vi.clearAllMocks();
   useAuthStore.setState({ user: { id: 'test' } as never });
   vi.mocked(readUploadRecovery).mockResolvedValue({ session: saved, revision: saved.sessionId });
-  vi.mocked(createUploadCheckpointWriter).mockReturnValue({ begin, clear, update, flush: vi.fn().mockResolvedValue(undefined) });
+  vi.mocked(createUploadCheckpointWriter).mockReturnValue({ begin, clear, update, flush });
   vi.mocked(api.get).mockResolvedValue({ data: { id: 'gallery-1', project_id: 'project-1' } as GalleryDetail });
   vi.mocked(api.delete).mockResolvedValue(undefined);
 });
 
 describe('UploadWorkspace recovery', () => {
   it('retains recovery if discarding reservations fails, then clears it after retry', async () => {
-    vi.mocked(photoService.discardUploadSession).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
+    vi.mocked(photoService.discardUploadSession).mockRejectedValueOnce(new ApiError(429, 'Limited', undefined, 3)).mockResolvedValueOnce(undefined);
     const user = userEvent.setup();
     mount();
     await user.click(await screen.findByRole('button', { name: 'Discard upload' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not discard this upload');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Wait at least 3 seconds before trying again.');
     expect(clear).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Discard upload' }));
     await waitFor(() => expect(recoveryPanel()).not.toBeInTheDocument());
-    expect(photoService.discardUploadSession).toHaveBeenCalledWith('gallery-1', files);
+    expect(photoService.discardUploadSession).toHaveBeenCalledWith('gallery-1', files, expect.any(AbortSignal));
     expect(clear).toHaveBeenCalledOnce();
+  });
+
+  it('aborts a pending discard when its gallery is deleted', async () => {
+    vi.mocked(photoService.discardUploadSession).mockImplementationOnce(async (_id, _files, signal) => {
+      await new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve()));
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard upload' }));
+    await waitFor(() => expect(photoService.discardUploadSession).toHaveBeenCalledOnce());
+    await act(async () => { await galleryService.deleteGallery('gallery-1'); });
+    expect(vi.mocked(photoService.discardUploadSession).mock.calls[0][2]?.aborted).toBe(true);
+    expect(clear).toHaveBeenCalledOnce();
+    expect(recoveryPanel()).not.toBeInTheDocument();
   });
 
   it('retains recovery on a network failure but clears a real Axios 404 on resume', async () => {
@@ -72,7 +86,7 @@ describe('UploadWorkspace recovery', () => {
     mount();
     await screen.findByRole('region', { name: 'Recover upload' });
     select(original());
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not check the upload destination');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Network Error');
     expect(clear).not.toHaveBeenCalled();
     select(original());
     await waitFor(() => expect(recoveryPanel()).not.toBeInTheDocument());
@@ -157,8 +171,11 @@ describe('UploadWorkspace recovery', () => {
     vi.mocked(readUploadRecovery).mockResolvedValue({ session: { ...saved, files: [...files, second] }, revision: saved.sessionId });
     mount();
     await screen.findByRole('region', { name: 'Recover upload' });
-    select(original());
+    fireEvent.change(recoveryPanel()!.querySelector('input[type="file"]')!, { target: { files: [original(), original('foreign.jpg')] } });
     expect(await screen.findByText(/1 of 2 files selected/)).toBeVisible();
+    select(original('wrong.jpg'));
+    await screen.findByRole('alert');
+    expect(screen.getByText(/1 of 2 files selected/)).toBeVisible();
     select(original('second.jpg'));
     await userEvent.click(await screen.findByRole('button', { name: 'Close upload dialog' }));
     await userEvent.click(screen.getByRole('button', { name: 'Yes, Close' }));
@@ -184,6 +201,8 @@ describe('UploadWorkspace recovery', () => {
   });
 
   it('keeps an unconfirmed transferred ID after Done', async () => {
+    vi.mocked(readUploadRecovery).mockResolvedValueOnce({ session: saved, revision: 'checkpoint-1' })
+      .mockResolvedValueOnce({ session: { ...saved, files: [{ ...files[0], transferred: true }] }, revision: 'checkpoint-2' });
     vi.mocked(photoService.uploadPhotosPresigned).mockImplementationOnce(async (_gallery, [item], _progress, _signal, control) => {
       item.transferred = true;
       control?.onCheckpoint?.([item]);
@@ -198,6 +217,68 @@ describe('UploadWorkspace recovery', () => {
     expect(await screen.findByRole('region', { name: 'Recover upload' })).toBeVisible();
     expect(clear).not.toHaveBeenCalled();
     expect(update.mock.calls[0][0].get(0)).toMatchObject({ photo_id: 'photo-1', transferred: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Discard upload' }));
+    expect(begin.mock.calls[0][1]).toBe('checkpoint-1');
+    expect(begin).toHaveBeenLastCalledWith(expect.anything(), 'checkpoint-2');
+  });
+
+  it('clears an observed recovery with the checkpoint revision, not the session ID', async () => {
+    vi.mocked(readUploadRecovery).mockResolvedValue({ session: saved, revision: 'checkpoint-1' });
+    mount();
+    await screen.findByRole('region', { name: 'Recover upload' });
+    await act(async () => { await galleryService.deleteGallery('gallery-1'); });
+    expect(clear).toHaveBeenCalledWith('checkpoint-1');
+  });
+
+  it('shows the competing snapshot instead of local reservations when another tab takes over before close', async () => {
+    const newer = { ...saved, sessionId: 'newer', galleryName: 'Other tab' };
+    vi.mocked(readUploadRecovery).mockResolvedValueOnce({ session: saved, revision: 'first' })
+      .mockResolvedValueOnce({ session: newer, revision: 'second' });
+    vi.mocked(photoService.uploadPhotosPresigned).mockImplementationOnce(async (_gallery, [item], _progress, _signal, callbacks) => {
+      item.transferred = true;
+      callbacks?.onCheckpoint?.([item]);
+      callbacks?.onSettled?.();
+      return { total_files: 1, successful_uploads: 0, failed_uploads: 1, results: [{ filename: item.filename, success: false }] };
+    });
+    mount();
+    await screen.findByRole('region', { name: 'Recover upload' });
+    select(original());
+    await userEvent.click(await screen.findByRole('button', { name: 'Resume upload' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(await screen.findByText(/Other tab/)).toBeVisible();
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  it.each(['gallery', 'project', 'project during reload'])('does not revive recovery when the %s is deleted during cancellation settlement', async (kind) => {
+    vi.mocked(readUploadRecovery).mockResolvedValue({ session: undefined, revision: undefined });
+    if (kind === 'project') vi.mocked(readUploadRecovery).mockResolvedValueOnce({ session: undefined, revision: undefined })
+      .mockResolvedValueOnce({ session: saved, revision: 'checkpoint-2' });
+    let resolveSnapshot!: (snapshot: { session: typeof saved; revision: string }) => void;
+    if (kind === 'project during reload') vi.mocked(readUploadRecovery).mockResolvedValueOnce({ session: undefined, revision: undefined })
+      .mockReturnValueOnce(new Promise((resolve) => { resolveSnapshot = resolve; }));
+    let control!: UploadControl;
+    vi.mocked(photoService.uploadPhotosPresigned).mockImplementationOnce(async (_gallery, [item], _progress, signal, callbacks) => {
+      control = callbacks!;
+      item.photo_id = 'pending';
+      control.onCheckpoint?.([item]);
+      await new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve()));
+      return { total_files: 1, successful_uploads: 0, failed_uploads: 0, results: [] };
+    });
+    mount();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stage' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Stage' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Close upload dialog' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, Cancel' }));
+    let rejectLookup!: (error: Error) => void;
+    if (kind !== 'gallery') vi.mocked(api.get).mockReturnValueOnce(new Promise((_resolve, reject) => { rejectLookup = reject; }));
+    await act(async () => { await (kind !== 'gallery' ? projectService.deleteProject('project-1') : galleryService.deleteGallery('gallery-1')); });
+    await act(async () => { control.onSettled?.(); });
+    if (kind !== 'gallery') await act(async () => { rejectLookup(missing()); });
+    if (kind === 'project during reload') await act(async () => { resolveSnapshot({ session: saved, revision: 'checkpoint-2' }); });
+    expect(clear).toHaveBeenCalledOnce();
+    expect(recoveryPanel()).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stage' })).toBeEnabled();
   });
 
   it('refreshes a minimized gallery on acceptance and after cancellation, then clears on settlement', async () => {

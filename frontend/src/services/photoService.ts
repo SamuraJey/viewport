@@ -28,6 +28,7 @@ import { uploadOwnerPhotos, resetUploadIntent } from './ownerPhotoUpload';
 import { abortMultipartUpload, completeMultipartUpload, settleMultipartDiscard } from './uploadMultipart';
 import { confirmUploadDecisions, MAX_CONFIRM_ITEMS, UNVERIFIED_CONFIRMATION } from './uploadConfirmation';
 import { uploadTransportService } from './uploadTransportService';
+import { waitForUploadRetry } from './uploadRequests';
 
 const DOWNLOAD_TARGET_NAME = 'viewport-browser-download';
 
@@ -377,7 +378,9 @@ const discardUploadSession = async (
   files: readonly (Pick<UploadPreparedFile, 'photo_id' | 'accepted' | 'transferred' | 'upload_mode' | 'upload_id' | 'parts_etags' | 'client_upload_id' | 'presignPending'> & {
     type: string; name: string; filename?: string; size?: number;
   })[],
+  signal?: AbortSignal,
 ): Promise<void> => {
+  signal?.throwIfAborted();
   if (isDemoModeEnabled()) return;
 
   const accepted = new Set(files.flatMap((file) => file.accepted && file.photo_id ? [file.photo_id] : []));
@@ -385,6 +388,7 @@ const discardUploadSession = async (
   const multipart = new Map<string, { uploadId: string; parts?: UploadPreparedFile['parts_etags'] | null }>();
   const pendingPresigns: { filename: string; file_size: number; content_type: string; client_upload_id: string }[] = [];
   let unresolved = false;
+  let failure: ApiError | undefined;
   for (const file of files) {
     const id = file.photo_id;
     if (file.accepted || (id && accepted.has(id))) continue;
@@ -408,34 +412,56 @@ const discardUploadSession = async (
   for (let start = 0; start < pendingPresigns.length; start += 50) {
     const batch = pendingPresigns.slice(start, start + 50);
     try {
-      const items = await uploadTransportService.presign(galleryId, { files: batch, replay_only: true });
+      let items;
+      for (let attempt = 0; ; attempt++) {
+        signal?.throwIfAborted();
+        try {
+          items = await uploadTransportService.presign(galleryId, { files: batch, replay_only: true }, { signal });
+          signal?.throwIfAborted();
+          break;
+        } catch (error) {
+          signal?.throwIfAborted();
+          if (!(error instanceof ApiError) || error.statusCode !== 429 || attempt === 3) throw error;
+          await waitForUploadRetry(attempt, error, signal);
+        }
+      }
       for (const [index] of batch.entries()) {
         const item = items[index];
         if (item?.success && item.photo_id) {
           if (!item.accepted && !accepted.has(item.photo_id) && !decisions.has(item.photo_id)) decisions.set(item.photo_id, { id: item.photo_id, success: false });
         } else if (item?.error !== 'Upload intent is no longer available') unresolved = true;
       }
-    } catch {
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof ApiError && (!failure || error.statusCode === 429)) failure = error;
       unresolved = true;
     }
   }
   const items = [...decisions.values()];
   for (let start = 0; start < items.length; start += MAX_CONFIRM_ITEMS) {
+    signal?.throwIfAborted();
     const remaining = await confirmUploadDecisions(
       galleryId,
       items.slice(start, start + MAX_CONFIRM_ITEMS),
       (_, reply) => reply.success || reply.error === 'not_found' || reply.error === 'upload_failed',
+      { discardSignal: signal },
     );
-    if (remaining.length) unresolved = true;
+    if (remaining.pending.length) {
+      unresolved = true;
+      if (remaining.failure && (!failure || remaining.failure.statusCode === 429)) failure = remaining.failure;
+    }
   }
   for (const [photoId, { uploadId, parts }] of multipart) {
     try {
-      await settleMultipartDiscard(galleryId, photoId, uploadId, parts);
-    } catch {
+      await settleMultipartDiscard(galleryId, photoId, uploadId, parts, signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof ApiError && (!failure || error.statusCode === 429)) failure = error;
       unresolved = true;
     }
   }
-  if (unresolved) throw new Error(UNVERIFIED_CONFIRMATION);
+  signal?.throwIfAborted();
+  if (unresolved) throw failure ?? new Error(UNVERIFIED_CONFIRMATION);
 };
 
 export const photoService = {

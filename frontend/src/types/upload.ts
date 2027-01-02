@@ -1,3 +1,5 @@
+import type { ErrorFeedback } from '../lib/errorHandling';
+
 export type UploadStatus = 'queued' | 'uploading' | 'confirming' | 'success' | 'failed';
 
 export interface UploadJob {
@@ -7,6 +9,7 @@ export interface UploadJob {
   status: UploadStatus;
   progress: number;
   error?: string;
+  feedback?: ErrorFeedback;
   retryable?: boolean;
   renameWarning?: string;
 }

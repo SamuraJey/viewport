@@ -1,13 +1,13 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { UploadConfirmModal, type UploadConfirmModalProps } from './UploadConfirmModal';
-import { readUploadRecovery, createUploadSessionId, createUploadCheckpointWriter, matchSessionFiles, type UploadSessionMetadata, type UploadFileMetadata, type UploadCheckpointWriter } from '../../features/upload/sessionMetadata';
+import { readUploadRecovery, createUploadSessionId, createUploadCheckpointWriter, matchPartialSessionFiles, type UploadSessionMetadata, type UploadFileMetadata, type UploadCheckpointWriter } from '../../features/upload/sessionMetadata';
 import { photoService } from '../../services/photoService';
 import { filterTopLevelFiles, prepareUploadSelection } from '../../features/upload/intake';
 import { galleryService } from '../../services/galleryService';
-import { handleApiError } from '../../lib/errorHandling';
+import { apiErrorFeedback, handleApiError, localizeError, type ErrorFeedback } from '../../lib/errorHandling';
 import { subscribeToDestinationDeletion, uploadOwnerKey, type UploadDestinationDeletion } from '../../services/uploadDestinationDeletion';
 import type { PhotoUploadResponse, UploadPreparedFile } from '../../types';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 import { toast } from 'sonner';
 
 type UploadSessionOptions = NonNullable<UploadConfirmModalProps['session']>;
@@ -48,7 +48,8 @@ export function UploadWorkspace({ ownerId, children }: { ownerId: string; childr
   const recoveryRef = useRef<UploadSessionMetadata | undefined>(undefined);
   const revision = useRef<string | undefined>(undefined);
   const deleted = useRef<UploadDestinationDeletion[]>([]);
-  const [recoveryError, setRecoveryError] = useState(false);
+  useLocale();
+  const [recoveryError, setRecoveryError] = useState<ErrorFeedback>();
   const [loading, setLoading] = useState(true);
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -57,8 +58,9 @@ export function UploadWorkspace({ ownerId, children }: { ownerId: string; childr
   const callbacks = useRef(new Map<string, { complete: (result: PhotoUploadResponse) => void; refresh?: Refresh }>());
   const [recovering, setRecovering] = useState(false);
   const [discarding, setDiscarding] = useState(false);
-  const [discardError, setDiscardError] = useState(false);
+  const [discardError, setDiscardError] = useState<ErrorFeedback>();
   const operation = useRef(false);
+  const discardController = useRef<AbortController | undefined>(undefined);
   const recoveryGeneration = useRef(0);
   const started = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -79,37 +81,43 @@ export function UploadWorkspace({ ownerId, children }: { ownerId: string; childr
   }, []);
   const reset = useCallback(() => {
     recoveryGeneration.current++;
+    discardController.current?.abort();
+    discardController.current = undefined;
     operation.current = false;
     setRecovering(false);
     setMismatch(false);
     started.current = false;
     update(null);
     setSavedRecovery(undefined);
-    setRecoveryError(false);
-    setDiscardError(false);
+    setRecoveryError(undefined);
+    setDiscardError(undefined);
     setDiscarding(false);
     setVisible(false);
     setBusy(false);
   }, [update, setSavedRecovery]);
   const writer = useRef<UploadCheckpointWriter | undefined>(undefined);
+  const settling = useRef<UploadSessionMetadata | undefined>(undefined);
+  const reloadRecovery = useCallback(async (expected?: UploadCheckpointWriter) => {
+    try {
+      const snapshot = await readUploadRecovery(owner);
+      if (writer.current !== expected) return;
+      revision.current = snapshot.revision;
+      writer.current = snapshot.session ? createUploadCheckpointWriter(owner, snapshot.session.sessionId, storageError) : undefined;
+      setSavedRecovery(snapshot.session);
+    } catch { storageError(); }
+  }, [owner, setSavedRecovery, storageError]);
   const clear = useCallback(async () => {
     const current = writer.current;
     writer.current = undefined;
+    settling.current = undefined;
     reset();
     if (!current || unavailable.current) return;
     setLoading(true);
-    const next = await current.clear();
+    const next = await current.clear(revision.current);
     if (next) revision.current = next;
-    else if (!unavailable.current) {
-      try {
-        const snapshot = await readUploadRecovery(owner);
-        revision.current = snapshot.revision;
-        writer.current = snapshot.session ? createUploadCheckpointWriter(owner, snapshot.session.sessionId, storageError) : undefined;
-        setSavedRecovery(snapshot.session);
-      } catch { storageError(); }
-    }
+    else if (!unavailable.current) await reloadRecovery();
     setLoading(false);
-  }, [owner, reset, setSavedRecovery, storageError]);
+  }, [reset, reloadRecovery]);
   const invalidateDeleted = useCallback(async (destination: Session | UploadSessionMetadata, event: UploadDestinationDeletion) => {
     if (event.kind === 'gallery') {
       if (destination.galleryId !== event.id) return;
@@ -117,7 +125,7 @@ export function UploadWorkspace({ ownerId, children }: { ownerId: string; childr
       // Galleries can move between projects after the session was saved.
       try { if (await destinationDetails(destination.galleryId)) return; } catch { return; }
     }
-    const current = sessionRef.current ?? recoveryRef.current;
+    const current = sessionRef.current ?? recoveryRef.current ?? settling.current;
     if (current?.galleryId === destination.galleryId) void clear();
   }, [clear]);
   useEffect(() => {
@@ -125,7 +133,7 @@ export function UploadWorkspace({ ownerId, children }: { ownerId: string; childr
     let reading = true;
     const unsubscribe = subscribeToDestinationDeletion((event) => {
       if (event.owner !== owner) return;
-      const destination = sessionRef.current ?? recoveryRef.current;
+      const destination = sessionRef.current ?? recoveryRef.current ?? settling.current;
       if (destination) void invalidateDeleted(destination, event);
       else if (reading) deleted.current.push(event);
     });
@@ -138,7 +146,7 @@ export function UploadWorkspace({ ownerId, children }: { ownerId: string; childr
       for (const event of deleted.current) void invalidateDeleted(saved, event);
     }).catch(() => { if (active) storageError(); })
       .finally(() => { reading = false; if (active) { deleted.current = []; setLoading(false); } });
-    return () => { active = false; unsubscribe(); };
+    return () => { active = false; discardController.current?.abort(); unsubscribe(); };
   }, [owner, invalidateDeleted, setSavedRecovery, storageError]);
 
   const claim = useCallback(async (saved: UploadSessionMetadata) => {
@@ -168,29 +176,36 @@ export function UploadWorkspace({ ownerId, children }: { ownerId: string; childr
     if (!recovery || operation.current) return;
     operation.current = true;
     setDiscarding(true);
-    setDiscardError(false);
+    setDiscardError(undefined);
     const generation = recoveryGeneration.current;
+    const controller = new AbortController();
+    discardController.current = controller;
     try {
       const available = await destinationDetails(recovery.galleryId);
       if (generation !== recoveryGeneration.current) return;
       if (available) {
-        if (!await claim(recovery)) { if (unavailable.current) setDiscardError(true); return; }
-        try { await photoService.discardUploadSession(recovery.galleryId, recovery.files); }
-        catch (error) { if (await destinationDetails(recovery.galleryId)) throw error; }
+        if (!await claim(recovery)) { if (unavailable.current) setDiscardError('Could not discard this upload. Check your connection and try again.'); return; }
+        if (controller.signal.aborted) return;
+        try { await photoService.discardUploadSession(recovery.galleryId, recovery.files, controller.signal); }
+        catch (error) { if (!controller.signal.aborted && await destinationDetails(recovery.galleryId)) throw error; }
       }
-      if (generation === recoveryGeneration.current) void clear();
-    } catch {
-      if (generation === recoveryGeneration.current) setDiscardError(true);
+      if (!controller.signal.aborted && generation === recoveryGeneration.current) void clear();
+    } catch (error) {
+      if (!controller.signal.aborted && generation === recoveryGeneration.current) setDiscardError(apiErrorFeedback(error, 'Could not discard this upload. Check your connection and try again.'));
     } finally {
-      if (generation === recoveryGeneration.current) { operation.current = false; setDiscarding(false); }
+      if (discardController.current === controller) {
+        discardController.current = undefined;
+        operation.current = false;
+        setDiscarding(false);
+      }
     }
   };
   const openSession = useCallback((value: Session) => {
     setSessionOptions(createSessionOptions(value, {
-      owner, claim, setSavedRecovery, update, reset, clear, sessionRef, started, unavailable, revision, writer, callbacks, setLoading, setVisible,
+      owner, claim, setSavedRecovery, update, reset, clear, sessionRef, started, unavailable, revision, writer, callbacks, setLoading, setVisible, settling, reloadRecovery,
     }));
     update(value);
-  }, [owner, claim, setSavedRecovery, update, reset, clear]);
+  }, [owner, claim, setSavedRecovery, update, reset, clear, reloadRecovery]);
   const stage = useCallback((galleryId: string, galleryName: string, existingFilenames: string[], files: File[], projectId?: string | null) => {
     const current = sessionRef.current;
     if (loading || recoveryRef.current || (current && (current.galleryId !== galleryId || busy || started.current || current.recovered))) {
@@ -228,24 +243,23 @@ export function UploadWorkspace({ ownerId, children }: { ownerId: string; childr
     const generation = ++recoveryGeneration.current;
     setRecovering(true);
     setMismatch(false);
-    setRecoveryError(false);
-    setDiscardError(false);
+    setRecoveryError(undefined);
+    setDiscardError(undefined);
     try {
       const details = await destinationDetails(recovery.galleryId);
       if (generation !== recoveryGeneration.current) return;
       if (!details) { toast.info(t('The upload gallery is no longer available.')); void clear(); return; }
-      const combined = [...selection, ...files];
-      const matched = await matchSessionFiles(recovery.files, combined);
+      const { files: selected, prepared: matched } = await matchPartialSessionFiles(recovery.files, files, selection);
       if (generation !== recoveryGeneration.current) return;
       if (!matched) {
-        if (combined.length < recovery.files.length) setSelection(combined);
-        else { setSelection([]); setMismatch(true); }
+        setSelection(selected);
+        setMismatch(selected.length === selection.length);
         return;
       }
       openSession({ galleryId: recovery.galleryId, galleryName: recovery.galleryName, projectId: details.project_id, existingFilenames: [], files: matched.map((file) => file.file), recovered: matched });
       setVisible(true);
-    } catch {
-      if (generation === recoveryGeneration.current) setRecoveryError(true);
+    } catch (error) {
+      if (generation === recoveryGeneration.current) setRecoveryError(apiErrorFeedback(error, 'Could not check the upload destination. Check your connection and try again.'));
     } finally {
       if (generation === recoveryGeneration.current) { operation.current = false; setRecovering(false); }
     }
@@ -259,8 +273,8 @@ export function UploadWorkspace({ ownerId, children }: { ownerId: string; childr
           <p className="mt-1 text-sm text-muted">{t('Select the original files or folder again to resume. Files are not stored in this browser.')}</p>
           {selection.length > 0 && <p role="status" className="mt-2 text-sm text-muted">{t('{count} of {total} files selected. Select the remaining files.', { count: selection.length, total: recovery.files.length })}</p>}
           {mismatch && <p role="alert" className="mt-2 text-sm text-danger">{t('The selected files do not match this upload. Choose the original selection.')}</p>}
-          {recoveryError && <p role="alert" className="mt-2 text-sm text-danger">{t('Could not check the upload destination. Check your connection and try again.')}</p>}
-          {discardError && <p role="alert" className="mt-2 text-sm text-danger">{t('Could not discard this upload. Check your connection and try again.')}</p>}
+          {recoveryError && <p role="alert" className="mt-2 text-sm text-danger">{localizeError(recoveryError)}</p>}
+          {discardError && <p role="alert" className="mt-2 text-sm text-danger">{localizeError(discardError)}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" disabled={recovering || discarding} className="min-h-11 rounded-xl bg-accent px-3 font-bold text-white disabled:opacity-45 focus-visible:ring-[3px] focus-visible:ring-accent" onClick={() => fileInput.current?.click()}>{t('Select files')}</button>
             {folderSupported && <button disabled={recovering || discarding} type="button" className="min-h-11 rounded-xl border border-border px-3 font-bold disabled:opacity-45 focus-visible:ring-[3px] focus-visible:ring-accent" onClick={() => folderInput.current?.click()}>{t('Select folder')}</button>}
@@ -290,11 +304,13 @@ function createSessionOptions(session: Session, options: {
   unavailable: { current: boolean };
   revision: { current: string | undefined };
   writer: { current: UploadCheckpointWriter | undefined };
+  settling: { current: UploadSessionMetadata | undefined };
+  reloadRecovery: (expected?: UploadCheckpointWriter) => Promise<void>;
   callbacks: { current: Map<string, { refresh?: Refresh }> };
   setLoading: (value: boolean) => void;
   setVisible: (value: boolean) => void;
 }): SessionOptions {
-  const { owner, claim, setSavedRecovery, update, reset, clear, sessionRef, started, unavailable, revision, writer, callbacks, setLoading, setVisible } = options;
+  const { owner, claim, setSavedRecovery, update, reset, clear, sessionRef, started, unavailable, revision, writer, callbacks, setLoading, setVisible, settling, reloadRecovery } = options;
   const { galleryId, galleryName, projectId, recovered } = session;
   let refreshing = false;
   let dirty = false;
@@ -313,12 +329,18 @@ function createSessionOptions(session: Session, options: {
   let closed = false;
   let saved: UploadSessionMetadata | undefined;
   let owned: UploadCheckpointWriter | undefined;
-  const finish = () => {
-    if (!closed || pending || !saved || writer.current !== owned) return;
-    if (saved.files.some((file) => !file.accepted && (file.photo_id || file.presignPending))) {
-      setSavedRecovery(saved);
-      setLoading(false);
-    } else void clear();
+  const finish = async () => {
+    if (!closed || pending || !saved || !owned || writer.current !== owned) return;
+    if (!saved.files.some((file) => !file.accepted && (file.photo_id || file.presignPending))) {
+      await clear();
+      return;
+    }
+    await owned.flush();
+    if (writer.current !== owned) return;
+    if (!unavailable.current) await reloadRecovery(owned);
+    if (settling.current !== saved) return;
+    settling.current = undefined;
+    setLoading(false);
   };
   return {
     recovered,
@@ -347,7 +369,7 @@ function createSessionOptions(session: Session, options: {
       return owned.update(rows);
     },
     onStarted() { pending++; },
-    onSettled() { pending--; finish(); },
+    onSettled() { pending--; void finish(); },
     onAccepted() { void refresh(); },
     close() {
       if (sessionRef.current !== session) return;
@@ -357,10 +379,11 @@ function createSessionOptions(session: Session, options: {
         else reset();
         return;
       }
+      settling.current = saved;
       reset();
       closed = true;
       setLoading(true);
-      finish();
+      void finish();
     },
   };
 }

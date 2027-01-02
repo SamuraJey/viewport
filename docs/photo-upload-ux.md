@@ -93,11 +93,13 @@ uploader accepts them for review. This handoff cannot survive a reload.
   connectivity returning resumes only when the manual pause is off. Cancel still
   interrupts paused work. Minimize the dialog to continue working on owner routes;
   the progress panel names the destination and restores the same queue.
+  Accepted files trigger a background gallery refresh. If it fails, the current
+  gallery and any ongoing transfers remain open.
 - Reload recovery is owner- and gallery-scoped. IndexedDB stores file identity,
   destination, upload IDs, transfer and acceptance flags, and completed video
   parts with their ETags. It never stores originals, URLs or tokens. Select the
-  originals again, together or in separate picks. Ambiguous or mismatched
-  selections are rejected. Resized images are regenerated and checked against
+  originals again, together or in separate picks. Only verified matches count;
+  unrelated or ambiguous picks do not replace earlier matches. Resized images are regenerated and checked against
   the saved derivative digest. If the derivative differs, discard and stage a
   new upload instead. Closing review before resuming leaves recovery available.
 - Accepted files are skipped. Transferred images are confirmed without another
@@ -105,10 +107,10 @@ uploader accepts them for review. This handoff cannot survive a reload.
   and cancellation retain unresolved reservations for recovery. Discard settles
   outstanding reservations first; a failed request leaves recovery available.
   If another tab has changed the upload, review the current session before
-  continuing. Blocked browser storage prevents recovery but not a new live upload.
+  resuming or discarding. Blocked browser storage prevents recovery but not a new live upload.
 - Deleting a gallery or its project does not require cancelling an upload first.
   Once deletion succeeds, the matching queue closes, transfers stop and recovery
-  records are removed, including for minimized or completed uploads. Other uploads
+  records are removed, including while cancellation is still settling. Other uploads
   and uploads whose destination deletion failed are left alone. After project
   deletion the browser checks the gallery itself, since it may have moved.
   Resuming or discarding checks that the gallery is still available. If it was

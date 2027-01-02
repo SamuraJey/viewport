@@ -265,8 +265,8 @@ class MultipartRepository:
             target = self._target(photo, upload_id)
 
         error: Exception | None = None
-        source_missing = False
         observed_size: int | None = None
+        storage_settled = False
         try:
             async with asyncio.timeout(_OPERATION_TIMEOUT):
                 try:
@@ -277,17 +277,29 @@ class MultipartRepository:
                 except Exception as exc:
                     if _storage_code(exc) != "NoSuchUpload":
                         raise
+                    # The upload may already have been completed before a lost
+                    # response. Abort must protect an existing matching source too.
+                    verify_source = True
+                else:
+                    # S3 can successfully assemble a strict subset of the parts.
+                    # Never charge unless HEAD confirms the reserved size.
+                    verify_source = operation == "completing"
+                storage_settled = True
+                if verify_source:
                     observed_size = await self._head_size(target.key)
-                    source_missing = observed_size is None
         except TimeoutError as exc:
-            # Let the lease expire when the remote result is unknown. An immediate
-            # opposite operation must not race a request S3 may still be handling.
-            raise HTTPException(503, "Multipart operation outcome is unknown; retry after checking status") from exc
+            if not storage_settled:
+                # Do not let the opposite operation race a request still in flight.
+                raise HTTPException(503, "Multipart operation outcome is unknown; retry after checking status") from exc
+            # HEAD cannot mutate storage. Release the lease for a replay now.
+            error = exc
         except Exception as exc:
             error = exc
 
-        terminal = error is None and ((observed_size is not None and observed_size != target.size) or (operation == "completing" and source_missing))
         accepted_on_storage = error is None and observed_size == target.size
+        missing_completion = operation == "completing" and observed_size is None
+        wrong_size = observed_size is not None and observed_size != target.size
+        terminal = error is None and (missing_completion or wrong_size)
         async with self.db.begin():
             photo = await self._locked_photo(gallery_id, owner_id, photo_id)
             if photo.multipart_operation_token != token or photo.status != PhotoUploadStatus.PENDING:
@@ -299,7 +311,7 @@ class MultipartRepository:
                 photo.status = PhotoUploadStatus.FAILED
                 await self.users.release_reserved_storage(owner_id, target.size, commit=False)
                 await self.queue_abandoned(self.db, photo)
-            elif error is None and operation == "completing":
+            elif accepted_on_storage and operation == "completing":
                 photo.status = PhotoUploadStatus.PROCESSING
                 photo.multipart_accepted_id = target.upload_id
                 photo.multipart_upload_id = None

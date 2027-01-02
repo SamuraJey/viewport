@@ -1,4 +1,4 @@
-import { AxiosError } from 'axios';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { t, translateKnownMessage } from '../i18n';
 
 export interface ApiErrorData {
@@ -56,6 +56,15 @@ const normalizeApiErrorMessage = (data?: ApiErrorData): string | null => {
   return null;
 };
 
+export const parseRetryAfter = (value: unknown): number | undefined => {
+  if (typeof value !== 'string' && typeof value !== 'number') return;
+  const text = String(value).trim();
+  const seconds = /^\d+$/.test(text)
+    ? Number(text)
+    : /^[a-z]{3},\s/i.test(text) ? Math.ceil((Date.parse(text) - Date.now()) / 1000) : NaN;
+  return Number.isSafeInteger(seconds) && seconds >= 0 ? seconds : undefined;
+};
+
 export class ApiError extends Error {
   public statusCode: number;
   public data?: ApiErrorData;
@@ -84,13 +93,15 @@ export class ApiError extends Error {
     const responseMessage = normalizeApiErrorMessage(data);
     const message = responseMessage || error.message || 'An error occurred';
 
+    const headers = error.response?.headers;
     const retryAfter = statusCode === 429 || statusCode === 503
-      ? Number(error.response?.headers?.['retry-after']) : NaN;
+      ? parseRetryAfter(headers instanceof AxiosHeaders ? headers.get('Retry-After') : headers?.['retry-after'] ?? headers?.['Retry-After'])
+      : undefined;
     return new ApiError(
       statusCode,
       message,
       data,
-      retryAfter > 0 && Number.isSafeInteger(retryAfter) ? retryAfter : undefined,
+      retryAfter,
       responseMessage,
     );
   }

@@ -353,8 +353,24 @@ class ProjectRepository(BaseRepository):
         title_font: TitleFont | None = None,
         title_position: TitlePosition | None = None,
     ) -> Project | None:
-        project = await self.get_project_by_id_and_owner(project_id, owner_id)
-        if not project:
+        if isinstance(cover_photo_id, uuid.UUID):
+            # Match account deletion and media cleanup: gallery, photo, project.
+            gallery_id = await self.db.scalar(
+                select(Gallery.id)
+                .join(Photo, Photo.gallery_id == Gallery.id)
+                .where(Photo.id == cover_photo_id, Gallery.project_id == project_id, Gallery.owner_id == owner_id, Gallery.is_deleted.is_(False))
+                .with_for_update(of=Gallery, read=True)
+            )
+            cover = select(Photo.id).where(Photo.id == cover_photo_id, Photo.gallery_id == gallery_id, Photo.multipart_operation.is_distinct_from("cleaning")).with_for_update(read=True)
+            if gallery_id is None or await self.db.scalar(cover) is None:
+                await self._finish_read(None)
+                return None
+
+        project = await self.db.scalar(
+            select(Project).where(Project.id == project_id, Project.owner_id == owner_id, Project.is_deleted.is_(False)).with_for_update().execution_options(populate_existing=True)
+        )
+        if project is None:
+            await self._finish_read(None)
             return None
 
         updated = False
@@ -390,8 +406,11 @@ class ProjectRepository(BaseRepository):
             updated = True
 
         if updated:
+            # The locked row already has all response fields; a concurrent
+            # account deletion can remove it as soon as commit releases the locks.
             await self.db.commit()
-            await self.db.refresh(project)
+        else:
+            await self._finish_read(None)
         return project
 
     async def get_project_photos(

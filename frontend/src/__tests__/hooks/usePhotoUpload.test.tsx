@@ -97,7 +97,7 @@ describe('usePhotoUpload', () => {
     const finish: (() => void)[] = [];
     vi.mocked(photoService.retryFailedUploads).mockImplementation(async (_gallery, [item], report) => {
       const first = item.filename === 'a.jpg';
-      report?.({ loaded: 1, total: 10, percentage: 10, currentFile: item.filename, successCount: 0, failedCount: 0, remainingBytes: first ? 8 : 4, bytesPerSecond: first ? 1 : 3, etaSeconds: first ? 8 : 2, files: { [item.filename]: { status: 'uploading', percentage: 10 } } });
+      report?.({ loaded: 1, total: 10, percentage: 10, currentFile: item.filename, successCount: 0, failedCount: 0, remainingBytes: first ? 8 : 4, bytesPerSecond: first ? 1 : 3, etaSeconds: first ? 8 : 2, rateLimit: first ? 'An unexpected error occurred.' : undefined, files: { [item.filename]: { status: 'uploading', percentage: 10 } } });
       await new Promise<void>((resolve) => finish.push(resolve));
       return { total_files: 1, successful_uploads: 1, failed_uploads: 0, results: [{ filename: item.filename, success: true }] };
     });
@@ -105,8 +105,10 @@ describe('usePhotoUpload', () => {
     await act(async () => { await result.current.handleUpload(); });
     await act(async () => { void result.current.handleRetryFailed(); });
     expect(result.current.progress).toMatchObject({ bytesPerSecond: 4, remainingBytes: 12, etaSeconds: 3 });
+    expect(result.current.progress?.rateLimit).toBe('An unexpected error occurred.');
     await act(async () => { finish[0](); });
     expect(result.current.progress).toMatchObject({ bytesPerSecond: 3, remainingBytes: 4, etaSeconds: 2 });
+    expect(result.current.progress?.rateLimit).toBeUndefined();
     await act(async () => { finish[1](); });
   });
 

@@ -207,10 +207,9 @@ async def test_reorder_projects_replaces_only_requested_positions_and_normalizes
     projects = [Project(id=uuid.uuid4(), owner_id=owner_id, name=f"Project {index}", manual_order=index) for index in range(4)]
     scalar_result = Mock()
     scalar_result.all.return_value = projects
-    execute_result = Mock()
-    execute_result.scalars.return_value = scalar_result
     db = AsyncMock()
-    db.execute.return_value = execute_result
+    db.scalars.return_value = scalar_result
+    db.scalar.return_value = len(projects)
     repo = ProjectRepository(db)
 
     await repo.reorder_projects(owner_id, [projects[2].id, projects[1].id])
@@ -226,10 +225,9 @@ async def test_reorder_projects_rejects_unowned_ids_before_commit():
     project = Project(id=uuid.uuid4(), owner_id=owner_id, name="Owned", manual_order=0)
     scalar_result = Mock()
     scalar_result.all.return_value = [project]
-    execute_result = Mock()
-    execute_result.scalars.return_value = scalar_result
     db = AsyncMock()
-    db.execute.return_value = execute_result
+    db.scalars.return_value = scalar_result
+    db.scalar.return_value = 1
     repo = ProjectRepository(db)
 
     with pytest.raises(ValueError, match="missing or unowned"):

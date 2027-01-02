@@ -1,6 +1,7 @@
 import { formatFileSize } from '../../lib/utils';
 import type { UploadProgress } from '../../hooks/usePhotoUpload';
 import { t } from '../../i18n';
+import { localizeError } from '../../lib/errorHandling';
 
 interface UploadProgressContentProps {
   progress: UploadProgress;
@@ -40,6 +41,7 @@ export const UploadProgressContent = ({ progress, totalCount, retriesAvailable =
         {eta && <span>{eta}</span>}
       </div>
       {!stopped && <p className="truncate text-xs text-muted">{progress.currentFile || t('Preparing files')}</p>}
+      {progress.rateLimit && <p role="status" className="text-xs font-semibold text-warning">{localizeError(progress.rateLimit)}</p>}
       {failed > 0 && <p className="text-xs font-semibold text-danger">{t('{count} failed', { count: failed })} — {retriesAvailable ? t('you can retry other failed files now.') : t('retry will be available when this run finishes.')}</p>}
     </div>
   );

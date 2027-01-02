@@ -2,6 +2,8 @@
  * Photo-related types
  */
 
+import type { ErrorFeedback } from '../lib/errorHandling';
+
 export type MediaType = 'image' | 'video';
 export type MediaStatus = 'pending' | 'processing' | 'successful' | 'failed';
 
@@ -53,6 +55,7 @@ export interface PhotoUploadResult {
   original_filename?: string;
   success: boolean;
   error?: string;
+  feedback?: ErrorFeedback;
   photo?: PhotoResponse;
   retryable?: boolean;
 }
@@ -68,6 +71,7 @@ export interface UploadFileProgress {
   percentage: number;
   status: 'queued' | 'uploading' | 'confirming' | 'success' | 'failed';
   error?: string;
+  feedback?: ErrorFeedback;
 }
 
 export interface PhotoUploadProgress {
@@ -86,6 +90,7 @@ export interface PhotoUploadProgress {
   idleWorkerMs?: number;
   /** Bytes still needed by jobs eligible to transfer, excluding failed and confirming jobs. */
   remainingBytes?: number;
+  rateLimit?: ErrorFeedback;
   files: Record<string, UploadFileProgress>;
   /** Optional delta hint; files remains the complete, immutable snapshot. */
   changedFilenames?: string[];

@@ -1,3 +1,4 @@
+import { ApiError, parseRetryAfter } from '../lib/errorHandling';
 import type { UploadControl, UploadPreparedFile } from '../types';
 
 export const uploadCancelled = () => new Error('Upload cancelled');
@@ -18,7 +19,7 @@ export const waitForUploadOnline = async (control?: UploadControl, signal?: Abor
   }
 };
 
-export const retryDelay = (attempt: number) => 200 * 2 ** attempt * (0.5 + Math.random());
+const retryDelay = (attempt: number) => 200 * 2 ** attempt * (0.5 + Math.random());
 
 export const waitForUploadDelay = (ms: number, signal?: AbortSignal): Promise<void> => {
   if (signal?.aborted) return Promise.reject(uploadCancelled());
@@ -35,19 +36,36 @@ export const waitForUploadDelay = (ms: number, signal?: AbortSignal): Promise<vo
   });
 };
 
-export class PutError extends Error {
-  readonly status?: number;
+export type ObserveUploadRateLimit = (error: ApiError) => () => void;
+
+export const waitForUploadRetry = async (
+  attempt: number, error?: ApiError, signal?: AbortSignal, observeRateLimit?: ObserveUploadRateLimit,
+) => {
+  const clear = error?.statusCode === 429 ? observeRateLimit?.(error) : undefined;
+  try {
+    let delay = Math.max(retryDelay(attempt), (error?.retryAfterSeconds ?? 0) * 1000);
+    // Browser timers truncate larger delays; preserve the server's minimum.
+    while (delay > 2_147_483_647) {
+      await waitForUploadDelay(2_147_483_647, signal);
+      delay -= 2_147_483_647;
+    }
+    await waitForUploadDelay(delay, signal);
+  } finally {
+    clear?.();
+  }
+};
+
+export class PutError extends ApiError {
   readonly expired: boolean;
 
-  constructor(message: string, status?: number, expired = false) {
-    super(message);
-    this.status = status;
+  constructor(message: string, status = 0, expired = false, retryAfter?: string | null) {
+    super(status, message, undefined, parseRetryAfter(retryAfter));
     this.expired = expired;
   }
 }
 
 export const uploadStatus = (error: unknown): number | undefined =>
-  error instanceof PutError ? error.status : (error as { response?: { status?: number } } | null)?.response?.status;
+  error instanceof ApiError ? error.statusCode : undefined;
 
 export const isTransientUploadStatus = (status?: number): boolean =>
   status === undefined || status === 0 || status === 408 || status === 429 ||
@@ -103,7 +121,7 @@ export const putImage = (
     }
     const expired = (xhr.status === 400 || xhr.status === 403) &&
       /ExpiredToken|RequestExpired|Request has expired/i.test(xhr.responseText ?? '');
-    finish(new PutError(`S3 upload failed: ${xhr.status}`, xhr.status, expired));
+    finish(new PutError(`S3 upload failed: ${xhr.status}`, xhr.status, expired, xhr.getResponseHeader('Retry-After')));
   });
   xhr.addEventListener('error', () => finish(new PutError('S3 upload network error')));
   xhr.addEventListener('abort', () => finish(new PutError('S3 upload aborted')));

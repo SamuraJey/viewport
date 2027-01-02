@@ -7,9 +7,11 @@ from uuid import UUID, uuid4
 import pytest
 
 from tests.helpers import register_and_login, upload_photo_via_presigned
-from viewport.api.photo import MAX_IMAGE_FILE_SIZE, _invalidate_presigned_cache_safely, get_content_type_from_filename, sanitize_filename
+from viewport.api.photo import _invalidate_presigned_cache_safely, get_content_type_from_filename
+from viewport.filename_utils import sanitize_filename
 from viewport.models.gallery import Photo, PhotoUploadStatus
 from viewport.models.user import User
+from viewport.repositories.upload_repository import MAX_IMAGE_FILE_SIZE
 
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
@@ -437,7 +439,7 @@ class TestPhotoAPI:
         def fail_presign(*args, **kwargs):
             raise RuntimeError("presign unavailable")
 
-        monkeypatch.setattr("viewport.api.photo.AsyncS3Client.generate_presigned_put", fail_presign)
+        monkeypatch.setattr("viewport.s3_service.AsyncS3Client.generate_presigned_put", fail_presign)
 
         response = authenticated_client.post(f"/galleries/{gallery_id_fixture}/photos/batch-presigned", json=payload)
 

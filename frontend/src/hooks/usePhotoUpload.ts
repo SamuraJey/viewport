@@ -24,6 +24,7 @@ interface UploadJobState {
   status: UploadJob['status'];
   progress: number;
   error?: string;
+  feedback?: UploadJob['feedback'];
   retryable?: boolean;
 }
 
@@ -299,6 +300,7 @@ export const usePhotoUpload = (
         }
         return {
           ...nextProgress,
+          rateLimit: [...metrics!.values()].find((sample) => sample.rateLimit)?.rateLimit,
           remainingBytes, bytesPerSecond,
           etaSeconds: remainingBytes && bytesPerSecond ? Math.ceil(remainingBytes / bytesPerSecond) : undefined,
           files,
@@ -332,6 +334,7 @@ export const usePhotoUpload = (
             previous?.status === fileProgress.status &&
             previous.progress === fileProgress.percentage &&
             previous.error === fileProgress.error &&
+            previous.feedback === fileProgress.feedback &&
             previous.retryable === retryable
           )
             continue;
@@ -340,6 +343,7 @@ export const usePhotoUpload = (
             status: fileProgress.status,
             progress: fileProgress.percentage,
             error: fileProgress.error,
+            feedback: fileProgress.feedback,
             retryable,
           };
         }
@@ -362,6 +366,7 @@ export const usePhotoUpload = (
             status: item.success ? 'success' : 'failed',
             progress: item.success ? 100 : 0,
             error: item.error,
+            feedback: item.feedback,
             retryable: item.retryable,
           };
         });
@@ -588,7 +593,8 @@ export const usePhotoUpload = (
                 applyProgress({
                   ...sample,
                   changedFilenames: [item.filename],
-                  files: { [item.filename]: { status: outcome.success ? 'success' : 'failed', percentage: outcome.success ? 100 : 0, error: outcome.error } },
+                  rateLimit: undefined,
+                  files: { [item.filename]: { status: outcome.success ? 'success' : 'failed', percentage: outcome.success ? 100 : 0, error: outcome.error, feedback: outcome.feedback } },
                 }, runGeneration, true);
               }
             }
@@ -660,6 +666,7 @@ export const usePhotoUpload = (
                 status: 'queued',
                 progress: 0,
                 error: undefined,
+                feedback: undefined,
                 retryable: undefined,
               })
             : state,

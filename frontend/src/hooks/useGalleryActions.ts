@@ -173,7 +173,7 @@ export const useGalleryActions = ({
           setIsLoadingPhotos(true);
         }
       }
-      clearError();
+      if (!silent) clearError();
       try {
         const galleryData = await loadCurrentPage(page, request);
         if (!galleryData) return;
@@ -193,7 +193,7 @@ export const useGalleryActions = ({
         }
       } catch (err) {
         if (request !== requestSequence.current) return;
-        handleError(err);
+        if (!silent) handleError(err);
         setIsInitialLoading(false);
         setIsLoadingPhotos(false);
       }

@@ -207,7 +207,7 @@ describe('useGalleryActions', () => {
     expect(result.current.isLoadingPhotos).toBe(false);
   });
 
-  it('reports a failed rotation replacement and releases foreground loading', async () => {
+  it('preserves the gallery and releases foreground loading after a failed silent refresh', async () => {
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const { result } = renderUseGalleryActions();
@@ -221,7 +221,7 @@ describe('useGalleryActions', () => {
             resolveForeground = resolve;
           }),
         )
-        .mockRejectedValueOnce(new ApiError(400, 'Rotation refresh failed'));
+        .mockRejectedValueOnce(new ApiError(503, 'Unavailable'));
       let foreground!: Promise<void>;
       act(() => {
         foreground = result.current.fetchGalleryDetails(1);
@@ -235,11 +235,23 @@ describe('useGalleryActions', () => {
         await foreground;
       });
       expect(result.current.isLoadingPhotos).toBe(false);
-      expect(result.current.error).toBeTruthy();
-      expect(errorLog).toHaveBeenCalledExactlyOnceWith('Error handled:', expect.any(ApiError));
+      expect(result.current.gallery).toEqual(baseGallery);
+      expect(result.current.error).toBeNull();
+      expect(errorLog).not.toHaveBeenCalled();
     } finally {
       errorLog.mockRestore();
     }
+  });
+
+  it('still reports a foreground gallery failure', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const { result } = renderUseGalleryActions();
+      vi.mocked(galleryService.getGallery).mockRejectedValueOnce(new ApiError(400, 'Gallery unavailable'));
+      await act(async () => { await result.current.fetchGalleryDetails(1, true); });
+      expect(result.current.error).toBeTruthy();
+      expect(result.current.isInitialLoading).toBe(false);
+    } finally { errorLog.mockRestore(); }
   });
 
   it('does not let a failed rotation refresh finish or fail a newer foreground request', async () => {
